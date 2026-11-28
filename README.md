@@ -91,7 +91,7 @@ Certbot renews automatically (systemd timer).
 
 Sign in at `https://stmarys-desk.supercxo.ai/#/login`, then remove the two `SUPER_ADMIN_*` lines from `.env` and `pm2 restart one-desk`. Never change `JWT_SECRET` (it signs everyone out).
 
-**Update**: `git pull && npm ci --omit=dev && pm2 restart one-desk`. New entries in `provision/` are added on that restart (see below).
+**Update**: `cd ~/Desk && ./deploy.sh`. It pulls, runs `npm ci --omit=dev` when `package-lock.json` changed (a pull alone does not install new packages, and the app then fails to start: nginx shows 502), restarts pm2, and waits until `/api/version` reports the new commit; if the app does not come up it prints the error log and the rollback command. New entries in `provision/` are added on that restart (see below).
 
 **Is it deployed?** Open `https://stmarys-desk.supercxo.ai/api/version`. `commit` is what the running app started from, `on_disk` is what is checked out; `restart_needed: true` means you pulled but have not restarted yet. Compare `commit` with the latest commit on GitHub.
 
