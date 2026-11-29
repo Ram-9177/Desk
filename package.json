@@ -11,7 +11,8 @@
     "test:mail": "node --no-warnings test/mail.mjs",
     "build-typos": "node tools/build-typos.mjs",
     "test:load": "node test/load-canteen.mjs",
-    "test:load-mail": "node test/load-mail.mjs"
+    "test:load-mail": "node test/load-mail.mjs",
+    "test:mail-ui": "GRAPH_MS=30 AI_MS=200 node test/ui-mail-reply.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

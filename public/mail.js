@@ -108,6 +108,10 @@ async function thread(main, ref, me) {
         <div class="muted small">${{ pending_approval: 'Waiting for Confirm', queued: `Sending ${H.shortDate(m.send_after)}`, sending: 'Sending…', sent: `Sent ${H.shortDate(m.sent_at)}`, cancelled: 'Cancelled', failed: `Not sent: ${e(m.error || '')}` }[m.state]}</div></div>
         ${['queued', 'pending_approval'].includes(m.state) && can.work ? `<button type="button" class="btn" data-undo="${m.id}">${m.state === 'queued' ? 'Undo' : 'Cancel'}</button>` : ''}</div>
         <div class="mm-b">${e(m.body_text).replace(/\n/g, '<br>')}</div></article>`;
+  // the page refreshes itself while a reply is going out: what is being typed (reply, copy, the person picked) stays, with the cursor
+  const was = main.dataset.mref === ref && main.querySelector('#rf') ? { body: main.querySelector('#rb')?.value || '', cc: main.querySelector('#rcc')?.value || '', to: main.querySelector('#rto')?.value,
+    focus: main.contains(document.activeElement) ? document.activeElement.id : '', a: document.activeElement?.selectionStart, z: document.activeElement?.selectionEnd } : null;
+  main.dataset.mref = ref;
   main.innerHTML = `<div class="mthread">
     <div class="card"><div class="mt-h"><div><div class="eyebrow"><span class="mono">${e(t.ref)}</span> · ${e(d.channel.address)}${d.channel.mode !== 'live' ? ' · shadow mode: nothing is sent' : ''}</div><h2 style="margin:4px 0">${e(t.subject || '(no subject)')}</h2>
         <div class="mbar">${statusPill(t.status)}${laneChip(t.lane)}${slaChip(t.sla_state, t.first_response_due_at, !!t.first_responded_at)}
@@ -147,6 +151,8 @@ async function thread(main, ref, me) {
   const tpl = main.querySelector('#tpl'); if (tpl) tpl.onchange = () => { const x = d.templates.find(y => y.id === tpl.value); if (x) { const rb = main.querySelector('#rb'); rb.value = (rb.value ? rb.value + '\n\n' : '') + x.body.replace(/\{\{\s*first_name\s*\}\}/g, (t.requester_name || '').split(/\s+/)[0] || 'Sir/Madam').replace(/\{\{\s*ref\s*\}\}/g, t.ref).replace(/\{\{\s*\w+\s*\}\}/g, ''); } tpl.value = ''; };
   const rf = main.querySelector('#rf');
   if (rf) rf.onsubmit = ev => { ev.preventDefault(); previewDlg(ref, rf, d, redraw); };
+  if (was && rf) { if (was.body) rf.body.value = was.body; if (was.cc) rf.cc.value = was.cc; if (was.to && rf.to && [...rf.to.options].some(o => o.value === was.to)) rf.to.value = was.to;
+    const f = was.focus && document.getElementById(was.focus); if (f) { f.focus({ preventScroll: true }); try { if (was.a != null) f.setSelectionRange(was.a, was.z); } catch { /* not a text box */ } } }
   main.querySelector('#aidraft')?.addEventListener('click', async ev => { const b = ev.currentTarget, rb = rf.body;
     if (rb.value.trim() && !confirm('Replace what you wrote with a suggested reply?')) return;
     b.disabled = true; b.textContent = 'Writing…';
@@ -163,11 +169,20 @@ async function thread(main, ref, me) {
   if (d.messages.some(m => m.state === 'queued' || m.state === 'sending')) every(4000, redraw, location.hash.split('?')[0]); else clearInterval(pollT);
 }
 function undoToast(id, after0) {
-  const here = location.hash.split('?')[0], after = () => { if (location.hash.split('?')[0] === here) after0(); }; // left the thread: nothing is redrawn
+  const here = location.hash.split('?')[0], after = () => location.hash.split('?')[0] === here ? after0() : null; // left the thread: nothing is redrawn
   const el = document.createElement('div'); el.className = 'mundo'; el.setAttribute('role', 'status');
   let n = 10; const paint = () => { el.innerHTML = `<span>Sending in ${n} s</span><button type="button" class="btn">Undo</button>`; el.querySelector('button').onclick = async () => {
     try { await H.api(`/maildesk/outbound/${id}/cancel`, { method: 'POST' }); H.toast('Not sent'); } catch (er) { H.toast(er.message); } el.remove(); clearInterval(tm); after(); }; };
-  paint(); document.body.append(el); const tm = setInterval(() => { if (--n <= 0) { clearInterval(tm); el.remove(); after(); } else paint(); }, 1000);
+  paint(); document.body.append(el); const tm = setInterval(() => { if (--n <= 0) { clearInterval(tm); el.remove(); settle(0); } else paint(); }, 1000);
+  // the reply leaves a moment after the countdown: the thread is shown again once it has really gone (Sent, or why not),
+  // without losing anything typed meanwhile in the reply box
+  const ref = decodeURIComponent(here.split('/').pop());
+  const show = async () => { const rb = document.querySelector('#rb')?.value, cc = document.querySelector('#rcc')?.value; await after();
+    if (rb) { const r2 = document.querySelector('#rb'); if (r2 && !r2.value) r2.value = rb; } if (cc) { const c2 = document.querySelector('#rcc'); if (c2 && !c2.value) c2.value = cc; } };
+  async function settle(k) { if (location.hash.split('?')[0] !== here) return;
+    let m = null; try { m = (await H.api('/maildesk/threads/' + encodeURIComponent(ref))).messages.find(x => x.id === id); } catch { /* shown on the next look */ }
+    if (!m || !['queued', 'sending'].includes(m.state) || k >= 15) { await show(); if (m?.state === 'sent') H.toast('Reply sent'); else if (m?.state === 'failed') H.toast('Not sent: ' + (m.error || 'see the mail')); return; }
+    setTimeout(() => settle(k + 1), 2000); }
 }
 // Forward to service: the desk's own ticket form (the service's questions), filled from the mail; the desk makes the ticket
 async function forwardDlg(d, ref) {
