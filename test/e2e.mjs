@@ -10,6 +10,7 @@ import zlib from 'node:zlib';
 import pg from 'pg';
 import jpeg from 'jpeg-js';
 import { polish, SHORT } from '../polish.js';
+import { jpegClean } from '../images.js';
 import { zipSync, strToU8, Zip, ZipDeflate } from 'fflate'; // builds .xlsx files for the menu upload limits
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,6 +39,19 @@ const officeTypes = main => `<?xml version="1.0"?><Types xmlns="http://schemas.o
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml', XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
 const docxOf = (extra = [], type = DOCX_TYPE) => zipOf([['[Content_Types].xml', officeTypes(type)], ['_rels/.rels', '<Relationships/>'], ['word/document.xml', '<w:document/>'], ...extra]);
 const xlsxOf = (extra = []) => zipOf([['[Content_Types].xml', officeTypes(XLSX_TYPE)], ['xl/workbook.xml', '<workbook/>'], ...extra]);
+// A phone camera's JPEG: the picture, and what the phone hides in it: Exif with the orientation (turned), the phone's make
+// and a GPS position, a Photoshop/IPTC block, a comment, and a video clip stuck on after the end (a "motion photo")
+const cameraJpeg = (turn = 6) => {
+  const pic = Buffer.from(jpeg.encode({ data: Buffer.alloc(16 * 8 * 4, 180), width: 16, height: 8 }, 90).data);
+  const tiff = Buffer.alloc(80); tiff.write('MM', 0, 'latin1'); tiff.writeUInt16BE(42, 2); tiff.writeUInt32BE(8, 4); tiff.writeUInt16BE(3, 8);
+  const ent = (at, tag, type, count, val) => { tiff.writeUInt16BE(tag, at); tiff.writeUInt16BE(type, at + 2); tiff.writeUInt32BE(count, at + 4); tiff.writeUInt32BE(val, at + 8); };
+  ent(10, 0x010F, 2, 12, 50); ent(22, 0x0112, 3, 1, turn << 16); ent(34, 0x8825, 4, 1, 62); tiff.writeUInt32BE(0, 46); tiff.write('SECRETPHONE\0', 50, 'latin1');
+  tiff.writeUInt16BE(1, 62); ent(64, 0x0002, 2, 4, 0x31375300); tiff.writeUInt32BE(0, 76); // GPSLatitude "17S"
+  const seg = (m, body) => { const h = Buffer.from([0xFF, m, 0, 0]); h.writeUInt16BE(body.length + 2, 2); return Buffer.concat([h, body]); };
+  return Buffer.concat([pic.subarray(0, 2), seg(0xE1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff])), seg(0xED, Buffer.from('Photoshop 3.0\x008BIM GPS-PLACE', 'latin1')),
+    seg(0xFE, Buffer.from('taken-at-home', 'latin1')), pic.subarray(2), Buffer.from('ftypmp42MOTIONCLIP', 'latin1')]); };
+const HIDDEN = ['SECRETPHONE', 'Photoshop', 'GPS-PLACE', 'taken-at-home', 'MOTIONCLIP'], hides = b => HIDDEN.some(x => b.includes(Buffer.from(x, 'latin1')));
+const jpgData = b => 'data:image/jpeg;base64,' + b.toString('base64');
 const HEIC_FILE = path.join(ROOT, 'test/fixtures/photo.heic'); // a real HEIC photo, as phone cameras save them
 
 // ---------- tiny harness ----------
@@ -631,6 +645,14 @@ try {
   await ok('provider adds a note with a photo', `/tickets/${hAtt?.ticket_id}/notes`, { token: T.pavan, method: 'POST', body: { body: 'Fixed, see the photo', files: [{ name: 'after.heic', type: '', source: 'camera', data: heicData }] } });
   const after = (await q("SELECT storage_key FROM attachments WHERE ticket_id=? AND file_name='after.jpg'", hAtt?.ticket_id))[0];
   check("the update email shows the provider's photo under that update", !!after && (await mailsOf('note', hAtt?.ticket_id))[0]?.html.includes(`<img src="${APP}/api/files/${after.storage_key}"`));
+  // a camera photo is stored without the place it was taken and the phone's details; the picture itself is untouched
+  r = await raise('alpha', { ...elecBody('Gps', 'gps@example.com'), files: [{ name: 'IMG_2041.jpg', type: 'image/jpeg', source: 'camera', data: jpgData(cameraJpeg()) }] });
+  const gAtt = r.status === 200 ? (await attOf(r.data.tracking_token))[0] : null, gb = gAtt ? fs.readFileSync(path.join(UPLOADS, gAtt.storage_key)) : Buffer.alloc(0);
+  check('a camera JPEG on a ticket loses its GPS, phone make, Photoshop block, comment and motion clip; it keeps its orientation and its picture', !!gAtt && !hides(gb) && gAtt.size_bytes === gb.length
+    && gb.includes(Buffer.from([0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 6])) && Buffer.compare(jpeg.decode(gb).data, jpeg.decode(cameraJpeg()).data) === 0, JSON.stringify(gAtt || r.error));
+  const plainJ = Buffer.from(jpeg.encode({ data: Buffer.alloc(8 * 8 * 4, 90), width: 8, height: 8 }, 80).data), brokenJ = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF]), Buffer.alloc(20)]);
+  check('a JPEG with nothing hidden, a PNG and a brokenJ file come back exactly as they were; a photo the right way up keeps no Exif at all', jpegClean(plainJ) === plainJ && jpegClean(Buffer.from(PNG.split(',')[1], 'base64')).equals(Buffer.from(PNG.split(',')[1], 'base64'))
+    && jpegClean(brokenJ) === brokenJ && !jpegClean(cameraJpeg(1)).includes(Buffer.from('Exif', 'latin1')) && jpegClean(jpegClean(cameraJpeg())).equals(jpegClean(cameraJpeg())));
   // a HEIC photo stored before uploads were converted: turned into JPEG once, when the server starts
   const oldKey = crypto.randomBytes(18).toString('hex') + '.heic'; fs.copyFileSync(HEIC_FILE, path.join(UPLOADS, oldKey));
   await q("INSERT INTO attachments (id, tenant_id, ticket_id, uploaded_by_type, source, file_name, mime_type, size_bytes, storage_key, created_at) SELECT 'old-heic', tenant_id, id, 'requestor', 'gallery', 'IMG_OLD.heic', 'image/heic', 1, ?, created_at FROM tickets WHERE id=?", oldKey, hAtt?.ticket_id);
@@ -1256,7 +1278,7 @@ try {
   const keep = (await api(`/tickets/${tk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'Mail sent to Abc.Xyz@college.edu.in, see https://erp.example.com/fee?id=7' } })).data;
   check('emails and links are left exactly as typed', keep.text.includes('Abc.Xyz@college.edu.in') && keep.text.includes('https://erp.example.com/fee?id=7'), keep.text);
   const nm = (await api(`/tickets/${tk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'devi madam and suresh garu will visit r block tommorow. rani, priya, anil reddy and sita informed, contact HR or IT dept. 40 wat bulb fixd in room r 12' } })).data;
-  check('names, places and abbreviations are never “corrected” (Devi, Rani, Priya, Reddy, R block, HR)', nm.text === 'Devi madam and suresh garu will visit R block tomorrow. Rani, priya, anil reddy and sita informed, contact HR or IT department. 40 wat bulb fixed in room R 12.', nm.text);
+  check('names, places and abbreviations are never “corrected” (Devi, Rani, Priya, Reddy, R block, HR)', nm.text === 'Devi madam and suresh garu will visit R block tomorrow. Rani, priya, anil reddy and sita informed, contact HR or IT dept. 40 wat bulb fixed in room R 12.', nm.text);
   const ac = (await api(`/tickets/${tk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'wifi router in pg hostel wing c replaced, pls check ur id. WATER PROBLEM IN BLOCK A SOLVED' } })).data;
   check('campus abbreviations and block letters shown the usual way', ac.text === 'Wi-Fi router in PG hostel wing C replaced, please check your ID. WATER PROBLEM IN BLOCK A SOLVED.', ac.text);
   await ok('a note sent without the preview is still tidied for the requester', `/tickets/${tk.id}/notes`, { token: T.pavan, method: 'POST', body: { body: 'we r checking the mcb now' } });
@@ -1304,7 +1326,7 @@ try {
   check('short forms with another meaning on a campus are left where they mean that', P('room b4 fan capacitor changed') === 'Room b4 fan capacitor changed.' && P('collect key b4 8pm') === 'Collect key before 8pm.' && P('apply pl for 2 days') === 'Apply pl for 2 days.'
     && P('pl. collect from counter 2') === 'Please collect from counter 2.' && P('til laddu and gud served for sankranti') === 'Til laddu and gud served for sankranti.' && P('see pg 12 of the manual') === 'See pg 12 of the manual.'
     && P('hv panel maintenance on sunday') === 'HV panel maintenance on sunday.', [P('collect key b4 8pm'), P('pl. collect from counter 2'), P('hv panel maintenance on sunday')].join(' | '));
-  check('abbreviations with a full stop do not break the sentence', P('It will take approx. 2 days') === 'It will take approximately 2 days.' && P('accounts dept. will call you') === 'Accounts department will call you.'
+  check('abbreviations with a full stop do not break the sentence', P('It will take approx. 2 days') === 'It will take approximately 2 days.' && P('sent to dept. for approval') === 'Sent to department for approval.' && P('accounts dept. will call you') === 'Accounts dept. will call you.'
     && P('office is open from 10 a.m. to 5 p.m. on working days') === 'Office is open from 10 a.m. to 5 p.m. on working days.' && P('B.Tech and M.Sc students can collect') === 'B.Tech and M.Sc students can collect.'
     && P('e.g. id card, fee receipt etc. are required') === 'e.g. ID card, fee receipt etc. are required.' && P('the no. of chairs is 40. Rs. five hundred paid') === 'The no. of chairs is 40. Rs. five hundred paid.', P('the no. of chairs is 40. Rs. five hundred paid'));
   check('passwords, user names, network names, addresses and file names are never changed, and a password gets no full stop', P('connect to smru-wifi with password smru@123') === 'Connect to smru-wifi with password smru@123'
@@ -1316,6 +1338,31 @@ try {
   check('smileys, product names, a signature and a missing space', P('thanks :) will do') === 'Thanks :) will do.' && P('iPhone charger issue. ePass scholarship status is pending') === 'iPhone charger issue. ePass scholarship status is pending.'
     && P('Thanks & Regards,\nSuresh Kumar\nElectrician\n98480 12345') === 'Thanks & Regards,\nSuresh Kumar\nElectrician\n98480 12345' && P('work is done.please check') === 'Work is done. Please check.' && P('- tap changed\n- flush repaired') === '- Tap changed.\n- Flush repaired.'
     && P('at 5 : 30 pm the bus starts') === 'At 5:30 pm the bus starts.', [P('work is done.please check'), P('- tap changed\n- flush repaired')].join(' | '));
+  // the second review of the clean-up
+  check('a user name, a number or a file name with a dot inside is not cut in two; a missing space is put in only before a word sentences start with', P('ur user id is sai.kiran, roll.no 14, pls send error.log today') === 'Your user ID is sai.kiran, roll.no 14, please send error.log today.'
+    && P('login with priya.reddy as username') === 'Login with priya.reddy as username.' && P('fan repaired.pls check') === 'Fan repaired. Please check.' && P('work done.we will close the ticket') === 'Work done. We will close the ticket.'
+    && polish('fan repaired.pls check').changes.some(c => c.from === 'repaired.pls' && c.to === 'repaired. pls'), [P('ur user id is sai.kiran, roll.no 14, pls send error.log today'), P('fan repaired.pls check')].join(' | '));
+  check('a short form typed with its own dot is written out only where the next word settles what the dot is', P('it will take 2 hrs. pls wait') === 'It will take 2 hours. Please wait.' && P('we got approval from dept. now work will start') === 'We got approval from department. Now work will start.'
+    && P('total cost approx. Rs 4,200') === 'Total cost approximately Rs 4,200.' && P('balance amt. Rs 15,000 to be paid') === 'Balance amount Rs 15,000 to be paid.' && P('send it to dept. HOD for sign') === 'Send it to dept. HOD for sign.'
+    && P('pls pay the balance amt. receipt will be given') === 'Please pay the balance amt. receipt will be given.', [P('it will take 2 hrs. pls wait'), P('total cost approx. Rs 4,200'), P('pls pay the balance amt. receipt will be given')].join(' | '));
+  check('after “pm.”, “no.” or a month a new sentence gets its capital; “1 dec. to 5 dec. in” does not', P('technician will come at 4 pm. pls be in the room') === 'Technician will come at 4 pm. Please be in the room.' && P('is the fan working? no. we will check again') === 'Is the fan working? No. We will check again.'
+    && P('exams from 1 dec. to 5 dec. in block c') === 'Exams from 1 dec. to 5 dec. in block C.' && P('office is open mon. to fri. only') === 'Office is open mon. to fri. only.' && P('convocation is on 20th dec. register online b4 5th dec') === 'Convocation is on 20th dec. Register online before 5th dec.',
+    [P('technician will come at 4 pm. pls be in the room'), P('exams from 1 dec. to 5 dec. in block c')].join(' | '));
+  check('short forms with two meanings follow the words around them', P('pls fwd this to accounts') === 'Please forward this to accounts.' && P('we fwd ur request to HOD') === 'We forwarded your request to HOD.' && P('mee complaint ni warden ki fwd chesamu') === 'Mee complaint ni warden ki fwd chesamu.'
+    && P('10 pc chairs issued') === '10 pc chairs issued.' && P('ur pc is repaired') === 'Your PC is repaired.' && P('many ups and downs in voltage') === 'Many ups and downs in voltage.' && P('pls share ur bank ac no') === 'Please share your bank account no.'
+    && P('refund will be credited to ur ac') === 'Refund will be credited to your ac.' && P('ur ac is not cooling') === 'Your AC is not cooling.' && P('cabin b4 is allotted to new faculty') === 'Cabin b4 is allotted to new faculty.'
+    && P('ur seat no is b4 in exam hall') === 'Your seat no is b4 in exam hall.' && P('return books b4 sem end') === 'Return books before sem end.' && P('2day leave sanctioned for u') === '2day leave sanctioned for you.' && P('will come 2day evening') === 'Will come today evening.'
+    && P('pl balance is 4 days') === 'Pl balance is 4 days.' && P('pl send the form') === 'Please send the form.' && P('see pg no 14 of prospectus') === 'See pg no 14 of prospectus.',
+    [P('pls fwd this to accounts'), P('pls share ur bank ac no'), P('return books b4 sem end'), P('pl balance is 4 days')].join(' | '));
+  check('chat words at the start of a sentence are not turned into abbreviations; a single letter is a block only where it cannot be a word', P('bt we tried 2 times') === 'Bt we tried 2 times.' && P('jst now completed') === 'Just now completed.'
+    && P('can u block my old id card') === 'Can you block my old ID card.' && P('pls c class timetable on notice board') === 'Please c class timetable on notice board.' && P('shift to r block') === 'Shift to R block.', [P('bt we tried 2 times'), P('can u block my old id card')].join(' | '));
+  check('a note in capitals gets its corrections in capitals', P('ELECTRICIAN WILL COME 2DAY EVENING') === 'ELECTRICIAN WILL COME TODAY EVENING.' && P('IM INJECTION GIVEN TO STUDENT') === 'IM INJECTION GIVEN TO STUDENT.' && P('IVE CHECKED ON WENSDAY, PLS WAIT') === "I'VE CHECKED ON WEDNESDAY, PLEASE WAIT.", P('IVE CHECKED ON WENSDAY, PLS WAIT'));
+  check('a “thank you” line gets its capital; the lines after it are tidied when they are sentences and left alone when they are a signature', P('fan repaired\nthank you\nalso pls close the ticket. we wil not come again') === 'Fan repaired.\nThank you\nAlso please close the ticket. We will not come again.'
+    && P('work done\nregards\nravi kumar\nelectrical team') === 'Work done.\nRegards\nravi kumar\nelectrical team', P('fan repaired\nthank you\nalso pls close the ticket. we wil not come again'));
+  check('“r” and “u” are settled from the corrected neighbour, in one go', P('fans r wrking now') === 'Fans are working now.' && P('u chk and confirm') === 'You check and confirm.' && P(P('fans r wrking now')) === P('fans r wrking now'), P('fans r wrking now'));
+  check('a password, an OTP, an address or a network name at the end gets no full stop; ordinary endings still do; a menu path keeps its short forms', P('new password is Welcome123') === 'New password is Welcome123' && P('gateway is 10.10.4.1') === 'Gateway is 10.10.4.1'
+    && P('connect to smru-wifi') === 'Connect to smru-wifi' && P('ur otp is 4521') === 'Your OTP is 4521' && P('key is missing') === 'Key is missing.' && P('come at 5pm') === 'Come at 5pm.' && P('student is in ip ward, bed 4') === 'Student is in IP ward, bed 4.'
+    && P('go to admin/info page in erp') === 'Go to admin/info page in ERP.' && P('fan/lihgt repaired') === 'fan/light repaired.', [P('new password is Welcome123'), P('key is missing'), P('go to admin/info page in erp')].join(' | '));
   const all = ['tubelight choke is damged we orderd new one wil fix by tommorow plz wait', 'Recieved ur complaint, techncian wil come', 'ac in hod cabin servicd. filtr cleaned', 'Thanks & Regards,\nSuresh Kumar', 'pl. collect from counter 2', 'in which block r u staying'];
   check('running it twice changes nothing more; odd input is handled', all.every(x => P(P(x)) === P(x)) && P('Recieved ur complaint, techncian wil come') === 'Received your complaint, technician will come.' && P(null) === '' && P('a\u0000b c') === 'Ab c.' && P('   ') === '',
     all.filter(x => P(P(x)) !== P(x)).join(' | '));
@@ -1340,6 +1387,42 @@ try {
   await ok('staff reopen it with a note for the requester', `/tickets/${a.id}/status`, { token: T.pavan, method: 'POST', body: { to: 'open', note: pvR.text, approved: true, typed: 'we will check the socket again tomorrow' } });
   const reoMail = (await mailsOf2(a.id, 'status_open')).pop();
   check('…the requester gets the email the preview promised', pvR.sends === true && !!reoMail && reoMail.recipient === 'reo@rep.example.com' && reoMail.body.includes('We will check the socket again tomorrow.') && /Reopened/.test(reoMail.html) && /Reopened/.test(pvR.html), reoMail?.body?.slice(0, 200));
+  // photos sent with a reopening are kept, under the reopening (or under the internal note, for the team only)
+  await act(a.id, { to: 'closed', note: 'Closed once more.', approved: true });
+  await ok('staff reopen it with a photo', `/tickets/${a.id}/status`, { token: T.pavan, method: 'POST', body: { to: 'open', note: 'See the photo of the socket.', approved: true, files: [{ name: 'socket.png', type: 'image/png', source: 'gallery', data: PNG }] } });
+  const reoAtt = (await q("SELECT a.file_name, e.event_type, e.is_internal FROM attachments a JOIN ticket_events e ON e.id=a.event_id WHERE a.ticket_id=? AND a.file_name='socket.png'", a.id))[0];
+  check('…the photo is kept with the reopening', reoAtt?.event_type === 'reopened' && reoAtt.is_internal === 0, JSON.stringify(reoAtt));
+  await act(a.id, { to: 'closed', note: 'And closed.', approved: true });
+  await ok('staff reopen it with an internal note and a photo', `/tickets/${a.id}/status`, { token: T.pavan, method: 'POST', body: { to: 'open', note: 'wiring photo for the team', is_internal: true, files: [{ name: 'wiring.png', type: 'image/png', source: 'gallery', data: PNG }] } });
+  const reoInt = (await q("SELECT e.event_type, e.is_internal FROM attachments a JOIN ticket_events e ON e.id=a.event_id WHERE a.ticket_id=? AND a.file_name='wiring.png'", a.id))[0];
+  check('…that photo stays with the internal note: the requester never sees it', reoInt?.event_type === 'note' && reoInt.is_internal === 1 && !JSON.stringify((await api(`/public/alpha/tickets/${a.no}`)).data).includes('wiring'), JSON.stringify(reoInt));
+  // "Also close earlier open tickets": the preview names them; an internal closing note stays internal on them too
+  const ce1 = await mk('Cea', 'Reply room 21'); await q('UPDATE tickets SET created_date = created_date - 1 WHERE id=?', ce1.id);
+  const ce2 = await mk('Ceb', 'Reply room 21');
+  const pvE = (await api(`/tickets/${ce2.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'closed', note: 'socket replaced', close_earlier: true } })).data;
+  check('the preview of a closing that also closes earlier tickets names them and how many people get the note', ce2.id !== ce1.id && pvE.earlier?.tickets.length === 1 && pvE.earlier.tickets[0] === ce1.no && pvE.earlier.people === 1, JSON.stringify(pvE.earlier));
+  check('…without the box ticked, nothing is said about them', (await api(`/tickets/${ce2.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'closed', note: 'socket replaced' } })).data.earlier === null);
+  const ceBefore = (await mailsOf2(ce1.id, 'status_closed')).length;
+  const rCe = await act(ce2.id, { to: 'closed', note: 'both were the same loose wire, student broke it', is_internal: true, close_earlier: true });
+  const ceOld = (await q('SELECT status FROM tickets WHERE id=?', ce1.id))[0], ceEv = await q("SELECT event_type, is_internal, body FROM ticket_events WHERE ticket_id=? AND event_type IN ('status_changed','note') ORDER BY id DESC LIMIT 2", ce1.id);
+  check('an internal note that also closes an earlier ticket: it is closed, the note stays with the team, its requester gets no email with it', rCe.data?.closed_earlier === 1 && ceOld.status === 'closed'
+    && ceEv.some(e => e.event_type === 'status_changed' && e.body === '') && ceEv.some(e => e.event_type === 'note' && e.is_internal === 1 && e.body.includes('loose wire'))
+    && (await mailsOf2(ce1.id, 'status_closed')).length === ceBefore && !JSON.stringify((await api(`/public/alpha/tickets/${ce1.no}`)).data).includes('loose wire'), JSON.stringify([rCe.data || rCe.error, ceEv]));
+  // a transfer and the answer to a reopen request are checked like every reply: the preview shows their own email
+  const otherT = (await q("SELECT id, name FROM services WHERE tenant_id=(SELECT id FROM tenants WHERE slug='alpha') AND id<>? AND parent_id IS NULL AND is_active=1 LIMIT 1", ids.elec))[0];
+  const trT = await mk('Pvt', 'Reply room 22');
+  const pvT = (await api(`/tickets/${trT.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'transfer', service_id: otherT.id, note: 'pls chk this, not our dept' } })).data;
+  check('the preview of a transfer: tidied, in the email the requester gets when it moves, naming the new team', pvT?.text === 'Please check this, not our department.' && pvT.html.includes(otherT.name) && pvT.html.includes('Please check this') && pvT.earlier === null, JSON.stringify(pvT?.subject || pvT));
+  await fails('…the team to move to must be picked', `/tickets/${trT.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'transfer', note: 'moving it' } }, 400, 'Pick the team');
+  await fails('…and an unknown step is refused, not previewed as something else', `/tickets/${trT.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'archived', note: 'x' } }, 400, 'Pick a status');
+  await fails('the answer to a reopen request is previewed only when there is one', `/tickets/${trT.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'reopen_accept', note: 'we will look again' } }, 409);
+  await act(trT.id, { to: 'closed', note: 'Done.', approved: true });
+  await ok('the requester asks to reopen it', `/public/alpha/tickets/${trT.no}/reopen`, { method: 'POST', body: { reason: 'Still loose.' } });
+  const pvA = (await api(`/tickets/${trT.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'reopen_accept', note: 'we wil send the electrician again' } })).data;
+  const pvDc = (await api(`/tickets/${trT.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'reopen_decline', note: 'it was checked twice' } })).data;
+  check('…accept and decline each show their own email, tidied', pvA?.text === 'We will send the electrician again.' && pvA.sends === true && pvDc?.text === 'It was checked twice.' && pvA.subject !== pvDc.subject && pvA.html !== pvDc.html, JSON.stringify([pvA?.subject, pvDc?.subject]));
+  await ok('…and the answer sent as previewed', `/tickets/${trT.id}/reopen-request`, { token: T.pavan, method: 'POST', body: { decision: 'accept', note: pvA.text, approved: true, typed: 'we wil send the electrician again' } });
+  check('…goes out exactly as shown', (await mailsOf2(trT.id, 'reopen_accepted')).pop()?.body.includes('We will send the electrician again.'));
   // transfer and reopen decisions keep what the provider typed, for staff
   const other2 = (await q("SELECT id FROM services WHERE tenant_id=(SELECT id FROM tenants WHERE slug='alpha') AND id<>? AND parent_id IS NULL AND is_active=1 LIMIT 1", ids.elec))[0].id;
   const b = await mk('Trn', 'Reply room 2'); await ok('a transfer note', `/tickets/${b.id}/transfer`, { token: T.pavan, method: 'POST', body: { service_id: other2, note: 'pls chk this, not our dept' } });
@@ -1352,6 +1435,13 @@ try {
   await fails('…and from the requester’s side', `/public/alpha/tickets/${c.no}/notes`, { method: 'POST', body: { body: 'y'.repeat(5001) } }, 400, 'too long');
   const t0 = Date.now(); await api(`/tickets/${c.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'a'.repeat(5000) } });
   check('one very long word is tidied at once (it used to hold the whole server for seconds)', Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+  // tidying writes short forms out, so a long note can grow: one that would no longer fit goes as typed
+  const grow = 'pls chk asap '.repeat(380).trim();
+  const pvG = (await api(`/tickets/${c.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: grow } })).data;
+  check('a note that tidying would push past 5,000 characters is previewed exactly as typed, and the preview says so', grow.length <= 5000 && pvG?.as_typed === true && pvG.text === grow && !pvG.changes.length, String(pvG?.text?.length));
+  await ok('…and sending it without the preview keeps it as typed too', `/tickets/${c.id}/notes`, { token: T.pavan, method: 'POST', body: { body: grow } });
+  check('…saved as typed, under the limit', (await q("SELECT body FROM ticket_events WHERE ticket_id=? AND event_type='note' ORDER BY id DESC LIMIT 1", c.id))[0]?.body === grow);
+  check('a short note is still tidied, and not marked as typed', (await api(`/tickets/${c.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'pls chk asap' } })).data.as_typed === false);
   // a note of several lines stays one note
   const many = 'work done:\n1. fan regulator changed\n2. socket near bed fixd\nPassword: Abc@123\n> not a box\nplz check';
   await ok('a note of several lines', `/tickets/${c.id}/notes`, { token: T.pavan, method: 'POST', body: { body: many } });
@@ -1654,6 +1744,17 @@ try {
   await fails('removing a file that is not on the notice says so', `/notices/${draft.id}/files/${wf.key}`, { token: T.pavan, method: 'DELETE' }, 404);
   await ok('removing a file', `/notices/${draft.id}/files/${longName.key}`, { token: T.pavan, method: 'DELETE' });
   check('…takes it off the disk too, and both steps are in the audit trail', !fs.existsSync(path.join(UPLOADS, longName.key)) && (await q("SELECT count(*)::int n FROM audit_logs WHERE entity_id=? AND action IN ('notice.file_add','notice.file_remove')", draft.id))[0].n === 2);
+  const why = async (name, data) => (await api(`/notices/${draft.id}/files`, { token: T.pavan, method: 'POST', body: { name, data } })).error?.message || '';
+  check('a file with macros is told so; a file that is no Office file at all is told that, not “macros”', /macros are not accepted/.test(await why('macro.docm', docxOf([['word/vbaProject.bin', 'x']], 'application/vnd.ms-word.document.macroEnabled.main+xml')))
+    && /macros are not accepted/.test(await why('sheet.xlsx', xlsxOf([['xl/macrosheets/sheet1.xml', '<x/>']]))) && /macros are not accepted/.test(await why('old.doc', 'data:application/msword;base64,' + Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.from('WordDocument_VBA_PROJECT', 'utf16le')]).toString('base64')))
+    && /none of these/.test(await why('tools.docx', docxOf([['setup.exe', 'MZ']]))) && !/macros/.test(await why('tools.docx', docxOf([['setup.exe', 'MZ']]))));
+  const lbl = await ok('a Word file with what Word itself adds (a sensitivity label, a custom ribbon, a signature, left-overs) is taken', `/notices/${draft.id}/files`, { token: T.pavan, method: 'POST',
+    body: { name: 'labelled.docx', data: docxOf([['docMetadata/LabelInfo.xml', '<x/>'], ['customUI/customUI14.xml', '<x/>'], ['userCustomization/customUI.xml', '<x/>'], ['package/services/digital-signature/origin.psdor', ''], ['[trash]/0001.dat', 'x']]) } });
+  await ok('(that file is removed again)', `/notices/${draft.id}/files/${lbl.key}`, { token: T.pavan, method: 'DELETE' });
+  const nph = await ok('a camera photo on a notice', `/notices/${draft.id}/files`, { token: T.pavan, method: 'POST', body: { name: 'board.jpg', data: jpgData(cameraJpeg()) } });
+  const nphB = fs.readFileSync(path.join(UPLOADS, nph.key));
+  check('…goes up without the place it was taken or the phone\'s details (a notice is public); the picture is the same', !hides(nphB) && Buffer.compare(jpeg.decode(nphB).data, jpeg.decode(cameraJpeg()).data) === 0 && nph.name === 'board.jpg');
+  await ok('(that photo is removed again)', `/notices/${draft.id}/files/${nph.key}`, { token: T.pavan, method: 'DELETE' });
   // several uploads arriving together must not pass the limit of 3
   const many = await ok('a notice for the upload race', '/notices', { token: T.pavan, method: 'POST', body: { service_id: elec, title: 'Upload race', status: 'draft' } });
   const race = await Promise.all(Array.from({ length: 6 }, (_, i) => api(`/notices/${many.id}/files`, { token: T.pavan, method: 'POST', body: { name: `f${i}.pdf`, data: PDF } })));
@@ -1712,6 +1813,33 @@ try {
   check('…it is not moved to the whole campus', (await q('SELECT service_id FROM notices WHERE id=?', on1.id))[0].service_id === offTeam.id);
   await fails('no new notice for a deactivated team', '/notices', { token: T.asha, method: 'POST', body: { service_id: offTeam.id, title: 'x', status: 'draft' } }, 400, 'deactivated');
   await ok('(that team is deleted again)', '/services/' + offTeam.id, { token: T.sa, tenant: tid, method: 'DELETE' });
+  // a notice whose Until has passed can still be corrected; a draft cannot go up with an Until that has passed
+  const past = new Date(Date.now() - 3600e3).toISOString(), ex = await ok('a notice that ends in a minute', '/notices', { token: T.pavan, method: 'POST', body: { service_id: elec, title: 'Lift closed', ends_at: new Date(Date.now() + 60e3).toISOString(), status: 'published' } });
+  await run('UPDATE notices SET ends_at=? WHERE id=?', past, ex.id);
+  const exN = (await api('/notices/' + ex.id, { token: T.pavan })).data;
+  await ok('…once it has ended, its text is corrected with the form as it is (same Until, still published)', '/notices/' + ex.id, { token: T.pavan, method: 'PATCH', body: { title: 'Lift closed for repair', ends_at: exN.ends_at, status: 'published' } });
+  check('…saved, and still ended', (await q('SELECT title FROM notices WHERE id=?', ex.id))[0].title === 'Lift closed for repair' && (await api('/notices/' + ex.id, { token: T.pavan })).data.state === 'ended');
+  await fails('…but a new Until that has also passed is refused', '/notices/' + ex.id, { token: T.pavan, method: 'PATCH', body: { ends_at: new Date(Date.now() - 7200e3).toISOString(), status: 'published' } }, 400, 'already past');
+  const exD = await ok('a draft with an Until', '/notices', { token: T.pavan, method: 'POST', body: { service_id: elec, title: 'Draft with an end', ends_at: new Date(Date.now() + 60e3).toISOString(), status: 'draft' } });
+  await run('UPDATE notices SET ends_at=? WHERE id=?', past, exD.id);
+  await fails('…published after its Until has passed is refused, not put up for nobody', '/notices/' + exD.id, { token: T.pavan, method: 'PATCH', body: { status: 'published' } }, 400, 'already past');
+  for (const x of [ex, exD]) await api('/notices/' + x.id, { token: T.pavan, method: 'DELETE' });
+  // a sub-team whose main team is deactivated: its notices are not shown either, and the team list says which team to switch on
+  const offMain = await ok('a main team', '/services', { token: T.sa, tenant: tid, method: 'POST', body: { code: 'OFFMAIN', name: 'Off Main', form_schema: { form_type: 'general', fields: [] } } });
+  const offSub = await ok('…with a sub-team', '/services', { token: T.sa, tenant: tid, method: 'POST', body: { code: 'OFFSUB', name: 'Off Sub', parent_id: offMain.id, form_schema: { form_type: 'general', fields: [] } } });
+  const subN = await ok('…which has a live notice', '/notices', { token: T.asha, method: 'POST', body: { service_id: offSub.id, title: 'Sub-team notice', status: 'published' } });
+  await ok('the main team is deactivated (the sub-team itself stays on)', '/services/' + offMain.id, { token: T.sa, tenant: tid, method: 'PATCH', body: { is_active: 0 } });
+  const subL = (await api('/notices', { token: T.asha })).data, subRow = subL.notices.find(x => x.id === subN.id);
+  check('…its notice is off for students, and staff are told it is the main team that is off', !(await api('/public/alpha/notices')).data.some(x => x.id === subN.id) && subRow?.state === 'off' && subRow.main_off === 'Off Main'
+    && (await api('/notices/' + subN.id, { token: T.asha })).data.main_off === 'Off Main' && !subL.teams.some(x => x.id === offSub.id), JSON.stringify(subRow));
+  await fails('…no new notice for that sub-team; the reason names the main team', '/notices', { token: T.asha, method: 'POST', body: { service_id: offSub.id, title: 'x', status: 'draft' } }, 400, 'Off Main');
+  await api('/notices/' + subN.id, { token: T.asha, method: 'DELETE' });
+  await ok('(the sub-team is deleted again)', '/services/' + offSub.id, { token: T.sa, tenant: tid, method: 'DELETE' }); await ok('(and its main team)', '/services/' + offMain.id, { token: T.sa, tenant: tid, method: 'DELETE' });
+  // the pop-up shows 10; the server sends an 11th only so that it can say there are more
+  const popT = await ok('a team with many notices', '/services', { token: T.sa, tenant: tid, method: 'POST', body: { code: 'POPDEPT', name: 'Pop Department', form_schema: { form_type: 'general', fields: [] } } });
+  for (let i = 0; i < 12; i++) await ok(`(notice ${i + 1})`, '/notices', { token: T.asha, method: 'POST', body: { service_id: popT.id, title: `Pop notice ${i + 1}`, status: 'published' } });
+  check('twelve live notices: the pop-up request gets 11 (10 to show and one that says “more”)', (await api(`/public/alpha/notices/for/${popT.id}`)).data.length === 11);
+  await ok('(that team and its notices are deleted again)', '/services/' + popT.id, { token: T.sa, tenant: tid, method: 'DELETE' });
   // "raised a ticket anyway"
   const oth = await ok('another team’s notice', '/notices', { token: T.asha, method: 'POST', body: { service_id: other, title: 'Other team notice', status: 'published' } });
   const rq3 = { service_id: elec, requestor_type: 'student', identifier: 'S10', department: 'BPT', subject: 'Fan regulator broken', form_data: { loc_block: 'Main block', loc_floor: '2nd floor', loc_room: 'Notice room 8', issue: 'Fan' } };
@@ -2424,6 +2552,9 @@ try {
     && (await fetch(API + '/canteen/pos/upi.svg', { headers: { authorization: 'Bearer ' + T.kavya } })).status === 400);
   await fails('counter staff cannot change item photos', `/canteen/items/${dosa.id}/photo`, { token: T.kavya, method: 'PUT', body: { data: PNG } }, 403);
   await fails('a non-picture is refused as a photo', `/canteen/items/${dosa.id}/photo`, { token: T.pavan, method: 'PUT', body: { data: 'data:text/plain;base64,aGVsbG8gd29ybGQgdGhpcyBpcyB0ZXh0' } }, 400, 'photo');
+  const cgp = await ok('a camera photo for the menu', `/canteen/items/${dosa.id}/photo`, { token: T.pavan, method: 'PUT', body: { data: jpgData(cameraJpeg()) } });
+  const cgb = Buffer.from(await (await fetch(APP + cgp.img)).arrayBuffer());
+  check('…the menu shows it without the place it was taken or the phone\'s details, the picture the same', /\.jpg$/.test(cgp.img) && !hides(cgb) && Buffer.compare(jpeg.decode(cgb).data, jpeg.decode(cameraJpeg()).data) === 0);
   const cph = await ok('manager adds a photo to Masala dosa', `/canteen/items/${dosa.id}/photo`, { token: T.pavan, method: 'PUT', body: { data: PNG } });
   check('…served for everyone to see', /^\/api\/canteen-img\/canteen-[a-f0-9]{24}\.png$/.test(cph.img) && (await fetch(APP + cph.img)).status === 200);
   check('…on the student menu and the counter', [...(await api('/public/alpha/canteen')).data.categories.flatMap(c => c.items)].find(i => i.id === dosa.id).img === cph.img

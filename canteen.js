@@ -7,7 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { kindOf, heicToJpeg, SHOWN } from './images.js';
+import { kindOf, heicToJpeg, SHOWN, jpegClean } from './images.js';
 import { campusOn } from './public/shared.js';
 // qrcode is loaded only when a QR code is asked for: if the package is missing (npm ci not run after a deploy),
 // only the QR image fails, with a clear message, and the rest of ONE Desk keeps running
@@ -585,6 +585,7 @@ export function canteen(d) {
     const it = await one('SELECT id, image_key FROM canteen_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!it) throw notFound();
     let buf = Buffer.from(String(req.body.data || '').split(',').pop(), 'base64'), kind = kindOf(buf);
     if (kind === 'heic') try { buf = await heicToJpeg(buf); kind = 'jpeg'; } catch { throw bad('This photo could not be read. Please try a JPEG or PNG.'); }
+    else if (kind === 'jpeg') buf = jpegClean(buf); // the menu is public: the photo goes up without the place it was taken or the phone's details
     if (!SHOWN[kind]) throw bad('Please choose a photo (JPEG, PNG, GIF or WebP)'); if (buf.length > 4e6) throw bad('That photo is too big (up to 4 MB)');
     const key = `canteen-${crypto.randomBytes(12).toString('hex')}.${kind === 'jpeg' ? 'jpg' : kind}`;
     fs.mkdirSync(UP, { recursive: true }); fs.writeFileSync(path.join(UP, key), buf);
