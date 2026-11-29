@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as L from './mail-logic.js';
+import { campusOn, canUse } from './public/shared.js'; // the desk's own switches: Tenants → Features (per campus) and People → Features (per campus admin)
 
 const SCHEMA = `
 CREATE SCHEMA IF NOT EXISTS mail;
@@ -219,14 +220,17 @@ export async function mail(d) {
   async function access(req) {
     const u = req.user, tid = req.tenantId, extra = await one('SELECT role FROM mail.user_roles WHERE user_id=?', u.id);
     const admin = u.role === 'super_admin' || extra?.role === 'admin';
-    const manager = admin || u.role === 'tenant_admin' || extra?.role === 'manager';
+    // Mail switched off for this campus (Tenants → Features): nobody sees its mail, not even the super admin; every mail call answers 404
+    if (tid && !campusOn(await tenantRow(tid), 'mail')) return { admin, manager: false, setup: false, chans: [], ids: [], role: null, campusOff: true };
+    // a campus admin with Mail turned off (People → Features) is no mail manager: they see only the mailboxes they are an officer of
+    const manager = admin || (u.role === 'tenant_admin' && canUse(u, 'mail')) || extra?.role === 'manager';
     const chans = tid ? await all(`SELECT c.*,
         (SELECT string_agg(DISTINCT o.role, ',') FROM mail.mailbox_officers o WHERE o.channel_id=c.id AND (o.user_id=? OR o.backup_user_id=?)) my_roles,
         (SELECT m.role FROM mail.channel_members m WHERE m.channel_id=c.id AND m.user_id=?) member
       FROM mail.channels c WHERE c.tenant_id=? ORDER BY c.address`, u.id, u.id, u.id, tid) : [];
     // officers and members see only their own mailboxes, and only once they are live (shadow = sorting is being checked)
     const visible = manager ? chans : chans.filter(c => (c.my_roles || c.member) && c.mode === 'live');
-    const setup = admin || u.role === 'tenant_admin'; // mailbox settings for the campus (Microsoft and AI keys: admins only)
+    const setup = admin || (u.role === 'tenant_admin' && canUse(u, 'mail')); // mailbox settings for the campus (Microsoft and AI keys: admins only)
     return { admin, manager, setup, chans: visible, ids: visible.map(c => c.id), role: admin ? 'admin' : manager ? 'manager' : visible.length ? 'officer' : null };
   }
   const canWork = (a, ch) => a.manager || !!ch.my_roles || ['replier', 'hr'].includes(ch.member);
@@ -277,7 +281,7 @@ export async function mail(d) {
   const slaEvent = (thread_id, kind, notified = [], detail = {}) => insert('mail.sla_events', { id: uid(), thread_id, kind, notified_user_ids: JSON.stringify(notified), detail: JSON.stringify(detail), at: now() });
   async function slaTick() {
     const rows = await all(`SELECT t.*, c.tenant_id, c.address, c.office_hours, c.display_name FROM mail.threads t JOIN mail.channels c ON c.id=t.channel_id
-      JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1
+      JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1 AND NOT (coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb)
       WHERE c.mode='live' AND t.status IN ('open','in_progress','hold') AND t.first_responded_at IS NULL AND t.sla_policy_id IS NOT NULL
         AND coalesce(t.sla_state,'on_track') IN ('on_track','warning','escalated') ORDER BY t.first_response_due_at LIMIT 2000`);
     const pol = new Map(), ts = now();
@@ -489,8 +493,9 @@ export async function mail(d) {
     if (sending) return; sending = true;
     try {
       const due = await tx(async () => {
-        const rows = await all(`SELECT o.* FROM mail.outbound_emails o JOIN mail.channels c ON c.id=o.channel_id
-          WHERE o.state='queued' AND o.send_after<=? AND c.mode='live' ORDER BY o.send_after LIMIT 10 FOR UPDATE OF o SKIP LOCKED`, now());
+        const rows = await all(`SELECT o.* FROM mail.outbound_emails o JOIN mail.channels c ON c.id=o.channel_id JOIN tenants n ON n.id=c.tenant_id
+          WHERE o.state='queued' AND o.send_after<=? AND c.mode='live' AND NOT (coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb)
+          ORDER BY o.send_after LIMIT 10 FOR UPDATE OF o SKIP LOCKED`, now());
         if (rows.length) await run("UPDATE mail.outbound_emails SET state='sending', started_at=? WHERE id = ANY(?::text[])", now(), rows.map(r => r.id));
         return rows;
       });
@@ -572,7 +577,7 @@ export async function mail(d) {
     if (j.kind === 'plugin') return deliver(json(j.payload, {}));
     const p = json(j.payload, {}), ch = p.channel_id && await one('SELECT * FROM mail.channels WHERE id=?', p.channel_id);
     if (!ch || ch.mode === 'off') return;
-    if (!(await tenantRow(ch.tenant_id))?.is_active) return; // a campus switched off: its mailboxes rest too
+    const tnr = await tenantRow(ch.tenant_id); if (!tnr?.is_active || !campusOn(tnr, 'mail')) return; // a campus switched off, or its Mail switched off: its mailboxes rest
     if (j.kind === 'ingest') return ingest(ch, p.message_id);
     if (j.kind === 'catchup') return catchup(ch);
     if (j.kind === 'hr') return applicant(ch, p);
@@ -620,7 +625,8 @@ export async function mail(d) {
     try {
       await recover(15 * 60e3);
       await backupDue().catch(e => console.error('mail backup check', e.message));
-      for (const ch of await all("SELECT c.* FROM mail.channels c JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1 WHERE c.mode IN ('shadow','live')")) {
+      for (const ch of await all(`SELECT c.* FROM mail.channels c JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1 AND NOT (coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb)
+          WHERE c.mode IN ('shadow','live')`)) {
         if (!ch.sub_expires_at || Date.parse(ch.sub_expires_at) < Date.now() + 864e5) await subscribe(ch);
         if (graphReady()) await enqueue('catchup', { channel_id: ch.id }, `catchup:${ch.id}`);
       }

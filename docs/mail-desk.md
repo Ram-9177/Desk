@@ -15,6 +15,7 @@ It is off unless `MAIL_ENABLED=true`.
 | Forward to service | Calls the desk's own `createTicket` (channel `mail`), the same path as the staff New ticket form. The desk's rules, numbers, mails and reports apply unchanged. Forwarding twice gives the same ticket. |
 | Desk Home | `app.js` asks `/api/maildesk/my-work` and adds the rows to the same table. If the mail desk is off or fails, the Home is exactly as before. |
 | Header **Mail** item | Shown only when `/api/maildesk/me` gives the person a role. |
+| The desk's feature switches | **Mail desk** is in both lists the super admin already uses. **Tenants → Features**: off for a campus means nobody there sees its mail, even the super admin, and its mailboxes stop reading and sending until it is on again (mail that came meanwhile is then read). **People → Edit → Features**: off for a campus admin means they are no mail manager and see only the mailboxes they are an officer of. |
 | Alerts (reminders, escalations) | Go through the desk's own email queue, like canteen and food mails. |
 | Background work | Runs inside the one desk process, from a Postgres job table, on its own timers. Every timer catches its own errors, so a Microsoft, AI or app failure never stops the server. Jobs left mid-way by a restart are taken up again, and a reply is never sent twice. |
 | Connected apps | Calls go out from the job loop, with a 15 s limit and retries. A slow or broken app cannot hold up mail or the desk. |

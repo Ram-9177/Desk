@@ -106,6 +106,7 @@ export const ADMIN_FEATURES = [
   ['email', 'Email', 'Delivery log, resend emails and the morning brief'],
   ['food', 'Food scores', 'Food dashboard and food settings'],
   ['audit', 'Audit log', 'Who changed what, and when'],
+  ['mail', 'Mail desk', "Mail settings (mailboxes, officers, reply targets, templates) and every mailbox of the campus. Off: only the mailboxes they are an officer of"],
 ];
 export const ADMIN_FEATURE_KEYS = ADMIN_FEATURES.map(f => f[0]);
 // features turned off for this user (only ever for campus admins)
@@ -117,6 +118,7 @@ export const CAMPUS_FEATURES = [
   ['canteen', 'Canteen (food)', 'Rate a meal, report a food problem, and Food scores for the kitchen team'],
   ['notices', 'Notice board', 'Team and campus notices on the campus page, and the pop-up before raising a ticket'],
   ['policies', 'Policies', "Each team's policies on its form, and sharing them in replies"],
+  ['mail', 'Mail desk', 'Shared mailboxes (admissions@, hr@ …) answered in ONE Desk, HR candidates, attachments in OneDrive (only where the server has the mail desk on)'],
 ];
 export const campusOff = tn => { try { const x = JSON.parse(tn?.features_off || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
 export const campusOn = (tn, key) => !campusOff(tn).includes(key);
