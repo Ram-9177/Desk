@@ -109,13 +109,31 @@ export const DEAL_KINDS = { discount: 'Discount', flash: 'Flash sale', eod: 'End
 // an item's live deal and the price a student pays now
 export const dealOf = it => it.deal_pct > 0 && it.deal_kind && (!it.deal_until || it.deal_until > new Date().toISOString()) ? { pct: it.deal_pct, kind: it.deal_kind, until: it.deal_until } : null;
 const priceNow = it => { const d = dealOf(it); return d ? Math.round(it.price_paise * (100 - d.pct) / 100) : it.price_paise; };
-// ---- permissions: one list of features; each canteen job has defaults, and a person can be given their own set ----
-export const FEATURES = [['pos', 'Counter (POS): sell to walk-in customers'], ['orders', 'Orders: take payments, reject, ready, hand over'], ['openclose', 'Open / close the canteen for the day'],
-  ['stock', 'Mark items sold out / back in stock'], ['kitchen', 'Kitchen KOT screen'], ['menu', 'Menu: items, prices, photos, deals, categories'], ['settings', 'Name, timings, payments, delivery, printing'],
-  ['reports', 'Reports and CSV'], ['inventory', 'Inventory: stock of ingredients']];
-const FKEYS = FEATURES.map(f => f[0]);
-export const JOBS = { manager: FKEYS, counter: ['pos', 'orders', 'openclose', 'stock'], kitchen: ['kitchen', 'stock'], owner: ['reports'], inventory: ['inventory'] };
-const permsOf = row => { if (!row) return []; try { const p = JSON.parse(row.perms || 'null'); if (Array.isArray(p)) return p.filter(f => FKEYS.includes(f)); } catch { /* default */ } return JOBS[row.kind || 'manager'] || []; };
+// ---- permissions: every small action is its own feature (grouped for the Set up screen); each canteen job has defaults, and a person can be given their own set ----
+export const FEATURES = [
+  ['pos', 'Counter POS: sell to walk-in customers (with its UPI QR)', 'Counter'], ['print_bill', 'Print / reprint bills', 'Counter'],
+  ['orders', 'See the orders board', 'Orders'], ['pay', 'Confirm payments: cash received / UPI verified, to the kitchen', 'Orders'], ['reject', 'Reject / not collected / not delivered (with a reason)', 'Orders'],
+  ['ready', 'Mark ready / packed', 'Orders'], ['handover', 'Out for delivery, collected, delivered', 'Orders'],
+  ['openclose', 'Open / close the canteen for the day', 'Day'],
+  ['kitchen', 'Kitchen KOT screen: start cooking, ready, print KOT', 'Kitchen'],
+  ['stock', 'Mark menu items sold out / back in stock', 'Stock'],
+  ['menu_items', 'Add, edit and remove items and prices', 'Menu'], ['menu_photos', 'Item photos', 'Menu'], ['menu_categories', 'Menu categories', 'Menu'],
+  ['menu_deals', 'Deals: item deals, sale on everything, end deals', 'Menu'], ['menu_upload', 'Upload / download the menu file', 'Menu'],
+  ['settings_name', 'Canteen name', 'Settings'], ['settings_hours', 'Canteen timings', 'Settings'], ['settings_payments', 'Payments, delivery and printing', 'Settings'],
+  ['reports', 'Canteen reports screen', 'Reports'], ['reports_csv', 'Download orders (CSV)', 'Reports'],
+  ['inv_view', 'See the inventory: stock levels and history', 'Inventory'], ['inv_in', 'Stock in (purchases)', 'Inventory'], ['inv_use', 'Used and wasted', 'Inventory'],
+  ['inv_count', 'Counts that set the stock level', 'Inventory'], ['inv_items', 'Add, edit and remove stock items', 'Inventory'], ['inv_categories', 'Inventory categories', 'Inventory'],
+  ['inv_reports', 'Inventory report and CSV', 'Inventory']];
+const FKEYS = FEATURES.map(f => f[0]), FWITH = p => FKEYS.filter(f => f.startsWith(p));
+export const JOBS = { manager: FKEYS, counter: ['pos', 'print_bill', 'orders', 'pay', 'reject', 'ready', 'handover', 'openclose', 'stock'], kitchen: ['kitchen', 'stock', 'ready'],
+  owner: ['reports', 'reports_csv', 'inv_reports'], inventory: FWITH('inv_') };
+// settings saved before the fine features (a plain list of the 9 old keys) open up to the actions each old key covered
+const OLD = { pos: ['pos', 'print_bill'], orders: ['orders', 'pay', 'reject', 'ready', 'handover', 'print_bill'], openclose: ['openclose'], stock: ['stock'], kitchen: ['kitchen', 'ready'],
+  menu: FWITH('menu_'), settings: FWITH('settings_'), reports: ['reports', 'reports_csv'], inventory: FWITH('inv_') };
+// stored as {"v":2,"f":[...]}; a plain list is the old form
+const permList = s => { try { const p = JSON.parse(s || 'null'); if (Array.isArray(p)) return [...new Set(p.flatMap(f => OLD[f] || []))];
+  if (p && Array.isArray(p.f)) return p.f.filter(f => FKEYS.includes(f)); } catch { /* default */ } return null; };
+const permsOf = row => { if (!row) return []; return permList(row.perms) || JOBS[row.kind || 'manager'] || []; };
 const MAX_KITCHEN = 10, MAX_MANAGERS = 2, MAX_LINES = 30, MAX_QTY = 20, MAX_OPEN_PER_DEVICE = 3, OTP_MIN = 10, DEVICE_DAYS = 180;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -238,16 +256,21 @@ export function canteen(d) {
     const tn = await tenantRow(tid), on = canteenLive(tn), admin = u.role !== 'provider'; // campus and super admins can do everything
     const row = u.role === 'provider' ? await one('SELECT kind, perms FROM canteen_managers WHERE tenant_id=? AND user_id=?', tid, u.id) : null, job = row ? row.kind || 'manager' : null;
     const list = admin ? FKEYS : permsOf(row), can = Object.fromEntries(FKEYS.map(f => [f, on && list.includes(f)]));
-    return { tenant: tn, setup: u.role === 'super_admin', can, job, admin, manage: can.menu, manager: job === 'manager', kitchen: can.kitchen, counter: can.pos || can.orders,
-      reports: can.reports, rename: can.settings, req_admin: u.role === 'tenant_admin' && on, cook: job === 'kitchen', cashier: job === 'counter', owner: job === 'owner' && on, storekeeper: job === 'inventory' && on };
+    const any = p => FKEYS.some(f => f.startsWith(p) && can[f]);
+    return { tenant: tn, setup: u.role === 'super_admin', can, job, admin, manage: any('menu_'), manager: job === 'manager', kitchen: can.kitchen, counter: can.pos || can.orders,
+      reports: can.reports, rename: any('settings_'), inventory: any('inv_'), req_admin: u.role === 'tenant_admin' && on, cook: job === 'kitchen', cashier: job === 'counter', owner: job === 'owner' && on, storekeeper: job === 'inventory' && on };
   }
   // the route needs one of these features
   const needCan = async (req, ...feats) => { const a = await access(req); if (!a.tenant) throw bad('Pick a campus first');
     if (!feats.some(f => a.can[f])) throw new HttpErr(403, 'FORBIDDEN', canteenLive(a.tenant) ? 'Your canteen job does not include this. Ask the super admin to give you access.' : 'The canteen is switched off for this campus'); return a; };
-  const need = req => needCan(req, 'menu');
-  const needReports = req => needCan(req, 'reports');
-  const needCounter = req => needCan(req, 'pos', 'orders');
   const needKitchen = req => needCan(req, 'kitchen');
+  const INV = FWITH('inv_'), MENU_ANY = [...FWITH('menu_'), ...FWITH('settings_')];
+  // a menu item change: deal fields need Deals, a sold-out mark alone needs Stock (or Items), anything else needs Items
+  const DEAL_KEYS = ['deal_pct', 'deal_kind', 'deal_minutes', 'deal_until'];
+  const needItem = async (req, create) => { const b = req.body || {}, keys = Object.keys(b).filter(k => b[k] !== undefined), deal = keys.some(k => DEAL_KEYS.includes(k) && (!create || b[k])), rest = keys.filter(k => !DEAL_KEYS.includes(k));
+    if (deal) await needCan(req, 'menu_deals');
+    if (!create && rest.length && rest.every(k => k === 'sold_out')) return needCan(req, 'stock', 'menu_items');
+    return create || rest.length || !deal ? needCan(req, 'menu_items') : needCan(req, 'menu_deals'); };
 
   const menuOf = async (tid, all_ = false) => {
     const cats = await all('SELECT id, name, sort_order FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid);
@@ -455,7 +478,7 @@ export function canteen(d) {
     // canteen-only staff (a canteen job, no ticket team) open straight on the canteen; anyone in a desk team still sees their team's tickets
     const desk = req.user.role !== 'provider' || !a.job || !!(await one('SELECT 1 FROM service_members WHERE user_id=? LIMIT 1', req.user.id));
     return { desk, can: a.can || {}, job: a.job || null, setup: a.setup, manage: !!a.manage, manager: !!a.manager, kitchen: !!a.kitchen, cook: !!a.cook, counter: !!a.counter, cashier: !!a.cashier, owner: !!a.owner, storekeeper: !!a.storekeeper,
-      reports: !!a.reports, inventory: !!a.can?.inventory, rename: !!a.rename, on: canteenLive(a.tenant), open: a.tenant ? isOpen(a.tenant) : false, name: a.tenant ? canteenName(a.tenant) : null }; }));
+      reports: !!a.reports, inventory: !!a.inventory, rename: !!a.rename, on: canteenLive(a.tenant), open: a.tenant ? isOpen(a.tenant) : false, name: a.tenant ? canteenName(a.tenant) : null }; }));
   // super admin: switch on for the campus, pick 1–2 desk providers as managers
   S.get('/canteen/setup', wrap(async req => {
     if (req.user.role !== 'super_admin') throw forbid(); if (!req.tenantId) throw bad('Pick a campus first');
@@ -492,14 +515,19 @@ export function canteen(d) {
     const permsFor = (id, kind) => { if (Object.hasOwn(sent, id)) { const l = Array.isArray(sent[id]) ? [...new Set(sent[id].filter(f => FKEYS.includes(f)))] : null;
         if (!l) return null; if (!l.length) throw bad('Give each person at least one feature, or remove their canteen job');
         // every feature must have a screen to use it on
-        if (!l.some(f => ['pos', 'orders', 'kitchen', 'inventory', 'menu', 'reports'].includes(f))) throw bad('Give at least one screen too: Counter, Orders, Kitchen, Inventory, Menu or Reports');
-        if (l.includes('settings') && !l.includes('menu')) throw bad('Name, timings and payments are on the Menu tab: give Menu too');
-        if (l.includes('openclose') && !l.some(f => f === 'orders' || f === 'pos')) throw bad('Open / close is on the Orders and Counter screens: give one of them too');
-        if (l.includes('stock') && !l.some(f => ['pos', 'kitchen', 'menu'].includes(f))) throw bad('Sold out is marked on the Counter, Kitchen or Menu screens: give one of them too');
-        return [...l].sort().join() === [...JOBS[kind]].sort().join() ? null : JSON.stringify(l); }
+        const has = (...f) => f.some(x => l.includes(x)), menuTab = l.some(f => MENU_ANY.includes(f));
+        if (!has('pos', 'orders', 'kitchen', 'reports', ...INV) && !menuTab) throw bad('Give at least one screen too: Counter, Orders, Kitchen, Inventory, Menu or Reports');
+        if (has('pay', 'reject') && !has('orders')) throw bad('Confirming payments and rejecting are on the Orders screen: give Orders too');
+        if (has('ready') && !has('orders', 'kitchen')) throw bad('Mark ready is on the Orders and Kitchen screens: give one of them too');
+        if (has('handover') && !has('orders', 'pos')) throw bad('Handing over is on the Orders screen: give Orders (or Counter) too');
+        if (has('print_bill') && !has('pos', 'orders')) throw bad('Bills are printed from the Counter and Orders screens: give one of them too');
+        if (has('openclose') && !has('orders', 'pos')) throw bad('Open / close is on the Orders and Counter screens: give one of them too');
+        if (has('stock') && !has('pos', 'kitchen', 'menu_items')) throw bad('Sold out is marked on the Counter, Kitchen or Menu screens: give Counter, Kitchen or Menu items too');
+        if (has('reports_csv') && !has('reports')) throw bad('The orders CSV is on the Reports screen: give Reports too');
+        return [...l].sort().join() === [...JOBS[kind]].sort().join() ? null : JSON.stringify({ v: 2, f: l }); }
       return before[id] && (before[id].kind || 'manager') === kind ? before[id].perms : null; };
     const rowsIn = [[ids, 'manager'], [kit || [], 'kitchen'], [ctr || [], 'counter'], [own || [], 'owner'], [inv || [], 'inventory']].flatMap(([l, k]) => l.map(id => [id, k, permsFor(id, k)])); // checked before anything is changed
-    const fullSets = rowsIn.filter(([, k, pp]) => k === 'manager' || (pp && FKEYS.every(f => JSON.parse(pp).includes(f)))).length; // anyone with every feature counts as a manager
+    const fullSets = rowsIn.filter(([, k, pp]) => k === 'manager' || (pp && FKEYS.every(f => permList(pp).includes(f)))).length; // anyone with every feature counts as a manager
     if (fullSets > MAX_MANAGERS) throw bad(`At most ${MAX_MANAGERS} people can have every canteen feature (managers)`);
     await tx(async () => { // all or nothing
     await run('UPDATE tenants SET canteen_on=?, canteen_name=? WHERE id=?', on ? 1 : 0, str(req.body.name, 60) || null, req.tenantId);
@@ -512,10 +540,10 @@ export function canteen(d) {
   }));
 
   // rename: the super admin, the canteen managers and the campus admin (not other providers)
-  S.put('/canteen/name', wrap(async req => { const a = await needCan(req, 'settings');
+  S.put('/canteen/name', wrap(async req => { const a = await needCan(req, 'settings_name');
     const name = str(req.body.name, 60); if (name && name.length < 2) throw bad('The name is too short');
     await run('UPDATE tenants SET canteen_name=? WHERE id=?', name || null, req.tenantId); return { name: canteenName({ ...a.tenant, canteen_name: name || null }) }; }));
-  S.put('/canteen/hours', wrap(async req => { const a = await needCan(req, 'settings');
+  S.put('/canteen/hours', wrap(async req => { const a = await needCan(req, 'settings_hours');
     const b = req.body; if (b.clear) { await run('UPDATE tenants SET canteen_hours=NULL WHERE id=?', req.tenantId); return { hours: null }; }
     if (!HM.test(b.open || '') || !HM.test(b.close || '')) throw bad('Enter opening and closing times');
     if (toMin(b.close) <= toMin(b.open)) throw bad('Closing time must be after opening time');
@@ -524,7 +552,7 @@ export function canteen(d) {
     const h = { open: b.open, close: b.close, days, last_order_min: last };
     await run('UPDATE tenants SET canteen_hours=? WHERE id=?', JSON.stringify(h), req.tenantId); return { hours: h }; }));
   // payments and delivery (same people as the name and timings)
-  S.put('/canteen/payments', wrap(async req => { const a = await needCan(req, 'settings');
+  S.put('/canteen/payments', wrap(async req => { const a = await needCan(req, 'settings_payments');
     const b = req.body, p = { cash: !!b.cash, upi_id: str(b.upi_id, 100), upi_name: str(b.upi_name, 60), delivery: !!b.delivery,
       delivery_fee: Number(b.delivery_fee) || 0, delivery_note: str(b.delivery_note, 120), pay_window_min: Math.floor(Number(b.pay_window_min) || 20),
       delivery_blocks: [...new Set((Array.isArray(b.delivery_blocks) ? b.delivery_blocks : String(b.delivery_blocks || '').split('\n')).map(x => str(x, 60)).filter(Boolean))].slice(0, 100),
@@ -537,17 +565,17 @@ export function canteen(d) {
     if (p.pay_window_min < 5 || p.pay_window_min > 120) throw bad('Time to pay must be 5 to 120 minutes');
     await run('UPDATE tenants SET canteen_pay=? WHERE id=?', JSON.stringify(p), req.tenantId); return p; }));
   // ---- menu ----
-  S.get('/canteen/menu', wrap(async req => { const a = await need(req); return { campus_blocks: await blocksOf({ ...a.tenant, canteen_pay: null }), pay: payOf(a.tenant), link: shortLink(a.tenant), hours: hoursOf(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), open: isOpen(a.tenant), day: dayOf(a.tenant.timezone), slug: a.tenant.slug, ...(await menuOf(req.tenantId, true)) }; }));
+  S.get('/canteen/menu', wrap(async req => { const a = await needCan(req, ...MENU_ANY); return { campus_blocks: await blocksOf({ ...a.tenant, canteen_pay: null }), pay: payOf(a.tenant), link: shortLink(a.tenant), hours: hoursOf(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), open: isOpen(a.tenant), day: dayOf(a.tenant.timezone), slug: a.tenant.slug, ...(await menuOf(req.tenantId, true)) }; }));
   // menu changes that count or match (imports, Add item, Add category) run one at a time per campus, so two at once can't pass a cap together
   const menuLock = tid => one("SELECT pg_advisory_xact_lock(hashtext('canteen-menu:' || ?::text))", tid);
-  S.post('/canteen/categories', wrap(async req => { await need(req); const name = str(req.body.name, 60); if (!name) throw bad('Category name required'); return tx(async () => { await menuLock(req.tenantId);
+  S.post('/canteen/categories', wrap(async req => { await needCan(req, 'menu_categories'); const name = str(req.body.name, 60); if (!name) throw bad('Category name required'); return tx(async () => { await menuLock(req.tenantId);
     const n = (await one('SELECT count(*) n FROM canteen_categories WHERE tenant_id=?', req.tenantId)).n; if (n >= MAX_CATS) throw bad('Up to 50 categories');
     const id = uid(); await run('INSERT INTO canteen_categories (id, tenant_id, name, sort_order, created_at) VALUES (?,?,?,?,?)', id, req.tenantId, name, n, now()); return { id, name }; }); }));
-  S.patch('/canteen/categories/:id', wrap(async req => { await need(req); const name = str(req.body.name, 60);
+  S.patch('/canteen/categories/:id', wrap(async req => { await needCan(req, 'menu_categories'); const name = str(req.body.name, 60);
     const sets = [], args = []; if (name) { sets.push('name=?'); args.push(name); } if (Number.isInteger(req.body.sort_order)) { sets.push('sort_order=?'); args.push(req.body.sort_order); }
     if (!sets.length) throw bad('Nothing to change');
     const r = await run(`UPDATE canteen_categories SET ${sets.join(',')} WHERE id=? AND tenant_id=?`, ...args, req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
-  S.delete('/canteen/categories/:id', wrap(async req => { await need(req);
+  S.delete('/canteen/categories/:id', wrap(async req => { await needCan(req, 'menu_categories');
     if ((await one('SELECT count(*) n FROM canteen_items WHERE category_id=? AND tenant_id=? AND active=1', req.params.id, req.tenantId)).n) throw bad('Move or remove the items in this category first');
     await run('UPDATE canteen_items SET category_id=NULL WHERE category_id=? AND tenant_id=?', req.params.id, req.tenantId);
     const r = await run('DELETE FROM canteen_categories WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
@@ -561,14 +589,14 @@ export function canteen(d) {
   const nameTaken = async (tid, name, exceptId) => { const k = nameKey(name);
     return (await all('SELECT id, name FROM canteen_items WHERE tenant_id=? AND active=1 ORDER BY created_at, id', tid)).find(i => i.id !== exceptId && nameKey(i.name) === k); };
   const onMenu = i => bad(`"${i.name}" is already on the menu`);
-  S.post('/canteen/items', wrap(async req => { await need(req); const f = await itemFields(req, false); return tx(async () => { await menuLock(req.tenantId);
+  S.post('/canteen/items', wrap(async req => { await needItem(req, true); const f = await itemFields(req, false); return tx(async () => { await menuLock(req.tenantId);
     if ((await one('SELECT count(*) n FROM canteen_items WHERE tenant_id=?', req.tenantId)).n >= MAX_ITEMS) throw bad('Up to 500 items');
     if (f.active !== 0) { const t = await nameTaken(req.tenantId, f.name); if (t) throw onMenu(t); }
     const o = { id: uid(), tenant_id: req.tenantId, is_veg: 1, created_at: now(), ...f };
     await run(`INSERT INTO canteen_items (${Object.keys(o).join(',')}) VALUES (${Object.keys(o).map(() => '?').join(',')})`, ...Object.values(o)); return { id: o.id }; }); }));
   // a new name, or bringing a removed item back, must not repeat a name on the menu; the item's own name (any case) and a price-only
   // change never trip it, so a name that was on the menu twice before the rule can still be edited
-  S.patch('/canteen/items/:id', wrap(async req => { await need(req); const f = await itemFields(req, true); if (!Object.keys(f).length) throw bad('Nothing to change');
+  S.patch('/canteen/items/:id', wrap(async req => { await needItem(req, false); const f = await itemFields(req, true); if (!Object.keys(f).length) throw bad('Nothing to change');
     return tx(async () => { await menuLock(req.tenantId);
       const cur = await one('SELECT name, active FROM canteen_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!cur) throw notFound();
       const name = f.name ?? cur.name, active = f.active ?? cur.active;
@@ -576,12 +604,12 @@ export function canteen(d) {
       await run(`UPDATE canteen_items SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=? AND tenant_id=?`, ...Object.values(f), req.params.id, req.tenantId);
       return { ok: true }; }); }));
   // counter and kitchen staff mark an item sold out / back in stock during the shift (only that; prices stay with the managers)
-  S.post('/canteen/items/:id/stock', wrap(async req => { await needCan(req, 'stock', 'menu');
+  S.post('/canteen/items/:id/stock', wrap(async req => { await needCan(req, 'stock', 'menu_items');
     const r = await run('UPDATE canteen_items SET sold_out=? WHERE id=? AND tenant_id=? AND active=1', req.body.sold_out ? 1 : 0, req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
-  S.get('/canteen/stock', wrap(async req => { await needCan(req, 'stock', 'menu');
+  S.get('/canteen/stock', wrap(async req => { await needCan(req, 'stock', 'menu_items');
     return (await all('SELECT id, name, sold_out FROM canteen_items WHERE tenant_id=? AND active=1 ORDER BY name', req.tenantId)); }));
   // an item's photo: a JPEG/PNG/GIF/WebP (iPhone HEIC is turned into JPEG), up to 4 MB; replacing or removing deletes the old file
-  S.put('/canteen/items/:id/photo', wrap(async req => { await need(req);
+  S.put('/canteen/items/:id/photo', wrap(async req => { await needCan(req, 'menu_photos');
     const it = await one('SELECT id, image_key FROM canteen_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!it) throw notFound();
     let buf = Buffer.from(String(req.body.data || '').split(',').pop(), 'base64'), kind = kindOf(buf);
     if (kind === 'heic') try { buf = await heicToJpeg(buf); kind = 'jpeg'; } catch { throw bad('This photo could not be read. Please try a JPEG or PNG.'); }
@@ -592,21 +620,21 @@ export function canteen(d) {
     await run('UPDATE canteen_items SET image_key=? WHERE id=?', key, it.id);
     if (it.image_key && IMG.test(it.image_key)) fs.rm(path.join(UP, it.image_key), { force: true }, () => {});
     return { img: imgUrl(key) }; }));
-  S.delete('/canteen/items/:id/photo', wrap(async req => { await need(req);
+  S.delete('/canteen/items/:id/photo', wrap(async req => { await needCan(req, 'menu_photos');
     const it = await one('SELECT id, image_key FROM canteen_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!it) throw notFound();
     await run('UPDATE canteen_items SET image_key=NULL WHERE id=?', it.id); if (it.image_key && IMG.test(it.image_key)) fs.rm(path.join(UP, it.image_key), { force: true }, () => {});
     return { ok: true }; }));
   // removing an item hides it (old orders keep their copy of the name and price)
-  S.delete('/canteen/items/:id', wrap(async req => { await need(req);
+  S.delete('/canteen/items/:id', wrap(async req => { await needCan(req, 'menu_items');
     const r = await run('UPDATE canteen_items SET active=0 WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
 
   // ---- menu upload (CSV or Excel): read the file, then preview (dry run) and import the mapped rows ----
   // the template and the sample: UTF-8 with a BOM so Excel shows ₹ and Telugu; the sample is the file the tests import
   const csvOut = (res, name, body) => res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"` }).send(body);
-  S.get('/canteen/menu-template.csv', async (req, res, next) => { try { await need(req); csvOut(res, 'canteen-menu-template.csv', '\ufeff' + MENU_FIELDS.join(',') + '\r\nSnacks,Samosa,15,Two pieces with chutney,1,0,1,1,,,\r\n'); } catch (e) { next(e); } });
+  S.get('/canteen/menu-template.csv', async (req, res, next) => { try { await needCan(req, 'menu_upload'); csvOut(res, 'canteen-menu-template.csv', '\ufeff' + MENU_FIELDS.join(',') + '\r\nSnacks,Samosa,15,Two pieces with chutney,1,0,1,1,,,\r\n'); } catch (e) { next(e); } });
   // the menu as it is now, in the template's columns: edit it and upload it back (each name updates its item). Active items only,
   // prices in rupees (12.5, 30), a deal only while it runs, in menu order (categories, then items; no category last)
-  S.get('/canteen/menu-export.csv', async (req, res, next) => { try { const a = await need(req);
+  S.get('/canteen/menu-export.csv', async (req, res, next) => { try { const a = await needCan(req, 'menu_upload', 'menu_items');
     // a name on the menu twice (from before names were unique): only the oldest copy, the one an upload of this file updates
     const first = new Set(), keys = new Set(); for (const i of await all('SELECT id, name FROM canteen_items WHERE tenant_id=? AND active=1 ORDER BY created_at, id', req.tenantId)) { const k = nameKey(i.name); if (!keys.has(k)) { keys.add(k); first.add(i.id); } }
     const items = (await all(`SELECT i.id, c.name cat, i.name, i.price_paise, i.description, i.is_veg, i.sold_out, i.sort_order, i.deal_pct, i.deal_kind, i.deal_until FROM canteen_items i
@@ -615,7 +643,7 @@ export function canteen(d) {
       return [[i.cat, 1], [i.name, 1], [i.price_paise / 100], [i.description, 1], [i.is_veg === 0 ? 0 : 1], [i.sold_out ? 1 : 0], [1], [i.sort_order ?? 0],
         [d ? d.pct : ''], [d ? d.kind : ''], [d?.until ? dealMinutesLeft(d.until) : '']].map(([v, text]) => csvCell(v, text)).join(','); };
     csvOut(res, `canteen-menu-${a.tenant.slug}.csv`, '\ufeff' + [MENU_FIELDS.join(','), ...items.map(line)].join('\r\n') + '\r\n'); } catch (e) { next(e); } });
-  S.get('/canteen/menu-sample.csv', async (req, res, next) => { try { await need(req); csvOut(res, 'canteen-menu-sample.csv', await fsp.readFile(new URL('./samples/canteen-menu-sample.csv', import.meta.url))); } catch (e) { next(e); } });
+  S.get('/canteen/menu-sample.csv', async (req, res, next) => { try { await needCan(req, 'menu_upload'); csvOut(res, 'canteen-menu-sample.csv', await fsp.readFile(new URL('./samples/canteen-menu-sample.csv', import.meta.url))); } catch (e) { next(e); } });
   // read-excel-file is loaded only for an .xlsx (as qrcode is for QR codes): if it is missing, CSV uploads still work
   let xlsxOk = null;
   const tooWide = n => bad(`Too many columns: the file has ${n >= 1000 ? 'over 1,000' : n || `more than ${MAX_UPLOAD_COLS}`}, a menu needs at most ${MAX_UPLOAD_COLS}. Delete the extra columns and save again`);
@@ -644,7 +672,7 @@ export function canteen(d) {
     limit('menu-xlsx:' + req.user.id, XLSX_READS_PER_HOUR);
     await xlsxSlot(); let m; try { m = await readInWorker(buf); } finally { xlsxFree(); }
     if (m.recs) return m.recs; throw m.wide ? tooWide() : m.many ? tooMany() : m.bad ? unreadable() : tooLarge(); };
-  S.post('/canteen/menu/read', wrap(async req => { await need(req);
+  S.post('/canteen/menu/read', wrap(async req => { await needCan(req, 'menu_upload');
     const name = str(req.body.name, 200), m = /^data:[^,]*;base64,/.exec(typeof req.body.data === 'string' ? req.body.data : '');
     if (!m) throw bad('Choose a .csv or .xlsx file');
     if (req.body.data.length > Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 200) throw bad('The file is bigger than 5 MB: a menu file is usually a few KB'); // before decoding
@@ -670,7 +698,7 @@ export function canteen(d) {
   // adds an item. A name twice in one file is rejected the second time. A missing category is created. Names already on the menu twice
   // (from before this rule) update the oldest and are listed in `duplicates`. Rejected rows are skipped and listed; nothing is saved
   // unless dry_run is false, then all in one go.
-  S.post('/canteen/menu/import', wrap(async req => { await need(req); const tid = req.tenantId, list = req.body.rows, dry = req.body.dry_run !== false;
+  S.post('/canteen/menu/import', wrap(async req => { await needCan(req, 'menu_upload'); const tid = req.tenantId, list = req.body.rows, dry = req.body.dry_run !== false;
     if (!Array.isArray(list) || !list.length) throw bad('No rows to import');
     if (list.length > MAX_UPLOAD_ROWS) throw bad(`Up to ${MAX_UPLOAD_ROWS} rows in one file`);
     return tx(async () => { await menuLock(tid); // one menu change at a time per campus: the caps and the name matching stay true
@@ -707,11 +735,11 @@ export function canteen(d) {
   }));
 
   // end-of-day sale on everything still in stock (or a flash sale on all), and ending every deal at once
-  S.post('/canteen/deals/all', wrap(async req => { await need(req); const b = req.body, pct = Math.floor(Number(b.pct) || 0), mins = Math.floor(Number(b.minutes) || 0), kind = b.kind === 'flash' ? 'flash' : 'eod';
+  S.post('/canteen/deals/all', wrap(async req => { await needCan(req, 'menu_deals'); const b = req.body, pct = Math.floor(Number(b.pct) || 0), mins = Math.floor(Number(b.minutes) || 0), kind = b.kind === 'flash' ? 'flash' : 'eod';
     if (pct < 1 || pct > 90) throw bad('Discount must be 1% to 90%'); if (mins < 5 || mins > 1440) throw bad('Pick how long: 5 minutes to 24 hours');
     const r = await run('UPDATE canteen_items SET deal_pct=?, deal_kind=?, deal_until=? WHERE tenant_id=? AND active=1 AND sold_out=0 AND NOT (deal_pct >= ? AND deal_kind IS NOT NULL AND (deal_until IS NULL OR deal_until > ?))', pct, kind, new Date(Date.now() + mins * 6e4).toISOString(), req.tenantId, pct, now()); // an item with a bigger live deal keeps it
     return { items: r.changes }; }));
-  S.delete('/canteen/deals', wrap(async req => { await need(req); const r = await run('UPDATE canteen_items SET deal_pct=0, deal_kind=NULL, deal_until=NULL WHERE tenant_id=? AND deal_pct>0', req.tenantId); return { ended: r.changes }; }));
+  S.delete('/canteen/deals', wrap(async req => { await needCan(req, 'menu_deals'); const r = await run('UPDATE canteen_items SET deal_pct=0, deal_kind=NULL, deal_until=NULL WHERE tenant_id=? AND deal_pct>0', req.tenantId); return { ended: r.changes }; }));
 
   // ---- open / close for the day ----
   S.post('/canteen/open', wrap(async req => { const a = await needCan(req, 'openclose'), day = dayOf(a.tenant.timezone);
@@ -726,7 +754,7 @@ export function canteen(d) {
     const pr = payOf(a.tenant);
     return { sla: { prep: pr.prep_sla_min, delivery: pr.delivery_sla_min }, print: { paper: pr.paper, auto_bill: pr.auto_bill, kot_at_counter: pr.kot_at_counter, footer: pr.bill_footer, tagline: pr.tagline }, day, open: isOpen(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), today_check: dayCheck(req.tenantId, day), orders: (await withCashier(rows)).map(o => ({ ...pub(o), check_code: checkCode(o), email: o.email, phone: o.phone, earlier: o.day !== day })) }; }));
   S.post('/canteen/orders/:id/:to(accepted|rejected|ready|out|collected)', wrap(async req => {
-    const to = req.params.to, a = to === 'ready' ? await needCan(req, 'orders', 'kitchen', 'pos') : await needCan(req, 'orders', ...(to === 'collected' ? ['pos'] : [])), o = await one('SELECT * FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId);
+    const to = req.params.to, a = await needCan(req, ...{ accepted: ['pay'], rejected: ['reject'], ready: ['ready', 'kitchen'], out: ['handover'], collected: ['handover', 'pos'] }[to]), o = await one('SELECT * FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId);
     if (!o) throw notFound();
     if (!(NEXT[o.status] || []).includes(to)) throw bad(`This order is ${STATUS[o.status].toLowerCase()}; it can't be marked ${to}.`);
     const reason = str(req.body.reason, 200); if (to === 'rejected' && reason.length < 3) throw bad('Please give the student a reason for rejecting');
@@ -789,13 +817,13 @@ export function canteen(d) {
     throw new HttpErr(503, 'BUSY', 'Busy, please try again');
   }));
   // a bill or KOT was printed: counts reprints, so a second copy says DUPLICATE
-  S.post('/canteen/orders/:id/printed', wrap(async req => { const kind = req.body.kind === 'kot' ? 'kot' : 'bill'; await needCan(req, 'pos', 'orders', ...(kind === 'kot' ? ['kitchen'] : []));
+  S.post('/canteen/orders/:id/printed', wrap(async req => { const kind = req.body.kind === 'kot' ? 'kot' : 'bill'; await needCan(req, 'print_bill', ...(kind === 'kot' ? ['kitchen'] : []));
     const o = await one('SELECT status, pay_status FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!o) throw notFound();
     if (kind === 'bill' && o.pay_status !== 'paid') throw bad('A bill is printed once the order is paid');
     const r = await one(`UPDATE canteen_orders SET ${kind}_prints = coalesce(${kind}_prints,0) + 1 WHERE id=? RETURNING ${kind}_prints n`, req.params.id);
     return { prints: r.n, duplicate: r.n > 1 }; }));
   // the cashier's shift: what this person took today (cash drawer check)
-  S.get('/canteen/shift', wrap(async req => { const a = await needCounter(req), day = dayOf(a.tenant.timezone);
+  S.get('/canteen/shift', wrap(async req => { const a = await needCan(req, 'pos', 'pay'), day = dayOf(a.tenant.timezone);
     const rows = (await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND paid_by=? AND pay_status='paid' AND paid_at > ?`, req.tenantId, req.user.id, new Date(Date.now() - 40 * 3600e3).toISOString())).filter(o => dayOf(a.tenant.timezone, new Date(o.paid_at)) === day); // paid today, whatever day it was ordered
     const keep = rows.filter(o => o.status !== 'rejected'), refunds = rows.filter(o => o.status === 'rejected');
     return { day, orders: keep.length, cash_paise: keep.filter(o => o.pay_mode !== 'upi').reduce((s, o) => s + o.total_paise, 0), upi_paise: keep.filter(o => o.pay_mode === 'upi').reduce((s, o) => s + o.total_paise, 0),
@@ -814,7 +842,7 @@ export function canteen(d) {
   const UNITS = ['kg', 'g', 'litre', 'ml', 'pcs', 'packet', 'dozen', 'tray', 'bottle', 'can', 'box', 'cylinder', 'bag'];
   const num = (v, what, min = 0) => { if (v === undefined || v === null || String(v).trim() === '') throw bad(`Enter the ${what}`); const n = Number(String(v).replace(/,/g, '')); if (!Number.isFinite(n) || n < min || n > 1e7) throw bad(`Enter a valid ${what}`); return Math.round(n * 1000) / 1000; };
   const invRow = r => ({ id: r.id, name: r.name, unit: r.unit, category: r.category, category_id: r.category_id, qty: r.qty, min_qty: r.min_qty, cost_paise: r.cost_paise, active: !!r.active, low: r.active && r.qty <= r.min_qty, out: r.active && r.qty <= 0, value_paise: Math.round(Math.max(0, r.qty) * r.cost_paise), updated_at: r.updated_at });
-  S.get('/canteen/inventory', wrap(async req => { await needCan(req, 'inventory');
+  S.get('/canteen/inventory', wrap(async req => { await needCan(req, ...INV);
     const items = (await all('SELECT * FROM canteen_inv_items WHERE tenant_id=? ORDER BY active DESC, category NULLS LAST, name', req.tenantId)).map(invRow), live = items.filter(i => i.active);
     const moves = await all(`SELECT m.*, i.name item, i.unit FROM canteen_inv_moves m JOIN canteen_inv_items i ON i.id=m.item_id WHERE m.tenant_id=? ORDER BY m.created_at DESC LIMIT 60`, req.tenantId);
     const cats = (await all('SELECT id, name, sort_order FROM canteen_inv_categories WHERE tenant_id=? ORDER BY sort_order, lower(name)', req.tenantId)).map(c => { const its = live.filter(i => i.category_id === c.id);
@@ -837,10 +865,10 @@ export function canteen(d) {
     await run('INSERT INTO canteen_inv_categories (id, tenant_id, name, sort_order, created_at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING', id, tid, name, n, now());
     return one('SELECT id, name FROM canteen_inv_categories WHERE tenant_id=? AND lower(name)=lower(?)', tid, name); };
   // ---- inventory categories: add, rename, reorder, delete (items move to another category or to none) ----
-  S.post('/canteen/inventory/categories', wrap(async req => { await needCan(req, 'inventory'); const name = str(req.body.name, 40); if (!name) throw bad('Category name required');
+  S.post('/canteen/inventory/categories', wrap(async req => { await needCan(req, 'inv_categories'); const name = str(req.body.name, 40); if (!name) throw bad('Category name required');
     if (await one('SELECT 1 FROM canteen_inv_categories WHERE tenant_id=? AND lower(name)=lower(?)', req.tenantId, name)) throw bad('That category already exists');
     return invCat(req.tenantId, name); }));
-  S.patch('/canteen/inventory/categories/:id', wrap(async req => { await needCan(req, 'inventory');
+  S.patch('/canteen/inventory/categories/:id', wrap(async req => { await needCan(req, 'inv_categories');
     const c = await one('SELECT * FROM canteen_inv_categories WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!c) throw notFound();
     if (req.body.name !== undefined) { const name = str(req.body.name, 40); if (!name) throw bad('Category name required');
       if (await one('SELECT 1 FROM canteen_inv_categories WHERE tenant_id=? AND lower(name)=lower(?) AND id<>?', req.tenantId, name, c.id)) throw bad('Another category already has that name');
@@ -849,26 +877,27 @@ export function canteen(d) {
       const list = await all('SELECT id FROM canteen_inv_categories WHERE tenant_id=? ORDER BY sort_order, lower(name)', req.tenantId), i = list.findIndex(x => x.id === c.id), j = req.body.move === 'up' ? i - 1 : i + 1;
       if (j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; await tx(async () => { for (const [k, x] of list.entries()) await run('UPDATE canteen_inv_categories SET sort_order=? WHERE id=?', k, x.id); }); } }
     return { ok: true }; }));
-  S.delete('/canteen/inventory/categories/:id', wrap(async req => { await needCan(req, 'inventory');
+  S.delete('/canteen/inventory/categories/:id', wrap(async req => { await needCan(req, 'inv_categories');
     const c = await one('SELECT * FROM canteen_inv_categories WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!c) throw notFound();
     const n = (await one('SELECT count(*) n FROM canteen_inv_items WHERE category_id=?', c.id)).n, to = req.body?.move_to;
     if (n && to === undefined) throw new HttpErr(409, 'HAS_ITEMS', `${n} stock item${n === 1 ? ' is' : 's are'} in ${c.name}. Pick where to move ${n === 1 ? 'it' : 'them'} first.`);
     const dest = to ? await one('SELECT id, name FROM canteen_inv_categories WHERE id=? AND tenant_id=? AND id<>?', String(to), req.tenantId, c.id) : null; if (to && !dest) throw bad('Pick another category to move the items to');
     await tx(async () => { await run('UPDATE canteen_inv_items SET category_id=?, category=?, updated_at=? WHERE category_id=?', dest?.id ?? null, dest?.name ?? null, now(), c.id); await run('DELETE FROM canteen_inv_categories WHERE id=?', c.id); });
     return { moved: n, to: dest?.name ?? null }; }));
-  S.post('/canteen/inventory', wrap(async req => { const a = await needCan(req, 'inventory'), f = await invFields(req, req.body, false), qty = num(req.body.qty ?? 0, 'opening stock');
+  S.post('/canteen/inventory', wrap(async req => { const a = await needCan(req, 'inv_items'), f = await invFields(req, req.body, false), qty = num(req.body.qty ?? 0, 'opening stock');
     if ((await one('SELECT count(*) n FROM canteen_inv_items WHERE tenant_id=?', req.tenantId)).n >= 1000) throw bad('Up to 1000 stock items');
     if (await one('SELECT 1 FROM canteen_inv_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1', req.tenantId, f.name)) throw bad('That item is already in the inventory');
     const id = uid(), t = now(); await run(`INSERT INTO canteen_inv_items (id, tenant_id, name, unit, category, category_id, qty, min_qty, cost_paise, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,?,?)`,
       id, req.tenantId, f.name, f.unit, f.category ?? null, f.category_id ?? null, qty, f.min_qty ?? 0, f.cost_paise ?? 0, t, t);
     if (qty) await run(`INSERT INTO canteen_inv_moves (id, tenant_id, item_id, kind, qty, before_qty, after_qty, cost_paise, note, user_id, user_name, created_at) VALUES (?,?,?,'count',?,0,?,0,'Opening stock',?,?,?)`, uid(), req.tenantId, id, qty, qty, req.user.id, req.user.name, t);
     return invRow(await one('SELECT * FROM canteen_inv_items WHERE id=?', id)); }));
-  S.patch('/canteen/inventory/:id', wrap(async req => { await needCan(req, 'inventory'); const f = await invFields(req, req.body, true); if (!Object.keys(f).length) throw bad('Nothing to change');
+  S.patch('/canteen/inventory/:id', wrap(async req => { await needCan(req, 'inv_items'); const f = await invFields(req, req.body, true); if (!Object.keys(f).length) throw bad('Nothing to change');
     const cur = await one('SELECT name, active FROM canteen_inv_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!cur) throw notFound();
     if ((f.active ?? cur.active) && await one('SELECT 1 FROM canteen_inv_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1 AND id<>?', req.tenantId, f.name ?? cur.name, req.params.id)) throw bad('Another stock item already has that name');
     const r = await run(`UPDATE canteen_inv_items SET ${Object.keys(f).map(k => k + '=?').join(',')}, updated_at=? WHERE id=? AND tenant_id=?`, ...Object.values(f), now(), req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
   // a stock change: in (bought, with its cost), use (to the kitchen), waste (spoiled, spilt), count (the physical count: sets the level)
-  S.post('/canteen/inventory/:id/move', wrap(async req => { await needCan(req, 'inventory'); const b = req.body, kind = ['in', 'use', 'waste', 'count'].includes(b.kind) ? b.kind : null; if (!kind) throw bad('Pick in, use, waste or count');
+  S.post('/canteen/inventory/:id/move', wrap(async req => { await needCan(req, ...INV); const b = req.body, kind = ['in', 'use', 'waste', 'count'].includes(b.kind) ? b.kind : null; if (!kind) throw bad('Pick in, use, waste or count');
+    await needCan(req, { in: 'inv_in', use: 'inv_use', waste: 'inv_use', count: 'inv_count' }[kind]);
     const qty = num(b.qty, 'quantity'); if (kind !== 'count' && qty <= 0) throw bad('Enter a quantity above 0');
     const note = str(b.note, 200) || null; if (kind === 'waste' && !note) throw bad('Say why it was wasted');
     const cost = kind === 'in' && b.cost !== undefined && b.cost !== '' ? Math.round(num(b.cost, 'total cost') * 100) : 0;
@@ -883,9 +912,9 @@ export function canteen(d) {
       if (!done) continue;
       return invRow(await one('SELECT * FROM canteen_inv_items WHERE id=?', it.id)); }
     throw new HttpErr(409, 'BUSY', 'The stock just changed. Please try again.'); }));
-  S.delete('/canteen/inventory/:id', wrap(async req => { await needCan(req, 'inventory'); const r = await run('UPDATE canteen_inv_items SET active=0, updated_at=? WHERE id=? AND tenant_id=?', now(), req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
+  S.delete('/canteen/inventory/:id', wrap(async req => { await needCan(req, 'inv_items'); const r = await run('UPDATE canteen_inv_items SET active=0, updated_at=? WHERE id=? AND tenant_id=?', now(), req.params.id, req.tenantId); if (!r.changes) throw notFound(); return { ok: true }; }));
   // purchases, use and waste over a period (inventory staff, managers and anyone with reports)
-  S.get('/canteen/inventory/report', wrap(async req => { const a = await needCan(req, 'inventory', 'reports'), today = dayOf(a.tenant.timezone), back = { day: 0, week: 6, month: 29 }[req.query.range] ?? 6;
+  S.get('/canteen/inventory/report', wrap(async req => { const a = await needCan(req, 'inv_reports', 'reports'), today = dayOf(a.tenant.timezone), back = { day: 0, week: 6, month: 29 }[req.query.range] ?? 6;
     const from = addDays(today, -back), tz = a.tenant.timezone || 'Asia/Kolkata';
     const moves = (await all(`SELECT m.*, i.name item, i.unit, i.category FROM canteen_inv_moves m JOIN canteen_inv_items i ON i.id=m.item_id WHERE m.tenant_id=? AND m.created_at > ? ORDER BY m.created_at`, req.tenantId, new Date(Date.parse(from + 'T00:00:00Z') - 86400e3).toISOString()))
       .filter(m => dayOf(tz, new Date(m.created_at)) >= from);
@@ -895,7 +924,7 @@ export function canteen(d) {
     const by_category = Object.values(rows.reduce((m, r) => { const e = m[r.category] ||= { category: r.category, bought_paise: 0, waste_paise: 0, items: 0 }; e.bought_paise += r.bought_paise; e.waste_paise += r.waste_paise; e.items++; return m; }, {})).sort((x, y) => y.bought_paise - x.bought_paise);
     return { from, to: today, rows, by_category, bought_paise: rows.reduce((s, r) => s + r.bought_paise, 0), waste_paise: rows.reduce((s, r) => s + r.waste_paise, 0), moves: moves.length,
       by_person: Object.values(moves.reduce((m, x) => { const e = m[x.user_id] ||= { name: x.user_name || 'Someone', changes: 0 }; e.changes++; return m; }, {})) }; }));
-  S.get('/canteen/inventory.csv', async (req, res, next) => { try { const a = await needCan(req, 'inventory', 'reports'), tzc = a.tenant.timezone || 'Asia/Kolkata';
+  S.get('/canteen/inventory.csv', async (req, res, next) => { try { const a = await needCan(req, 'inv_reports', 'reports_csv'), tzc = a.tenant.timezone || 'Asia/Kolkata';
     const rows = await all(`SELECT m.*, i.name item, i.unit FROM canteen_inv_moves m JOIN canteen_inv_items i ON i.id=m.item_id WHERE m.tenant_id=? ORDER BY m.created_at DESC LIMIT 20000`, req.tenantId);
     const q = v => { if (typeof v === 'number') return String(v); const t = String(v ?? ''); return /[",\r\n]/.test(t) || /^[=+\-@\t\r]/.test(t) ? `"${t.replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"` : t; };
     const K = { in: 'Stock in', use: 'Used', waste: 'Wasted', count: 'Count correction' };
@@ -904,7 +933,7 @@ export function canteen(d) {
   } catch (e) { next(e); } });
 
   // ---- reports: collected orders ----
-  S.get('/canteen/report', wrap(async req => { const a = await needReports(req), today = dayOf(a.tenant.timezone);
+  S.get('/canteen/report', wrap(async req => { const a = await needCan(req, 'reports'), today = dayOf(a.tenant.timezone);
     const back = { day: 0, week: 6, month: 29 }[req.query.range]; // a range is worked out on the campus's own calendar
     const from = back != null ? addDays(today, -back) : /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : addDays(today, -6), to = back != null ? today : /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : today;
     const rows = await all('SELECT * FROM canteen_orders WHERE tenant_id=? AND day>=? AND day<=? ORDER BY day, token_no', req.tenantId, from, to);
@@ -943,7 +972,7 @@ export function canteen(d) {
       reprints: rows.reduce((s, o) => s + Math.max(0, (o.bill_prints || 0) - 1), 0) };
   }));
   // every order in the period as a spreadsheet (one row per order)
-  S.get('/canteen/orders.csv', async (req, res, next) => { try { const a = await needReports(req), today = dayOf(a.tenant.timezone);
+  S.get('/canteen/orders.csv', async (req, res, next) => { try { const a = await needCan(req, 'reports_csv'), today = dayOf(a.tenant.timezone);
     const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : addDays(today, -6), to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : today;
     const rows = await all('SELECT * FROM canteen_orders WHERE tenant_id=? AND day>=? AND day<=? ORDER BY day, token_no', req.tenantId, from, to);
     const q = v => { const t = String(v ?? ''); return /[",\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${t.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : t; };

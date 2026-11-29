@@ -2583,11 +2583,11 @@ try {
   check('counter staff still cannot see reports', (await api('/canteen/report', { token: T.kavya })).status === 403);
   // ---- custom permissions per person ----
   const st0 = (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data;
-  check('set up lists the features and each job\'s defaults', st0.features.length === 9 && st0.jobs.counter.join() === 'pos,orders,openclose,stock' && st0.jobs.owner.join() === 'reports');
+  check('set up lists the features and each job\'s defaults', st0.features.length === 27 && st0.features.every(f => f[2]) && st0.jobs.counter.join() === 'pos,print_bill,orders,pay,reject,ready,handover,openclose,stock' && st0.jobs.owner.join() === 'reports,reports_csv,inv_reports' && st0.jobs.kitchen.join() === 'kitchen,stock,ready');
   const cbase = { on: true, managers: [pid], kitchen: [kid], counter: ['u-cashier'], owner: ['u-owner'], name: 'Hilltop Café' };
   await fails('a person needs at least one feature', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': [] } } }, 400, 'at least one feature');
   check('…and nothing was changed by the refused save', (await api('/canteen/access', { token: T.kavya })).data.can.pos === true);
-  await ok('super admin lets Kavya (counter) also see reports, but not open the day', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': ['pos', 'orders', 'stock', 'reports'] } } });
+  await ok('super admin lets Kavya (counter) also see reports, but not open the day', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': ['pos', 'print_bill', 'orders', 'pay', 'reject', 'ready', 'handover', 'stock', 'reports'] } } });
   const kc = (await api('/canteen/access', { token: T.kavya })).data;
   check('Kavya now has reports and not open/close', kc.can.reports && !kc.can.openclose && kc.can.pos);
   check('…the report opens for her', (await api('/canteen/report', { token: T.kavya })).status === 200);
@@ -2596,11 +2596,15 @@ try {
   check('…still custom', (await api('/canteen/access', { token: T.kavya })).data.can.reports === true && (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data.custom.includes('u-cashier'));
   await ok('back to the job\'s defaults', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': null } } });
   check('…reports gone again, open/close back', (await api('/canteen/access', { token: T.kavya })).data.can.reports === false && (await api('/canteen/access', { token: T.kavya })).data.can.openclose === true);
-  await ok('the kitchen can be given open/close', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'stock', 'openclose', 'orders'] } } });
+  await ok('the kitchen can be given open/close', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'stock', 'ready', 'openclose', 'orders'] } } });
   check('…Lata can open the day now', (await api('/canteen/open', { token: T.lata, method: 'POST' })).status === 200);
   await fails('a set with no screen to use it on is refused', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['stock', 'openclose'] } } }, 400, 'at least one screen');
-  await fails('settings need the Menu tab', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'settings'] } } }, 400, 'Menu');
-  await fails('no more than 2 people with every feature (a counter person given everything counts)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, managers: [pid, 'u-owner'], owner: [], perms: { 'u-cashier': ['pos', 'orders', 'openclose', 'stock', 'kitchen', 'menu', 'settings', 'reports', 'inventory'] } } }, 400, 'every canteen feature');
+  await fails('confirming payments needs the Orders screen', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'pay'] } } }, 400, 'Orders');
+  await fails('the orders CSV needs the Reports screen', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'reports_csv'] } } }, 400, 'Reports');
+  await ok('timings alone are fine: they open the Menu tab', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['settings_hours'] } } });
+  check('…Lata sees the menu and may change the timings only', (await api('/canteen/menu', { token: T.lata })).status === 200 && (await api('/canteen/access', { token: T.lata })).data.rename === true
+    && (await api('/canteen/name', { token: T.lata, method: 'PUT', body: { name: 'Nope Café' } })).status === 403 && (await api('/canteen/kitchen', { token: T.lata })).status === 403);
+  await fails('no more than 2 people with every feature (a counter person given everything counts)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, managers: [pid, 'u-owner'], owner: [], perms: { 'u-cashier': st0.features.map(f => f[0]) } } }, 400, 'every canteen feature');
   await ok('(kitchen back to defaults)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: null } } });
   await fails('a campus admin cannot change canteen staff', '/canteen/setup', { token: T.asha, method: 'PUT', body: cbase }, 403);
   // ---- inventory ----
@@ -2608,7 +2612,7 @@ try {
   T.store = await login('store@example.com', 'Pavan2026ok');
   await ok('super admin gives Sita the Inventory job', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, inventory: ['u-store'] } });
   const sa2 = (await api('/canteen/access', { token: T.store })).data;
-  check('inventory staff: only the inventory, opening on the canteen', sa2.can.inventory && !sa2.can.pos && !sa2.can.menu && !sa2.can.reports && sa2.desk === false);
+  check('inventory staff: only the inventory, opening on the canteen', sa2.inventory && sa2.can.inv_view && sa2.can.inv_in && !sa2.can.pos && !sa2.manage && !sa2.can.menu_items && !sa2.can.reports && sa2.desk === false);
   await fails('…cannot sell', '/canteen/pos', { token: T.store, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }] } }, 403);
   await fails('counter staff cannot touch the inventory', '/canteen/inventory', { token: T.kavya }, 403);
   const rice = await ok('add rice: 25 kg, alert at 10, ₹48/kg', '/canteen/inventory', { token: T.store, method: 'POST', body: { name: 'Rice', unit: 'kg', category: 'Grains', qty: '25', min_qty: '10', cost: '48' } });
@@ -2629,7 +2633,8 @@ try {
   check('every change is kept with who did it', inv.moves.length === 5 && inv.moves.every(m => m.user_name === 'Sita Store') && inv.moves[0].kind === 'count' && inv.moves[0].qty === -1);
   const ir = (await api('/canteen/inventory/report?range=day', { token: T.store })).data;
   check('inventory report: bought, used, wasted', ir.bought_paise === 250000 && ir.rows[0].use === 18 && ir.rows[0].waste === 1 && ir.waste_paise === 4800);
-  check('the owner sees the inventory report too', (await api('/canteen/inventory/report', { token: T.owner })).status === 200 && (await api('/canteen/inventory', { token: T.owner })).status === 403);
+  check('the owner sees the inventory report too (and can look, not change)', (await api('/canteen/inventory/report', { token: T.owner })).status === 200 && (await api('/canteen/inventory', { token: T.owner })).status === 200
+    && (await api(`/canteen/inventory/${rice.id}/move`, { token: T.owner, method: 'POST', body: { kind: 'in', qty: '1' } })).status === 403);
   const icsv = await fetch(API + '/canteen/inventory.csv', { headers: { authorization: 'Bearer ' + T.store } });
   check('inventory history downloads as CSV', icsv.status === 200 && /Sri Ram Traders/.test(await icsv.text()));
   check('managers have the inventory too', (await api('/canteen/inventory', { token: T.pavan })).status === 200);
@@ -2681,6 +2686,44 @@ try {
   await run(`INSERT INTO canteen_managers (tenant_id, user_id, created_at, kind) VALUES (?, 'u-temp', now()::text, 'kitchen')`, A2);
   await ok('a kitchen person is deactivated…', '/users/u-temp', { token: T.asha, method: 'PATCH', body: { is_active: 0 } });
   check('…their canteen job ends too (not back if reactivated)', !(await q("SELECT 1 FROM canteen_managers WHERE user_id='u-temp'")).length);
+  // ---- fine features: every small action is its own tick box ----
+  await ok('a kitchen chef also helps with the inventory: Used and Wasted only', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'stock', 'ready', 'inv_view', 'inv_use'] } } });
+  check('…Lata sees the inventory and the kitchen', (await api('/canteen/inventory', { token: T.lata })).status === 200 && (await api('/canteen/kitchen', { token: T.lata })).status === 200 && (await api('/canteen/access', { token: T.lata })).data.inventory === true);
+  await ok('…she records 1 kg of rice used', `/canteen/inventory/${rice.id}/move`, { token: T.lata, method: 'POST', body: { kind: 'use', qty: '1' } });
+  await ok('…and 1 kg wasted', `/canteen/inventory/${rice.id}/move`, { token: T.lata, method: 'POST', body: { kind: 'waste', qty: '1', note: 'burnt' } });
+  await fails('…but not stock in', `/canteen/inventory/${rice.id}/move`, { token: T.lata, method: 'POST', body: { kind: 'in', qty: '5' } }, 403, 'job does not include');
+  await fails('…nor counts', `/canteen/inventory/${rice.id}/move`, { token: T.lata, method: 'POST', body: { kind: 'count', qty: '5' } }, 403);
+  await fails('…nor new stock items', '/canteen/inventory', { token: T.lata, method: 'POST', body: { name: 'Sugar', unit: 'kg' } }, 403);
+  await fails('…nor editing them', '/canteen/inventory/' + rice.id, { token: T.lata, method: 'PATCH', body: { min_qty: '1' } }, 403);
+  await fails('…nor inventory categories', '/canteen/inventory/categories', { token: T.lata, method: 'POST', body: { name: 'Oils' } }, 403);
+  await fails('…nor the inventory report', '/canteen/inventory/report', { token: T.lata }, 403);
+  await ok('(Lata back to the kitchen defaults)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: null } } });
+  const noPay = ['pos', 'print_bill', 'orders', 'reject', 'ready', 'handover', 'openclose', 'stock'];
+  await ok('a counter person without "confirm payments"', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': noPay } } });
+  const npS = await ok('…still sells at the POS', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }] } });
+  await api(`/canteen/orders/${npS.id}/ready`, { token: T.kavya, method: 'POST' }); await api(`/canteen/orders/${npS.id}/collected`, { token: T.kavya, method: 'POST' });
+  const npO = await ok('a student order online', '/public/alpha/canteen/orders', { method: 'POST', body: { device: dev.device, name: 'No pay', items: [{ id: tea.id, qty: 1 }] } });
+  check('…she sees it on the orders board', (await api('/canteen/orders', { token: T.kavya })).data.orders.some(o => o.id === npO.id));
+  await fails('…but cannot confirm its payment', `/canteen/orders/${npO.id}/accepted`, { token: T.kavya, method: 'POST' }, 403, 'job does not include');
+  await ok('…she can still reject it', `/canteen/orders/${npO.id}/rejected`, { token: T.kavya, method: 'POST', body: { reason: 'Testing the features' } });
+  await ok('(Kavya back to the counter defaults)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': null } } });
+  await ok('the owner with only the reports screen', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-owner': ['reports'] } } });
+  check('…sees the report but cannot download the orders CSV', (await api('/canteen/report', { token: T.owner })).status === 200 && (await fetch(API + '/canteen/orders.csv', { headers: { authorization: 'Bearer ' + T.owner } })).status === 403);
+  await ok('…until "Download orders (CSV)" is ticked', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-owner': ['reports', 'reports_csv'] } } });
+  check('…then the CSV downloads', (await fetch(API + '/canteen/orders.csv', { headers: { authorization: 'Bearer ' + T.owner } })).status === 200);
+  await ok('a menu person: items and prices, no deals', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-owner': ['menu_items'] } } });
+  const tNow = (await api('/canteen/menu', { token: T.owner })).data.categories.flatMap(c => c.items).find(i => i.id === tea.id);
+  await ok('…can change a price', '/canteen/items/' + tea.id, { token: T.owner, method: 'PATCH', body: { price: String(tNow.price_paise / 100) } });
+  await fails('…cannot start a deal on an item', '/canteen/items/' + tea.id, { token: T.owner, method: 'PATCH', body: { deal_pct: 20, deal_kind: 'flash', deal_minutes: 30 } }, 403, 'job does not include');
+  await fails('…nor a sale on everything', '/canteen/deals/all', { token: T.owner, method: 'POST', body: { pct: 20, minutes: 30 } }, 403);
+  await fails('…nor photos, categories or the menu upload', '/canteen/categories', { token: T.owner, method: 'POST', body: { name: 'Nope' } }, 403);
+  check('…(photo and upload refused too)', (await api(`/canteen/items/${tea.id}/photo`, { token: T.owner, method: 'DELETE' })).status === 403 && (await api('/canteen/menu/import', { token: T.owner, method: 'POST', body: { rows: [] } })).status === 403);
+  await ok('(Omar back to the owner defaults)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-owner': null } } });
+  await run(`UPDATE canteen_managers SET perms='["pos","orders"]' WHERE user_id='u-cashier'`);
+  const oldP = (await api('/canteen/access', { token: T.kavya })).data.can;
+  check('an old saved setting ["pos","orders"] opens up to the fine features it covered', ['pos', 'print_bill', 'orders', 'pay', 'reject', 'ready', 'handover'].every(f => oldP[f] === true) && !oldP.openclose && !oldP.stock && !oldP.reports
+    && (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data.perms['u-cashier'].slice().sort().join() === 'handover,orders,pay,pos,print_bill,ready,reject');
+  await run(`UPDATE canteen_managers SET perms=NULL WHERE user_id='u-cashier'`);
 
   sec('Canteen: menu upload');
   {
@@ -3141,7 +3184,7 @@ try {
   }
 
   // ======================= H. UI smoke test =======================
-  await uiSmoke({ pavan: T.pavan, asha: T.asha, sa: T.sa, lata: T.lata, kavya: T.kavya, owner: T.owner, store: T.store, ravi: T.ravi }, { t1: ids.t1, alpha: ids.alpha, beta: ids.beta, joinerNo: ids.joinerNo, sharedId: ids.sharedId, closedId: ids.closedId, joinedId: ids.joinedId });
+  await uiSmoke({ pavan: T.pavan, asha: T.asha, sa: T.sa, lata: T.lata, kavya: T.kavya, owner: T.owner, store: T.store, ravi: T.ravi }, { t1: ids.t1, alpha: ids.alpha, beta: ids.beta, joinerNo: ids.joinerNo, sharedId: ids.sharedId, closedId: ids.closedId, joinedId: ids.joinedId, device: dev.device, tea: tea.id });
 } catch (e) {
   failed++; failures.push(`${section}: test crashed — ${e.stack || e}`); console.error('\nTest crashed:', e);
 } finally {
@@ -3473,6 +3516,14 @@ async function uiSmoke(tok, id) {
       document.querySelector('.cn-upid [name=ref]').value = 'WALKIN7788'; document.querySelector('.cn-upid button[value=yes]').click();
       for (let i = 0; i < 30 && !/token/.test(document.querySelector('#toast').textContent); i++) await new Promise(r => setTimeout(r, 200)); return /sent to the kitchen/.test(document.querySelector('#toast').textContent)`)
       && (await q("SELECT pay_mode, pay_status, status, bill_no FROM canteen_orders WHERE upi_ref='WALKIN7788'")).some(r => r.pay_mode === 'upi' && r.pay_status === 'paid' && r.status === 'accepted' && r.bill_no));
+    // a counter person without "confirm payments": the order shows on the board, but with no Cash received / UPI verified button
+    await run(`UPDATE canteen_managers SET perms='{"v":2,"f":["pos","print_bill","orders","reject","ready","handover","openclose","stock"]}' WHERE user_id='u-cashier'`);
+    const npU = (await api('/public/alpha/canteen/orders', { method: 'POST', body: { device: id.device, name: 'No pay UI', items: [{ id: id.tea, qty: 1 }] } })).data;
+    await js(`localStorage.clear(); sessionStorage.clear(); sessionStorage.setItem('canteen-go', 'orders'); localStorage.setItem('tok', ${JSON.stringify(tok.kavya)});`); await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/canteen` });
+    let npOk = false; for (let i = 0; i < 40 && !npOk; i++) { await sleep(250); npOk = await js(`return !!document.querySelector('.cn-oc[data-tk="${npU?.token_no}"]')`).catch(() => false); }
+    check('…without "confirm payments" the order shows with no Cash received / UPI verified button (Reject stays)', npOk && true === await js(`const c = document.querySelector('.cn-oc[data-tk="${npU?.token_no}"]'); return !c.querySelector('[data-a=accepted]') && !!c.querySelector('[data-a=rejected]')`));
+    await run(`UPDATE canteen_managers SET perms=NULL WHERE user_id='u-cashier'`);
+    if (npU?.id) await api(`/canteen/orders/${npU.id}/rejected`, { token: tok.pavan, method: 'POST', body: { reason: 'UI test order' } });
     await js(`localStorage.clear(); localStorage.setItem('tok', ${JSON.stringify(tok.owner)});`); await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/canteen` });
     let ownOk = false; for (let i = 0; i < 40 && !ownOk; i++) { await sleep(250); ownOk = await js(`return !!document.querySelector('.cn-donut') && !document.querySelector('[data-t=counter], [data-t=orders], [data-t=menu]')`).catch(() => false); }
     check('the owner lands on the reports, with no counter, orders or menu tabs', ownOk);
@@ -3486,7 +3537,13 @@ async function uiSmoke(tok, id) {
     await visit('super admin: Set up with search and features', '/c/canteen', tok.sa, '[data-t]');
     check('…searching people and opening a person\'s features', await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 30 && !document.querySelector('#stq'); i++) await new Promise(r => setTimeout(r, 200));
       const q = document.querySelector('#stq'); q.value = 'kavya'; q.dispatchEvent(new Event('input')); const shown = [...document.querySelectorAll('[data-row]')].filter(r => !r.hidden);
-      return shown.length === 1 && shown[0].querySelectorAll('.cn-feat [data-f]').length === 9`));
+      return shown.length === 1 && shown[0].querySelectorAll('.cn-feat [data-f]').length === 27`));
+    check('…the Features are in groups with headings, and a group\'s All tick ticks its boxes', true === await js(`const row = [...document.querySelectorAll('[data-row]')].find(r => !r.hidden); row.querySelector('.cn-feat').open = true;
+      const heads = [...row.querySelectorAll('.cn-fgh b')].map(b => b.textContent), g = row.querySelector('[data-grp=Inventory]'), all = g.querySelector('[data-fall]');
+      all.checked = true; all.dispatchEvent(new Event('change')); const on = [...g.querySelectorAll('[data-f]')].every(c => c.checked), sum = row.querySelector('[data-fsum]').textContent;
+      all.checked = false; all.dispatchEvent(new Event('change')); const off = [...g.querySelectorAll('[data-f]')].every(c => !c.checked);
+      row.querySelector('[data-reset]').click(); const back = row.querySelector('[data-fsum]').textContent;
+      return ['Counter', 'Orders', 'Kitchen', 'Menu', 'Settings', 'Reports', 'Inventory'].every(h => heads.includes(h)) && on && off && /custom · \\d+ of 27/.test(sum) && back === "the job's defaults"`));
     await visit('kitchen staff land straight on the KOT screen', '/c/canteen', tok.lata, '.cn-kh');
     check('…with no other canteen tabs', await js(`return !document.querySelector('[data-t=orders]') && !document.querySelector('[data-t=menu]')`));
     check('the Kitchen (KOT) tab opens for the manager', await js(`document.querySelector('[data-t=kitchen]').click(); for (let i = 0; i < 20 && !document.querySelector('.cn-kh'); i++) await new Promise(r => setTimeout(r, 200)); const ok = !!document.querySelector('.cn-kh'); document.querySelector('[data-t=orders]')?.click(); return ok`));
