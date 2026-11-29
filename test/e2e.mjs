@@ -2638,6 +2638,17 @@ try {
   const icsv = await fetch(API + '/canteen/inventory.csv', { headers: { authorization: 'Bearer ' + T.store } });
   check('inventory history downloads as CSV', icsv.status === 200 && /Sri Ram Traders/.test(await icsv.text()));
   check('managers have the inventory too', (await api('/canteen/inventory', { token: T.pavan })).status === 200);
+  { const res = await api('/canteen/inventory.csv', { token: T.store, raw: true }), text = Buffer.from(await res.arrayBuffer()).toString('utf8'), lines = text.slice(1).split('\r\n').filter(Boolean);
+    check('history CSV: UTF-8 BOM, CRLF, the exact columns, a dated file name', res.status === 200 && text.startsWith('﻿') && text.endsWith('\r\n') && lines[0] === 'When (campus time),Item,Category,Unit,Change,Quantity,Before,After,Cost (₹),Note,By'
+      && /attachment; filename="canteen-inventory-history-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv"/.test(res.headers.get('content-disposition') || ''), lines[0] + ' | ' + res.headers.get('content-disposition'));
+    check('…oldest first, campus time as YYYY-MM-DD HH:MM, signed quantities (the opening count, used −18, wasted −1, in +50 with its cost)', lines.length === 6 && lines.slice(1).every(l => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2},Rice,Grains,kg,/.test(l))
+      && /,Count,25,0,25,0\.00,Opening stock,Sita Store$/.test(lines[1]) && /,Used,-18,25,7,/.test(lines[2]) && /,Wasted,-1,7,6,48\.00,got wet,/.test(lines[3]) && /,Stock in,50,6,56,2500\.00,Sri Ram Traders,/.test(lines[4]), lines.join(' | '));
+    check("…a count down is a plain negative number (no ' in front)", /,Count,-1,56,55,50\.00,,Sita Store$/.test(lines[5]) && !text.includes("'-"), lines[5]);
+    const none = Buffer.from(await (await api('/canteen/inventory.csv?from=2099-01-01&to=2099-01-31', { token: T.store, raw: true })).arrayBuffer()).toString('utf8');
+    check('…?from=&to= limits the days (a future month: just the header)', none.slice(1).split('\r\n').filter(Boolean).length === 1);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()), td = await api(`/canteen/inventory.csv?from=${today}&to=${today}`, { token: T.store, raw: true });
+    check('…today only: all six, named for the days asked', Buffer.from(await td.arrayBuffer()).toString('utf8').slice(1).split('\r\n').filter(Boolean).length === 6 && (td.headers.get('content-disposition') || '').includes(`history-${today}-to-${today}.csv`));
+    check('…counter staff get 403', (await api('/canteen/inventory.csv', { token: T.kavya, raw: true })).status === 403); }
   // ---- inventory categories: create, read, rename, reorder, delete ----
   const ic0 = (await api('/canteen/inventory', { token: T.store })).data;
   check('the category typed on Rice became a real category, with its item count', ic0.cats.some(c => c.name === 'Grains' && c.items === 1) && ic0.items.find(i => i.name === 'Rice').category_id === ic0.cats.find(c => c.name === 'Grains').id);
@@ -2671,6 +2682,13 @@ try {
   await ok('remove turmeric', '/canteen/inventory/' + tur.id, { token: T.store, method: 'DELETE' });
   await ok('add a new Turmeric', '/canteen/inventory', { token: T.store, method: 'POST', body: { name: 'Turmeric', unit: 'g' } });
   await fails('putting the old one back would make two with the same name', '/canteen/inventory/' + tur.id, { token: T.store, method: 'PATCH', body: { active: true } }, 400, 'already has that name');
+  { const pan = await ok('Paneer: 2 kg, minimum 5 (low)', '/canteen/inventory', { token: T.store, method: 'POST', body: { name: 'Paneer', unit: 'kg', qty: '2', min_qty: '5', cost: '300' } });
+    const res = await api('/canteen/inventory-stock.csv', { token: T.store, raw: true }), text = Buffer.from(await res.arrayBuffer()).toString('utf8'), lines = text.slice(1).split('\r\n').filter(Boolean);
+    check('stock list CSV: BOM, the exact columns, one row per active item in category order then name', res.status === 200 && text.startsWith('﻿') && lines[0] === 'Category,Item,Unit,Stock now,Minimum level,Cost per unit (₹),Stock value (₹),Status,Last changed (campus time)'
+      && lines.length === 5 && lines.slice(1).map(l => l.split(',')[1]).join() === 'Milk,Rice,Paneer,Turmeric', lines.join(' | '));
+    check('…OK, Low and Out, values to 2 decimals, the last change in campus time', /^Grains,Rice,kg,55,10,50,2750\.00,OK,\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(lines[2]) && /^,Paneer,kg,2,5,300,600\.00,Low,/.test(lines[3]) && /^,Turmeric,g,0,0,0,0\.00,Out,/.test(lines[4]), lines.join(' | '));
+    check('…the owner (reports) may download it too; counter staff may not', (await api('/canteen/inventory-stock.csv', { token: T.owner, raw: true })).status === 200 && (await api('/canteen/inventory-stock.csv', { token: T.kavya, raw: true })).status === 403);
+    await ok('(Paneer removed)', '/canteen/inventory/' + pan.id, { token: T.store, method: 'DELETE' }); }
   await run(`UPDATE tenants SET features_off='["canteen"]' WHERE id=?`, A2);
   check('Tenants → Features: Canteen switched off for the campus hides the canteen for students and staff', (await api('/public/alpha/canteen')).data.on === false && (await api('/canteen/pos', { token: T.kavya })).status === 403 && (await api('/canteen/access', { token: T.pavan })).data.on === false);
   await run('UPDATE tenants SET features_off=NULL WHERE id=?', A2);
@@ -2697,6 +2715,12 @@ try {
   await fails('…nor editing them', '/canteen/inventory/' + rice.id, { token: T.lata, method: 'PATCH', body: { min_qty: '1' } }, 403);
   await fails('…nor inventory categories', '/canteen/inventory/categories', { token: T.lata, method: 'POST', body: { name: 'Oils' } }, 403);
   await fails('…nor the inventory report', '/canteen/inventory/report', { token: T.lata }, 403);
+  { const durl = t => 'data:text/csv;base64,' + Buffer.from(t).toString('base64'), file = 'Category,Item,Unit,Stock now,Minimum level,Cost per unit (₹)\nGrains,Rice,kg,40,10,50\nSpices,Jeera,kg,1,0.5,400\n';
+    await fails('Upload stock needs "Add, edit and remove stock items"', '/canteen/inventory/upload/preview', { token: T.lata, method: 'POST', body: { name: 's.csv', data: durl(file) } }, 403, 'job does not include');
+    await fails('…and so does the import', '/canteen/inventory/upload/import', { token: T.lata, method: 'POST', body: { name: 's.csv', data: durl(file) } }, 403);
+    await ok('Lata may edit stock items, but not count or add categories', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: ['kitchen', 'inv_view', 'inv_items'] } } });
+    const p = await ok('…her preview', '/canteen/inventory/upload/preview', { token: T.lata, method: 'POST', body: { name: 's.csv', data: durl(file) } });
+    check('…a new stock level is skipped (needs Counts) and a new category refused (needs Inventory categories), with reasons', p.refused === 2 && p.added === 0 && /needs the Counts feature/.test(p.rows[0].reason) && /Inventory categories feature/.test(p.rows[1].reason) && p.rows[1].row === 3, JSON.stringify(p)); }
   await ok('(Lata back to the kitchen defaults)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { [kid]: null } } });
   const noPay = ['pos', 'print_bill', 'orders', 'reject', 'ready', 'handover', 'openclose', 'stock'];
   await ok('a counter person without "confirm payments"', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': noPay } } });
@@ -3043,6 +3067,80 @@ try {
     await ok('…a price-only edit of the newer twin still works', '/canteen/items/legacy-b', { ...SB, method: 'PATCH', body: { price: '12' } });
     await ok('…and saving it with its own name too', '/canteen/items/legacy-b', { ...SB, method: 'PATCH', body: { name: 'legacy  twin', price: '12' } });
     await run("DELETE FROM canteen_items WHERE id LIKE 'legacy-%'");
+    // ---- inventory spreadsheets on Beta (a clean inventory): the template with dropdowns, the sample, Upload stock ----
+    {
+      const { unzipSync, strFromU8 } = await import('fflate'), { readSheet } = await import('read-excel-file/node');
+      const HEAD = ['Category', 'Item', 'Unit', 'Stock now', 'Minimum level', 'Cost per unit (₹)'], XT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const get = async (p, tk = SB) => { const r = await api(p, { ...tk, raw: true }); return { r, buf: Buffer.from(await r.arrayBuffer()) }; };
+      const tp = await get('/canteen/inventory-template.xlsx'), z = unzipSync(new Uint8Array(tp.buf)), X = k => z[k] ? strFromU8(z[k]) : '';
+      check('inventory template: an .xlsx (a zip with the workbook, two sheets, styles)', tp.r.status === 200 && tp.r.headers.get('content-type') === XT && tp.buf.subarray(0, 2).toString() === 'PK'
+        && ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', 'xl/sharedStrings.xml'].every(k => z[k]), Object.keys(z).join());
+      const wellFormed = xml => { const st = []; for (const m of xml.replace(/<\?xml[^>]*\?>/, '').matchAll(/<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+="[^"<]*")*)\s*(\/?)>|<|>/g)) {
+          if (m[0] === '<' || m[0] === '>') return false; if (m[4]) continue; if (m[1]) { if (st.pop() !== m[2]) return false; } else st.push(m[2]); } return !st.length; };
+      check('…every part is well-formed XML', Object.keys(z).every(k => wellFormed(X(k))), Object.keys(z).filter(k => !wellFormed(X(k))).join());
+      const s1 = X('xl/worksheets/sheet1.xml'), wb = X('xl/workbook.xml'), lists = X('xl/worksheets/sheet2.xml'), sst = X('xl/sharedStrings.xml');
+      check('…sheet "Stock" first, "Lists" hidden; a frozen header row in bold', /<sheet name="Stock" sheetId="1"/.test(wb) && /<sheet name="Lists" sheetId="2" state="hidden"/.test(wb) && /<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"\/>/.test(s1)
+        && /<row r="1">(<c r="[A-F]1" t="s" s="1">)/.test(s1) && /<cellXfs count="3"><xf[^>]*\/><xf numFmtId="0" fontId="1"/.test(X('xl/styles.xml')) && /<font><b\/>/.test(X('xl/styles.xml')) && /<cols>(<col [^>]*customWidth="1"\/>){6}<\/cols>/.test(s1));
+      check('…real dropdowns: Unit from the units list, Category from the categories list; numbers 0 or more with messages', /<dataValidation type="list" allowBlank="1" [^>]*sqref="C2:C501"><formula1>Lists!\$B\$2:\$B\$14<\/formula1>/.test(s1)
+        && /<dataValidation type="list" errorStyle="warning" [^>]*sqref="A2:A501"><formula1>Lists!\$A\$2:\$A\$7<\/formula1>/.test(s1) && ['D', 'E', 'F'].every(c => new RegExp(`<dataValidation type="decimal" operator="between" allowBlank="1" showInputMessage="1" showErrorMessage="1" [^>]*prompt="[^"]+" [^>]*error="[^"]+" sqref="${c}2:${c}501"><formula1>0</formula1>`).test(s1))
+        && /<dataValidations count="6">/.test(s1) && ['kg', 'litre', 'cylinder', 'Grains', 'Oil &amp; spices', 'Gas &amp; fuel'].every(v => sst.includes(`<t>${v}</t>`)) && /<row r="14">/.test(lists), s1.slice(s1.indexOf('<dataValidations'), s1.indexOf('<dataValidations') + 400));
+      const grid = await readSheet(tp.buf, 1);
+      check('…reads back with read-excel-file: the header and 10 dummy rows, numbers as numbers', grid[0].join() === HEAD.join() && grid.length === 11 && grid[1].join() === 'Grains,Rice (sona masoori),kg,50,20,52' && grid.slice(1).every(r => typeof r[3] === 'number' && typeof r[5] === 'number')
+        && grid.some(r => r[1] === 'Gas cylinder (19 kg)' && r[2] === 'cylinder') && grid.some(r => r[1] === 'Milk' && r[2] === 'litre'), JSON.stringify(grid.slice(0, 3)));
+      const sm = await get('/canteen/inventory-sample.csv'), smText = sm.buf.toString('utf8'), smLines = smText.slice(1).split('\r\n').filter(Boolean);
+      check('the sample CSV: the template\'s header and the same dummy rows (BOM, CRLF)', sm.r.status === 200 && smText.startsWith('﻿') && smLines[0] === HEAD.join(',') && smLines.length === 11 && smLines.slice(1).join('|') === grid.slice(1).map(r => r.join(',')).join('|'), smLines.join(' | '));
+      check('…counter staff get 403 on the template and the sample', (await get('/canteen/inventory-template.xlsx', { token: T.kavya })).r.status === 403 && (await get('/canteen/inventory-sample.csv', { token: T.kavya })).r.status === 403);
+      const csvB = t => ({ name: 'stock.csv', data: 'data:text/csv;base64,' + Buffer.from(t).toString('base64') });
+      const pre = b => api('/canteen/inventory/upload/preview', { ...SB, method: 'POST', body: b }), imp = b => api('/canteen/inventory/upload/import', { ...SB, method: 'POST', body: b });
+      const nInv = async () => (await q('SELECT count(*)::int n FROM canteen_inv_items WHERE tenant_id=?', B))[0].n;
+      check('(Beta has no stock yet)', (await nInv()) === 0);
+      const p1 = (await pre({ name: 'canteen-inventory-sample.csv', data: 'data:text/csv;base64,' + sm.buf.toString('base64') })).data;
+      check('Upload stock: the sample previews as 10 to add in 6 new categories, nothing saved', p1?.added === 10 && p1.updated === 0 && p1.unchanged === 0 && p1.refused === 0 && p1.categories_created.length === 6 && p1.rows.every(r => r.action === 'add') && (await nInv()) === 0, JSON.stringify(p1));
+      const px = (await pre({ name: 'canteen-inventory-template.xlsx', data: `data:${XT};base64,` + tp.buf.toString('base64') })).data;
+      check('…the downloaded Excel template previews exactly the same', JSON.stringify(px?.rows) === JSON.stringify(p1.rows) && px.added === 10 && px.categories_created.join() === p1.categories_created.join(), JSON.stringify(px));
+      const i1 = await imp({ name: 'canteen-inventory-sample.csv', data: 'data:text/csv;base64,' + sm.buf.toString('base64'), expect: { added: 10, updated: 0, unchanged: 0, refused: 0 } });
+      const bInv = await q('SELECT i.name, i.unit, i.qty, i.min_qty, i.cost_paise, c.name cat FROM canteen_inv_items i LEFT JOIN canteen_inv_categories c ON c.id=i.category_id WHERE i.tenant_id=? AND i.active=1 ORDER BY i.name', B);
+      const open = await q("SELECT count(*)::int n FROM canteen_inv_moves WHERE tenant_id=? AND kind='count' AND note='Opening stock'", B);
+      check('…import creates the 10 items in their categories, opening stock as counts', i1.status === 200 && i1.data.added === 10 && bInv.length === 10 && open[0].n === 10 && bInv.find(i => i.name === 'Sunflower oil')?.cat === 'Oil & spices'
+        && bInv.find(i => i.name === 'Milk').qty === 40 && bInv.find(i => i.name === 'Tea powder (Assam)' || i.name === 'Tea powder').min_qty === 1.5 && bInv.find(i => i.name === 'Gas cylinder (19 kg)').cost_paise === 185000, JSON.stringify(bInv));
+      const p2 = (await pre({ name: 's.xlsx', data: `data:${XT};base64,` + tp.buf.toString('base64') })).data;
+      check('…uploading it again: all 10 unchanged', p2?.unchanged === 10 && p2.added === 0 && p2.updated === 0 && p2.refused === 0, JSON.stringify(p2));
+      await fails('…importing a file with nothing to change is refused', '/canteen/inventory/upload/import', { ...SB, method: 'POST', body: { name: 's.xlsx', data: `data:${XT};base64,` + tp.buf.toString('base64') } }, 400, 'Nothing to import');
+      const changed = smText.replace('Rice (sona masoori),kg,50,20,52', ' rice  (SONA masoori) ,kg,45,20,52');
+      const p3 = (await pre(csvB(changed))).data;
+      check('…a changed Stock now (name in other case and spacing): 1 update, a count, 9 unchanged', p3?.updated === 1 && p3.unchanged === 9 && /stock 50 → 45 kg/.test(p3.rows[0].reason) && p3.rows[0].item === 'Rice (sona masoori)', JSON.stringify(p3?.rows?.[0]));
+      await fails('…the import checks again: a preview that no longer holds is refused', '/canteen/inventory/upload/import', { ...SB, method: 'POST', body: { ...csvB(changed), expect: { added: 0, updated: 2, unchanged: 8, refused: 0 } } }, 409, 'changed since the preview');
+      const i3 = await imp({ ...csvB(changed), expect: { added: 0, updated: 1, unchanged: 9, refused: 0 } });
+      const mv = await q("SELECT m.qty, m.before_qty, m.after_qty, m.note, m.cost_paise FROM canteen_inv_moves m JOIN canteen_inv_items i ON i.id=m.item_id WHERE m.tenant_id=? AND i.name='Rice (sona masoori)' ORDER BY m.created_at DESC LIMIT 1", B);
+      check('…import: a count of −5 noted "Upload" (cost of the 5 kg)', i3.status === 200 && mv[0]?.qty === -5 && mv[0].before_qty === 50 && mv[0].after_qty === 45 && mv[0].note === 'Upload' && mv[0].cost_paise === 26000, JSON.stringify(mv));
+      const bh = (await get('/canteen/inventory.csv')).buf.toString('utf8');
+      check('…and in the history CSV: Count, -5, 50 → 45, Upload', /,Grains,kg,Count,-5,50,45,260\.00,Upload,/.test(bh), bh.slice(-300));
+      const bad = (await pre(csvB(' category ,ITEM, unit ,stock now,minimum_level,Cost per unit (Rs)\nGrains,Salt,bucket,1,1,20\nGrains,Jaggery,kg,-2,1,60\nGrains,Poha,kg,5,1,40\nGrains, poha ,kg,6,1,40\nGrains,Ragi,kg,,1,30\nGrains,Bajra,Kgs,3,1,abc\nGrains,Semolina,Kgs,3,1,38\n'))).data;
+      const why = r => bad.rows.find(x => x.row === r)?.reason || '';
+      check('…header names are matched loosely; a bad unit, a negative number, a blank or text number and a name twice are refused with reasons', bad?.refused === 5 && bad.added === 2 && /Unit “bucket” is not one we use/.test(why(2)) && /Stock now can't be below 0/.test(why(3))
+        && /Same item as row 4/.test(why(5)) && /Stock now is empty/.test(why(6)) && /Cost per unit: “abc” is not a number/.test(why(7)) && bad.rows.find(x => x.row === 8)?.action === 'add', JSON.stringify(bad));
+      await fails('…a file without the needed columns says which are missing', '/canteen/inventory/upload/preview', { ...SB, method: 'POST', body: csvB('Item,Qty\nRice,5\n') }, 400, 'Missing: Unit, Minimum level, Cost per unit');
+      await fails('…an old .xls is refused as for the menu', '/canteen/inventory/upload/preview', { ...SB, method: 'POST', body: { name: 'x.xls', data: 'data:application/octet-stream;base64,AAAA' } }, 400, '.xls');
+      const tp2 = await get('/canteen/inventory-template.xlsx'), l2 = strFromU8(unzipSync(new Uint8Array(tp2.buf))['xl/sharedStrings.xml']);
+      check('…the template\'s category list now starts with this campus\'s categories', /<formula1>Lists!\$A\$2:\$A\$7<\/formula1>/.test(strFromU8(unzipSync(new Uint8Array(tp2.buf))['xl/worksheets/sheet1.xml'])) && l2.includes('<t>Oil &amp; spices</t>'));
+      await run('DELETE FROM canteen_inv_moves WHERE tenant_id=?', B); await run('DELETE FROM canteen_inv_items WHERE tenant_id=?', B); await run('DELETE FROM canteen_inv_categories WHERE tenant_id=?', B);
+    }
+    // ---- the menu template with dropdowns: the sample's columns and rows, and it uploads like the sample CSV ----
+    {
+      const { unzipSync, strFromU8 } = await import('fflate'), { readSheet } = await import('read-excel-file/node'), XT = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const mt = await api('/canteen/menu-template.xlsx', { token: T.pavan, raw: true }), mbuf = Buffer.from(await mt.arrayBuffer()), mz = unzipSync(new Uint8Array(mbuf)), ms1 = strFromU8(mz['xl/worksheets/sheet1.xml']);
+      const F = k => String.fromCharCode(65 + FIELDS.indexOf(k));
+      check('menu template: an .xlsx with a frozen header and the sample columns', mt.status === 200 && mt.headers.get('content-type') === XT && /state="frozen"/.test(ms1) && /<sheet name="Lists" sheetId="2" state="hidden"/.test(strFromU8(mz['xl/workbook.xml'])));
+      check('…dropdowns for category, veg, sold out, on the menu and deal type; price a number 0 or more', ['category', 'is_veg', 'sold_out', 'active', 'deal_kind'].every(k => new RegExp(`<dataValidation type="list"[^>]*sqref="${F(k)}2:${F(k)}501"><formula1>Lists!`).test(ms1))
+        && new RegExp(`<dataValidation type="decimal" operator="between"[^>]*sqref="${F('price')}2:${F('price')}501"><formula1>0</formula1>`).test(ms1) && ['Veg', 'Non-veg', 'Yes', 'No', 'flash', 'eod'].every(v => strFromU8(mz['xl/sharedStrings.xml']).includes(`<t>${v}</t>`)), ms1.slice(ms1.indexOf('<dataValidations'), ms1.indexOf('<dataValidations') + 300));
+      const mg = await readSheet(mbuf, 1);
+      check('…reads back with read-excel-file: the sample header and its 29 rows', mg[0].join() === FIELDS.join() && mg.length === 30 && mg[7][3] === 'Rice, 2 curries, dal, curd, pickle' && mg[8][4] === 'Non-veg' && mg[1][2] === 30, JSON.stringify(mg.slice(0, 2)));
+      const rc = await ok('…the sample CSV reads', '/canteen/menu/read', { token: T.pavan, method: 'POST', body: readBody }), rxl = await ok('…the template reads', '/canteen/menu/read', { token: T.pavan, method: 'POST', body: { name: 'canteen-menu-template.xlsx', data: durl(mbuf, XT) } });
+      check('…to the same columns and rows as the sample CSV', JSON.stringify([rxl.columns, rxl.rows]) === JSON.stringify([rc.columns, rc.rows]), JSON.stringify(rxl.rows[0]) + ' vs ' + JSON.stringify(rc.rows[0]));
+      const dc = await ok('…preview the CSV', '/canteen/menu/import', { ...SB, method: 'POST', body: { rows: mapRows(rc, byName(rc)), dry_run: true } }), dx = await ok('…preview the template', '/canteen/menu/import', { ...SB, method: 'POST', body: { rows: mapRows(rxl, byName(rxl)), dry_run: true } });
+      check('…the same preview, nothing refused', JSON.stringify(dx) === JSON.stringify(dc) && dx.rejected.length === 0 && dx.added + dx.updated === 29, JSON.stringify(dx));
+      check('…counter staff get 403 on the menu template', (await api('/canteen/menu-template.xlsx', { token: T.kavya, raw: true })).status === 403);
+    }
     await run('UPDATE tenants SET canteen_on=0 WHERE id=?', B);
   }
 
@@ -3564,6 +3662,14 @@ async function uiSmoke(tok, id) {
     check('stock is grouped by category, and the Categories window lists them', await js(`const q = document.querySelector('#invq'); q.value = ''; q.dispatchEvent(new Event('input'));
       const groups = [...document.querySelectorAll('.cn-invg summary b')].map(b => b.textContent); document.querySelector('#invcats').click(); await new Promise(r => setTimeout(r, 300));
       const rows = document.querySelectorAll('dialog .cn-icr').length; document.querySelector('dialog')?.close(); return groups.includes('Grains') && rows >= 1`));
+    check('inventory: Upload stock and a Download window with the stock list, history, Excel template and sample', true === await js(`const dl = document.querySelector('#invdl'), up = document.querySelector('#invup'); if (!dl || !up) return 'no buttons';
+      dl.click(); await new Promise(r => setTimeout(r, 300)); let d = document.querySelector('dialog[open]'); const ks = [...d.querySelectorAll('[data-ivdl]')].map(b => b.dataset.ivdl).join(), dates = !!d.querySelector('input[type=date][name=from]'); d.close();
+      up.click(); await new Promise(r => setTimeout(r, 300)); d = document.querySelector('dialog[open]'); const file = !!d?.querySelector('input[type=file][accept*=".xlsx"]') && !!d.querySelector('[data-iudl=template]') && /can't hold dropdowns/.test(d.textContent);
+      const csv = 'Category,Item,Unit,Stock now,Minimum level,Cost per unit (₹)\\nGrains,Rice,kg,1,10,50\\nGrains,Rice,kg,1,10,50\\n', dt = new DataTransfer(); dt.items.add(new File([csv], 's.csv', { type: 'text/csv' }));
+      const inp = d.querySelector('input[type=file]'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 30 && !d.querySelector('.iu-tab'); i++) await new Promise(r => setTimeout(r, 200));
+      const rows = [...d.querySelectorAll('.iu-tab tbody tr')].map(r => r.className).join(); d.close();
+      return ks === 'stock,history,template,sample' && dates && file && rows === 'iu-update,iu-refused' ? true : ks + ' ' + dates + ' ' + file + ' ' + rows`));
     await visit('super admin: Set up with search and features', '/c/canteen', tok.sa, '[data-t]');
     check('…searching people and opening a person\'s features', await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 30 && !document.querySelector('#stq'); i++) await new Promise(r => setTimeout(r, 200));
       const q = document.querySelector('#stq'); q.value = 'kavya'; q.dispatchEvent(new Event('input')); const shown = [...document.querySelectorAll('[data-row]')].filter(r => !r.hidden);

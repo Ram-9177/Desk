@@ -579,10 +579,11 @@ export async function canteenPage(main, { sa }) {
       const show = (html, label, ready = true) => { box.innerHTML = html; go.textContent = label; go.disabled = !ready; err.textContent = ''; };
       const pick = () => { step = 1; show(`<p class="muted small">A .csv or .xlsx file with one item per row and the column names in the first row. Next you match its columns, then see what will change before anything is saved.</p>
         <label class="mu-file">${I('file', 22)}<b>Choose a .csv or .xlsx file</b><span class="muted small">Up to 500 items, 5 MB</span><input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
-        <div class="mu-dl"><span class="muted small"><b>Download a file to fill in:</b> your current menu, an empty template or a sample. Edit it and upload it here; a name already on the menu updates that item.</span>
-          <button type="button" class="btn soft" data-dl="current">${I('download', 15)} Download my current menu</button><button type="button" class="btn soft" data-dl="template">${I('download', 15)} Download template</button><button type="button" class="btn soft" data-dl="sample">${I('download', 15)} Download sample menu</button></div>`, 'Next', false);
+        <div class="mu-dl"><span class="muted small"><b>Download a file to fill in:</b> your current menu, the Excel template with dropdowns (category, Veg / Non-veg, Yes / No, deal type) and sample dishes, the same sample as a CSV, or an empty CSV. A CSV can't hold dropdowns. Edit it and upload it here; a name already on the menu updates that item.</span>
+          <button type="button" class="btn soft" data-dl="current">${I('download', 15)} Download my current menu</button><button type="button" class="btn soft" data-dl="xlsx">${I('download', 15)} Template with dropdowns (Excel)</button><button type="button" class="btn soft" data-dl="sample">${I('download', 15)} Sample (CSV)</button><button type="button" class="btn soft" data-dl="template">${I('download', 15)} Empty template (CSV)</button></div>`, 'Next', false);
         const inp = box.querySelector('input[type=file]'); inp.onchange = () => { go.disabled = !inp.files.length; if (inp.files.length) act(read); };
         box.querySelector('[data-dl=template]').onclick = () => download('/canteen/menu-template.csv', 'canteen-menu-template.csv', err);
+        box.querySelector('[data-dl=xlsx]').onclick = () => download('/canteen/menu-template.xlsx', 'canteen-menu-template.xlsx', err);
         box.querySelector('[data-dl=sample]').onclick = () => download('/canteen/menu-sample.csv', 'canteen-menu-sample.csv', err);
         box.querySelector('[data-dl=current]').onclick = () => download('/canteen/menu-export.csv', `canteen-menu-${m.slug}.csv`, err); };
       const read = async () => { const fl = box.querySelector('input[type=file]').files[0]; if (!fl) throw new Error('Choose a file first');
@@ -723,7 +724,7 @@ export async function canteenPage(main, { sa }) {
     const live = v.items.filter(i => i.active);
     main.innerHTML = `${head()}<div class="cn-kpis">${[['Stock items', live.length], ['Low stock', v.low], ['Out of stock', v.out], ['Stock value', rupees(v.value_paise)], ...(rep ? [['Bought (' + ({ day: 'today', week: '7 days', month: '30 days' })[rr] + ')', rupees(rep.bought_paise)], ['Wasted', rupees(rep.waste_paise)]] : [])].map(([l, x]) => `<div class="card"><span class="muted small">${l}</span><b>${x}</b></div>`).join('')}</div>
       ${v.low ? `<div class="card cn-warn" style="display:block;margin-top:10px">${I('alert', 16)} <b>${v.low} item${v.low === 1 ? ' is' : 's are'} at or below the minimum:</b> ${live.filter(i => i.low).map(i => `${esc(i.name)} (${qty(i.qty)} ${esc(i.unit)})`).join(', ')}</div>` : ''}
-      <p class="row cn-invbtns">${can.inv_items ? `<button class="btn primary" id="invadd">${I('plus', 16)} Add stock item</button>` : ''}${can.inv_categories ? `<button class="btn soft" id="invcats">${I('grid', 16)} Categories (${(v.cats || []).length})</button>` : ''}${can.inv_reports || can.reports_csv ? `<button class="btn soft" id="invcsv">${I('download', 16)} Download history (CSV)</button>` : ''}</p>
+      <p class="row cn-invbtns">${can.inv_items ? `<button class="btn primary" id="invadd">${I('plus', 16)} Add stock item</button>` : ''}${can.inv_categories ? `<button class="btn soft" id="invcats">${I('grid', 16)} Categories (${(v.cats || []).length})</button>` : ''}${can.inv_items ? `<button class="btn soft" id="invup">${I('file', 16)} Upload stock</button>` : ''}${can.inv_view || can.inv_items || can.inv_reports || can.reports_csv ? `<button class="btn soft" id="invdl" aria-haspopup="dialog">${I('download', 16)} Download ▾</button>` : ''}</p>
       <div class="cn-search">${I('search', 18)}<input id="invq" type="search" placeholder="Search stock, e.g. rice" aria-label="Search stock" value="${esc(invQ)}" autocomplete="off"></div>
       <div class="cn-filters"><button type="button" class="tab ${invLow ? 'on' : ''}" id="invlow">Low / out only</button><button type="button" class="tab ${invCat ? '' : 'on'}" data-icf="">All</button>${(v.cats || []).map(c => `<button type="button" class="tab ${invCat === c.id ? 'on' : ''}" data-icf="${esc(c.id)}">${esc(c.name)} <span class="muted small">${c.items}</span></button>`).join('')}</div>
       ${live.length ? [...(v.cats || []).map(c => ({ ...c, list: live.filter(i => i.category_id === c.id) })), { id: '', name: 'No category', list: live.filter(i => !i.category_id || !(v.cats || []).some(c => c.id === i.category_id)) }]
@@ -785,8 +786,52 @@ export async function canteenPage(main, { sa }) {
           const others = cats.filter(x => x.id !== id), dd = dlg(`<h3>Delete ${esc(c.name)}</h3><p>${c.items} stock item${c.items === 1 ? ' is' : 's are'} in it. Move ${c.items === 1 ? 'it' : 'them'} to:</p>
             <select name="to"><option value="">No category</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>`, async f => {
               const r2 = await api('/canteen/inventory/categories/' + id, { method: 'DELETE', body: { move_to: f.to.value } }); toast(`${c.name} deleted · ${r2.moved} moved to ${r2.to || 'No category'}`); await again(); }); }; }); });
-    on('invcsv', async () => { try { const res = await api('/canteen/inventory.csv', { raw: true }); if (!res.ok) throw new Error('Could not download');
-      const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = 'canteen-inventory.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); } catch (e) { toast(e.message); } });
+    // ---- downloads: the stock list and the history (CSV), the template with dropdowns (Excel) and the sample (CSV) ----
+    const dl = async (path, name, err) => { try { const res = await api(path, { raw: true }); if (!res.ok) { let m = 'Could not download'; try { m = (await res.json()).error?.message || m; } catch { /* not JSON */ } throw new Error(m); }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = (/filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '') || [])[1] || name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return true; } catch (e) { (err ? (err.textContent = e.message) : toast(e.message)); return false; } };
+    on('invdl', () => { const hist = can.inv_reports || can.reports_csv, stock = can.inv_view || can.inv_reports || can.reports_csv, ref = can.inv_items || can.inv_view;
+      const d = dlg(`<h3>Download</h3><div class="iv-dl">
+        ${stock ? `<button type="button" class="btn soft" data-ivdl="stock">${I('download', 15)} Stock list (CSV)</button><p class="muted small">Every item now: stock, minimum, cost, value and status (OK, Low, Out). Edit it and upload it back.</p>` : ''}
+        ${hist ? `<button type="button" class="btn soft" data-ivdl="history">${I('download', 15)} History (CSV)</button><div class="cn-hgrid2 iv-dates"><div><label>From</label><input type="date" name="from"></div><div><label>To</label><input type="date" name="to"></div></div><p class="muted small">Every stock change, oldest first, in campus time. Leave the dates empty for all time.</p>` : ''}
+        ${ref ? `<button type="button" class="btn soft" data-ivdl="template">${I('download', 15)} Template with dropdowns (Excel)</button><p class="muted small">The upload's columns with dummy rows, and lists to pick the unit and category from.</p>
+          <button type="button" class="btn soft" data-ivdl="sample">${I('download', 15)} Sample (CSV)</button><p class="muted small">The same columns and dummy rows. A CSV can't hold dropdowns: type a unit from the list (${esc(v.units.join(', '))}).</p>` : ''}</div>`, async () => {}, 'Done');
+      const err = d.querySelector('#derr'), f = d.querySelector('form');
+      d.querySelectorAll('[data-ivdl]').forEach(b => b.onclick = async () => { err.textContent = ''; const k = b.dataset.ivdl;
+        const qs = new URLSearchParams(Object.entries({ from: f.from?.value || '', to: f.to?.value || '' }).filter(([, x]) => x)).toString();
+        b.disabled = true; await ({ stock: () => dl('/canteen/inventory-stock.csv', 'canteen-inventory-stock.csv', err), history: () => dl('/canteen/inventory.csv' + (qs ? '?' + qs : ''), 'canteen-inventory-history.csv', err),
+          template: () => dl('/canteen/inventory-template.xlsx', 'canteen-inventory-template.xlsx', err), sample: () => dl('/canteen/inventory-sample.csv', 'canteen-inventory-sample.csv', err) })[k](); b.disabled = false; }); });
+    // ---- Upload stock: choose a .csv or .xlsx → preview (row, item, what happens, why) → Import (all in one go, checked again) ----
+    on('invup', () => {
+      const d = dlg('<h3>Upload stock</h3><div id="iu"></div>', async () => {}), f = d.querySelector('form'), box = d.querySelector('#iu'), go = d.querySelector('button[value=ok]'), err = d.querySelector('#derr');
+      d.classList.add('mu'); go.parentElement.prepend(err); let file = null, prev = null, step = 1;
+      const show = (html, label, ready = true) => { box.innerHTML = html; go.textContent = label; go.disabled = !ready; err.textContent = ''; };
+      const AL = { add: 'Add', update: 'Update', unchanged: 'No change', refused: 'Refused' };
+      const pick = () => { step = 1; file = null; show(`<p class="muted small">A .csv or .xlsx with the columns <b>Category, Item, Unit, Stock now, Minimum level, Cost per unit (₹)</b> in the first row, one item per row. You see what will change before anything is saved.</p>
+        <label class="mu-file">${I('file', 22)}<b>Choose a .csv or .xlsx file</b><span class="muted small">Up to 500 rows, 5 MB</span><input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+        <div class="mu-dl"><span class="muted small"><b>Start from a file:</b> the Excel template has dropdowns for the unit and category; a CSV can't hold dropdowns.</span>
+          <button type="button" class="btn soft" data-iudl="template">${I('download', 15)} Template with dropdowns (Excel)</button><button type="button" class="btn soft" data-iudl="sample">${I('download', 15)} Sample (CSV)</button></div>`, 'Preview', false);
+        const inp = box.querySelector('input[type=file]'); inp.onchange = () => { go.disabled = !inp.files.length; if (inp.files.length) act(preview); };
+        box.querySelector('[data-iudl=template]').onclick = () => dl('/canteen/inventory-template.xlsx', 'canteen-inventory-template.xlsx', err);
+        box.querySelector('[data-iudl=sample]').onclick = () => dl('/canteen/inventory-sample.csv', 'canteen-inventory-sample.csv', err); };
+      const preview = async () => { const fl = file?.fl || box.querySelector('input[type=file]')?.files[0]; if (!fl) throw new Error('Choose a file first');
+        if (/\.xls$/i.test(fl.name)) throw new Error('This is an old Excel file (.xls). Save it as .xlsx or .csv and upload that');
+        if (fl.size > 5 * 1024 * 1024) throw new Error('The file is bigger than 5 MB: a stock list file is usually a few KB');
+        go.textContent = 'Checking…'; const data = file?.data || await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(new Error('Could not open the file')); r.readAsDataURL(fl); });
+        file = { fl, data }; prev = await api('/canteen/inventory/upload/preview', { method: 'POST', body: { name: fl.name, data } }); step = 2; const p = prev;
+        show(`<p class="muted small"><b>${esc(fl.name)}</b> · ${p.total} row${p.total === 1 ? '' : 's'}</p>
+          <div class="mu-sum">${[[p.added, 'to add'], [p.updated, 'to update'], [p.unchanged, 'no change'], [p.refused, 'refused']].map(([n, l], i) => `<div class="${i === 3 && n ? 'bad' : ''}"><b>${n}</b> ${l}</div>`).join('')}</div>
+          ${p.categories_created.length ? `<p class="mu-note small"><b>New categor${p.categories_created.length === 1 ? 'y' : 'ies'}:</b> ${p.categories_created.map(esc).join(', ')}</p>` : ''}
+          <div class="iu-wrap"><table class="iu-tab"><thead><tr><th>Row</th><th>Item</th><th>Action</th><th>Reason</th></tr></thead><tbody>${p.rows.map(r => `<tr class="iu-${r.action}"><td>${r.row}</td><td>${esc(r.item || '—')}</td><td><span class="iu-a">${AL[r.action]}</span></td><td>${esc(r.reason)}</td></tr>`).join('')}</tbody></table></div>
+          <p class="muted small">A name already in the inventory (any capitals or spacing) updates that item; a different Stock now is saved as a count noted “Upload”. New names are added with their stock as the opening count. Refused rows are not saved. Nothing is saved until you press Import.</p>
+          <p><button type="button" class="btn soft" id="iuother">Choose another file</button></p>`, p.added + p.updated ? `Import ${p.added + p.updated}` : 'Nothing to import', p.added + p.updated > 0);
+        box.querySelector('#iuother').onclick = pick; };
+      const importNow = async () => { go.textContent = 'Importing…';
+        try { const r = await api('/canteen/inventory/upload/import', { method: 'POST', body: { name: file.fl.name, data: file.data, expect: { added: prev.added, updated: prev.updated, unchanged: prev.unchanged, refused: prev.refused } } });
+          d.close(); toast(`Added ${r.added}, updated ${r.updated}${r.refused ? `, refused ${r.refused}` : ''}`); draw(); }
+        catch (e) { if (/changed since the preview|just changed/.test(e.message)) { await preview(); err.textContent = e.message; return; } throw e; } };
+      const act = async fn => { const label = go.textContent; go.disabled = true; err.textContent = ''; try { await fn(); } catch (e) { err.textContent = e.message; go.textContent = label; go.disabled = false; } };
+      f.onsubmit = e => { if (e.submitter?.value !== 'ok') return; e.preventDefault(); if (!go.disabled) act(step === 1 ? preview : importNow); };
+      pick(); });
   }
 
 }

@@ -245,6 +245,100 @@ function parseCsv(text) {
 }
 const cellText = v => v == null ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'number' ? String(+v.toPrecision(12)) : String(v).trim(); // 20.499999999 from a formula reads 20.5
 
+// ---- a small .xlsx writer (OOXML by hand, zipped with fflate) for the reference files people fill in: one "data" sheet with a bold, frozen
+// header, column widths and number formats, plus a hidden "Lists" sheet holding the dropdown values; <dataValidations> give the dropdowns
+// (list), number checks (decimal / whole, with a minimum and maximum) and a length check, each with an input message and an error message.
+const xmlEsc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+const colName = i => { let s = ''; for (i++; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
+export const XLSX_ROWS = 500; // the checks cover as many rows as an upload takes
+// sheet: { name, cols: [{ head, width, num: '0.00' | '0.###' }], rows: [[cell…]] (numbers stay numbers), lists: [[title, [values]]],
+//   checks: [{ col, list: index into lists, warn: true (a value not in the list is allowed after a warning) } | { col, type: 'decimal' | 'whole' | 'textLength', min, max }
+//   with title, prompt, error] }
+export async function xlsxBook({ name, cols, rows, lists = [], checks = [] }) {
+  const { zipSync, strToU8 } = await import('fflate');
+  const strs = [], sIdx = new Map(), si = v => { v = String(v); if (!sIdx.has(v)) { sIdx.set(v, strs.length); strs.push(v); } return sIdx.get(v); };
+  const NUMF = { '0.00': 2 }, style = c => c.num === '0.00' ? 2 : 0; // 0 = General, 1 = header, 2 = two decimals
+  const cell = (ref, v, s) => v === '' || v == null ? '' : typeof v === 'number' ? `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${v}</v></c>` : `<c r="${ref}" t="s"${s ? ` s="${s}"` : ''}><v>${si(v)}</v></c>`;
+  const rowXml = (cells, r, head) => `<row r="${r}">${cells.map((v, c) => cell(colName(c) + r, v, head ? 1 : style(cols[c] || {}))).join('')}</row>`;
+  const last = colName(cols.length - 1), END = XLSX_ROWS + 1;
+  const dv = checks.map(k => { const ref = `${colName(k.col)}2:${colName(k.col)}${END}`, msg = `showInputMessage="1" showErrorMessage="1" promptTitle="${xmlEsc(k.title.slice(0, 32))}" prompt="${xmlEsc(k.prompt.slice(0, 255))}" errorTitle="${xmlEsc(k.title.slice(0, 32))}" error="${xmlEsc(k.error.slice(0, 255))}"`;
+    if (k.list != null) { const [, vals] = lists[k.list], L = colName(k.list);
+      return `<dataValidation type="list"${k.warn ? ' errorStyle="warning"' : ''} allowBlank="1" ${msg} sqref="${ref}"><formula1>Lists!$${L}$2:$${L}$${vals.length + 1}</formula1></dataValidation>`; }
+    return `<dataValidation type="${k.type}" operator="between" allowBlank="1" ${msg} sqref="${ref}"><formula1>${k.min}</formula1><formula2>${k.max}</formula2></dataValidation>`; });
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"', X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const sheet1 = `${X}<worksheet ${NS}><dimension ref="A1:${last}${rows.length + 1}"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>`
+    + `<sheetFormatPr defaultRowHeight="15"/><cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c.width || 14}"${style(c) ? ` style="${style(c)}"` : ''} customWidth="1"/>`).join('')}</cols>`
+    + `<sheetData>${rowXml(cols.map(c => c.head), 1, true)}${rows.map((r, i) => rowXml(r, i + 2)).join('')}</sheetData>`
+    + `<autoFilter ref="A1:${last}${rows.length + 1}"/>${dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : ''}<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`;
+  const tall = Math.max(1, ...lists.map(([, v]) => v.length + 1));
+  const sheet2 = `${X}<worksheet ${NS}><dimension ref="A1:${colName(Math.max(0, lists.length - 1))}${tall}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>`
+    + `<cols>${lists.map((l, i) => `<col min="${i + 1}" max="${i + 1}" width="22" customWidth="1"/>`).join('') || '<col min="1" max="1" width="22" customWidth="1"/>'}</cols><sheetData>`
+    + Array.from({ length: tall }, (_, r) => rowXml(lists.map(([t, v]) => r ? v[r - 1] ?? '' : t), r + 1, r === 0)).join('') + '</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+  const files = {
+    '[Content_Types].xml': `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      + '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+      + '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+      + '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>',
+    '_rels/.rels': `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>`
+      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>',
+    'docProps/core.xml': `${X}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEsc(name)}</dc:title><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`,
+    'docProps/app.xml': `${X}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>One Desk</Application></Properties>`,
+    'xl/workbook.xml': `${X}<workbook ${NS}><bookViews><workbookView activeTab="0"/></bookViews><sheets><sheet name="${xmlEsc(name)}" sheetId="1" r:id="rId1"/><sheet name="Lists" sheetId="2" state="hidden" r:id="rId2"/></sheets>`
+      + `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${xmlEsc(name)}'!$A$1:$${last}$${rows.length + 1}</definedName></definedNames></workbook>`,
+    'xl/_rels/workbook.xml.rels': `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>`
+      + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      + '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>',
+    'xl/styles.xml': `${X}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font></fonts>`
+      + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0F766E"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + `<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="${NUMF['0.00']}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>`
+      + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+    'xl/worksheets/sheet1.xml': sheet1, 'xl/worksheets/sheet2.xml': sheet2 };
+  files['xl/sharedStrings.xml'] = `${X}<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${strs.length}" uniqueCount="${strs.length}">${strs.map(v => `<si><t${/^\s|\s$/.test(v) ? ' xml:space="preserve"' : ''}>${xmlEsc(v)}</t></si>`).join('')}</sst>`;
+  return Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])), { level: 6 }));
+}
+// ---- inventory spreadsheets: the columns the stock upload reads (and the template, the sample and the stock list start with) ----
+export const INV_UNITS = ['kg', 'g', 'litre', 'ml', 'pcs', 'packet', 'dozen', 'tray', 'bottle', 'can', 'box', 'cylinder', 'bag'];
+export const INV_COLS = ['Category', 'Item', 'Unit', 'Stock now', 'Minimum level', 'Cost per unit (₹)'];
+export const INV_DEFAULT_CATS = ['Grains', 'Dairy', 'Vegetables', 'Oil & spices', 'Gas & fuel', 'Beverages'];
+// dummy rows for a campus canteen: what a store room really holds, in the units it is bought in
+export const INV_SAMPLE = [['Grains', 'Rice (sona masoori)', 'kg', 50, 20, 52], ['Grains', 'Toor dal', 'kg', 20, 8, 140], ['Grains', 'Sugar', 'kg', 25, 10, 44],
+  ['Oil & spices', 'Sunflower oil', 'litre', 30, 10, 135], ['Dairy', 'Milk', 'litre', 40, 15, 56], ['Dairy', 'Eggs (tray of 30)', 'tray', 6, 2, 180],
+  ['Vegetables', 'Onions', 'kg', 25, 10, 35], ['Vegetables', 'Tomatoes', 'kg', 15, 6, 30], ['Gas & fuel', 'Gas cylinder (19 kg)', 'cylinder', 3, 1, 1850], ['Beverages', 'Tea powder', 'kg', 4, 1.5, 420]];
+// a unit as people type it ("Kgs", "Liters", "pc") → the stored unit
+const UNIT_ALIAS = { kgs: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg', gm: 'g', gms: 'g', gram: 'g', grams: 'g', l: 'litre', lt: 'litre', ltr: 'litre', ltrs: 'litre', liter: 'litre', liters: 'litre', litres: 'litre',
+  millilitre: 'ml', milliliter: 'ml', mls: 'ml', pc: 'pcs', piece: 'pcs', pieces: 'pcs', nos: 'pcs', no: 'pcs', packets: 'packet', pkt: 'packet', pack: 'packet', dozens: 'dozen', dz: 'dozen', trays: 'tray',
+  bottles: 'bottle', cans: 'can', boxes: 'box', cylinders: 'cylinder', bags: 'bag' };
+export const invUnit = v => { const u = String(v ?? '').trim().toLowerCase().replace(/\.$/, ''); return INV_UNITS.includes(u) ? u : UNIT_ALIAS[u] || null; };
+// header names a stock file may use, compared without case, spaces, symbols or a ₹ / Rs / INR mark ("Cost per unit (₹)", "cost_per_unit", "COST (Rs)")
+const INV_SYN = { category: ['category', 'group', 'section'], name: ['item', 'name', 'itemname', 'stockitem', 'product'], unit: ['unit', 'units', 'uom'],
+  qty: ['stocknow', 'stock', 'qty', 'quantity', 'currentstock', 'instock', 'onhand', 'closingstock'], min_qty: ['minimumlevel', 'minimum', 'min', 'minqty', 'minlevel', 'reorderlevel', 'alertlevel', 'minimumstock'],
+  cost: ['costperunit', 'cost', 'unitcost', 'rate', 'price', 'priceperunit', 'costunit'] };
+export const invHead = h => String(h ?? '').toLowerCase().replace(/₹|\b(rs|inr)\b\.?/g, '').replace(/[^a-z0-9]/g, '');
+// a number cell: commas, spaces and ₹ ignored; blank, text and below-zero values are refused with the column's name
+const invNum = (v, label) => { const t = String(v ?? '').replace(/[₹,\s]/g, ''); if (!t) return { error: `${label} is empty: enter a number (0 if none)` };
+  const n = Number(t); if (!Number.isFinite(n) || !/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return { error: `${label}: “${String(v).trim().slice(0, 20)}” is not a number` };
+  if (n < 0) return { error: `${label} can't be below 0` }; if (n > 1e7) return { error: `${label} is too large` }; return { n: Math.round(n * 1000) / 1000 }; };
+// one file row (cells by field) → { f: { name, unit, category, qty, min_qty, cost_paise } } or { error }
+export function invUploadRow(r) {
+  const t = k => String(r?.[k] ?? '').trim(), name = unq(t('name')).replace(/\s+/g, ' ').slice(0, 80);
+  if (!name) return { error: 'Item name is empty' };
+  const unit = invUnit(t('unit')); if (!t('unit')) return { error: `Unit is empty: use one of ${INV_UNITS.join(', ')}` };
+  if (!unit) return { error: `Unit “${t('unit').slice(0, 20)}” is not one we use: pick one of ${INV_UNITS.join(', ')}` };
+  const f = { name, unit, category: unq(t('category')).replace(/\s+/g, ' ').slice(0, 40) };
+  for (const [k, label] of [['qty', 'Stock now'], ['min_qty', 'Minimum level'], ['cost', 'Cost per unit']]) { const x = invNum(r?.[k], label); if (x.error) return x; f[k] = x.n; }
+  f.cost_paise = Math.round(f.cost * 100000) / 1000; delete f.cost;
+  return { f };
+}
+// a number as a spreadsheet cell: plain digits, no thousands separators, no -0, no float noise (20.499999999 → 20.5)
+export const plainNum = (n, dp) => { if (n == null || !Number.isFinite(+n)) return ''; const x = dp != null ? (+n).toFixed(dp) : String(+(+n).toPrecision(12)); return /^-0(\.0*)?$/.test(x) ? x.slice(1) : x; };
+// a moment in the campus's own time, sortable: 2026-11-29 14:05
+export const campusTime = (tz, iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; };
+// a CSV line: [value, text?] pairs; text gets the formula guard, numbers are written as they are (a negative number never gets the ')
+const csvLine = cells => cells.map(([v, text]) => csvCell(v, text)).join(',');
+
 export function canteen(d) {
   const { app, P, S, wrap, bad, notFound, HttpErr, limit, tenantBySlug, tenantRow, base, sendMail, SECRET } = d;
   // ---- anti-fake receipt: a colour for the day (same for students and staff) and a check code per order; the band shows the canteen's name ----
@@ -658,7 +752,9 @@ export function canteen(d) {
   // ---- menu upload (CSV or Excel): read the file, then preview (dry run) and import the mapped rows ----
   // the template and the sample: UTF-8 with a BOM so Excel shows ₹ and Telugu; the sample is the file the tests import
   const csvOut = (res, name, body) => res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"` }).send(body);
-  S.get('/canteen/menu-template.csv', async (req, res, next) => { try { await needCan(req, 'menu_upload'); csvOut(res, 'canteen-menu-template.csv', '\ufeff' + MENU_FIELDS.join(',') + '\r\nSnacks,Samosa,15,Two pieces with chutney,1,0,1,1,,,\r\n'); } catch (e) { next(e); } });
+  const xlsxOut = (res, name, buf) => res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="${name}"` }).send(buf);
+  const book = async spec => { try { return await xlsxBook(spec); } catch (e) { if (e?.code === 'ERR_MODULE_NOT_FOUND') throw new HttpErr(503, 'XLSX_MISSING', 'The Excel template needs the fflate package. Run npm ci on the server, or use the CSV sample'); throw e; } };
+  S.get('/canteen/menu-template.csv', async (req, res, next) => { try { await needCan(req, 'menu_upload'); csvOut(res, 'canteen-menu-template.csv', '\ufeff' + MENU_FIELDS.join(',') + '\r\nSnacks,Samosa,15,Two pieces with chutney,Veg,No,Yes,1,,,\r\n'); } catch (e) { next(e); } });
   // the menu as it is now, in the template's columns: edit it and upload it back (each name updates its item). Active items only,
   // prices in rupees (12.5, 30), a deal only while it runs, in menu order (categories, then items; no category last)
   S.get('/canteen/menu-export.csv', async (req, res, next) => { try { const a = await needCan(req, 'menu_upload', 'menu_items');
@@ -671,9 +767,32 @@ export function canteen(d) {
         [d ? d.pct : ''], [d ? d.kind : ''], [d?.until ? dealMinutesLeft(d.until) : '']].map(([v, text]) => csvCell(v, text)).join(','); };
     csvOut(res, `canteen-menu-${a.tenant.slug}.csv`, '\ufeff' + [MENU_FIELDS.join(','), ...items.map(line)].join('\r\n') + '\r\n'); } catch (e) { next(e); } });
   S.get('/canteen/menu-sample.csv', async (req, res, next) => { try { await needCan(req, 'menu_upload'); csvOut(res, 'canteen-menu-sample.csv', await fsp.readFile(new URL('./samples/canteen-menu-sample.csv', import.meta.url))); } catch (e) { next(e); } });
+  // the sample as an Excel file with dropdowns: the same columns and rows (numbers as numbers), a category list (this campus's menu categories,
+  // then the sample's), Veg / Non-veg, Yes / No, the deal types, and number checks for the price, order, deal % and minutes
+  S.get('/canteen/menu-template.xlsx', async (req, res, next) => { try { await needCan(req, 'menu_upload');
+    const [, ...body] = parseCsv((await fsp.readFile(new URL('./samples/canteen-menu-sample.csv', import.meta.url), 'utf8')).replace(/^﻿/, ''));
+    const NUMS = new Set(['price', 'sort_order', 'deal_pct', 'deal_minutes']), F = k => MENU_FIELDS.indexOf(k);
+    const rows = body.map(r => MENU_FIELDS.map((k, i) => { const v = r.cells[i] ?? ''; return NUMS.has(k) && v !== '' && Number.isFinite(+v) ? +v : v; }));
+    const seen = new Set(), cats = [];
+    for (const n of [...(await all('SELECT name FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', req.tenantId)).map(c => c.name), ...rows.map(r => r[F('category')])]) if (n && !seen.has(nameKey(n))) { seen.add(nameKey(n)); cats.push(n); }
+    const W = { category: 16, name: 26, price: 10, description: 36, is_veg: 10, sold_out: 10, active: 10, sort_order: 11, deal_pct: 10, deal_kind: 12, deal_minutes: 13 };
+    const YN = (k, title, what) => ({ col: F(k), list: 2, title, prompt: what, error: `${title}: pick Yes or No` });
+    xlsxOut(res, 'canteen-menu-template.xlsx', await book({ name: 'Menu', cols: MENU_FIELDS.map(k => ({ head: k, width: W[k], num: k === 'price' ? '0.00' : undefined })), rows,
+      lists: [['category', cats], ['is_veg', ['Veg', 'Non-veg']], ['yes / no', ['Yes', 'No']], ['deal_kind', Object.keys(DEAL_KINDS)]],
+      checks: [{ col: F('category'), list: 0, warn: true, title: 'Category', prompt: 'Pick a menu category, or type a new one: it is created when you upload.', error: 'This category is not on your menu yet. Keep it to create it on upload, or press No and pick one.' },
+        { col: F('name'), type: 'textLength', min: 1, max: 80, title: 'Item name', prompt: 'The dish as students see it. A name already on the menu updates that item.', error: 'Item name: 1 to 80 characters' },
+        { col: F('price'), type: 'decimal', min: 0, max: 100000, title: 'Price (₹)', prompt: 'Rupees, e.g. 40 or 12.50. No ₹ sign needed.', error: 'Price: a number from 0 to 1,00,000' },
+        { col: F('description'), type: 'textLength', min: 0, max: 200, title: 'Description', prompt: 'Optional, up to 200 characters.', error: 'Description: up to 200 characters' },
+        { col: F('is_veg'), list: 1, title: 'Veg', prompt: 'Veg or Non-veg.', error: 'Pick Veg or Non-veg' },
+        YN('sold_out', 'Sold out', 'Yes if it is sold out right now.'), YN('active', 'On the menu', 'Yes to show it on the menu, No to hide it.'),
+        { col: F('sort_order'), type: 'whole', min: 0, max: 999999, title: 'Order', prompt: 'Its place in its category: 1 first.', error: 'Order: a whole number, 0 or more' },
+        { col: F('deal_pct'), type: 'whole', min: 0, max: 90, title: 'Deal %', prompt: 'Optional: 1 to 90 for a deal, empty or 0 for none.', error: 'Deal %: a whole number from 0 to 90' },
+        { col: F('deal_kind'), list: 3, title: 'Deal type', prompt: 'With a deal %: discount, flash (flash sale) or eod (end-of-day sale).', error: 'Pick discount, flash or eod' },
+        { col: F('deal_minutes'), type: 'whole', min: 5, max: 1440, title: 'Deal minutes', prompt: 'For a flash or end-of-day sale: how long it runs, 5 to 1440 minutes.', error: 'Deal minutes: a whole number from 5 to 1440' }] }));
+  } catch (e) { next(e); } });
   // read-excel-file is loaded only for an .xlsx (as qrcode is for QR codes): if it is missing, CSV uploads still work
   let xlsxOk = null;
-  const tooWide = n => bad(`Too many columns: the file has ${n >= 1000 ? 'over 1,000' : n || `more than ${MAX_UPLOAD_COLS}`}, a menu needs at most ${MAX_UPLOAD_COLS}. Delete the extra columns and save again`);
+  const tooWide = (n, noun = 'menu') => bad(`Too many columns: the file has ${n >= 1000 ? 'over 1,000' : n || `more than ${MAX_UPLOAD_COLS}`}, a ${noun} needs at most ${MAX_UPLOAD_COLS}. Delete the extra columns and save again`);
   const tooLarge = () => bad(`This sheet is too large or not readable: keep it under ${MAX_UPLOAD_ROWS} rows and ${MAX_UPLOAD_COLS} columns`);
   const unreadable = () => bad('Could not read this Excel file. Save it as .xlsx or .csv and try again');
   const tooMany = () => bad(`Up to ${MAX_UPLOAD_ROWS} rows in one file`);
@@ -693,26 +812,29 @@ export function canteen(d) {
     // limit. So the server's own memory is watched too, every 10 ms: 96 MB above where it started ends the worker (a menu needs a few MB).
     const base = process.memoryUsage.rss(), watch = setInterval(() => { if (process.memoryUsage.rss() - base > XLSX_RSS_MB * 1048576) end({ big: true }); }, 10);
     w.on('message', end); w.on('error', () => end({ big: true })); w.on('exit', () => end({ big: true })); });
-  const readXlsx = async (req, buf) => {
+  const readXlsx = async (req, buf, noun = 'menu', key = 'menu-xlsx:') => {
     if (xlsxOk === null) { try { await import('fflate'); await import('read-excel-file/node'); xlsxOk = true; } catch { console.error('Menu upload: the "read-excel-file" package is not installed. Run: npm ci --omit=dev'); } }
     if (!xlsxOk) { xlsxOk = null; throw new HttpErr(503, 'XLSX_MISSING', 'Excel files need the read-excel-file package. Run npm ci on the server, or upload a .csv'); }
-    limit('menu-xlsx:' + req.user.id, XLSX_READS_PER_HOUR);
+    limit(key + req.user.id, XLSX_READS_PER_HOUR);
     await xlsxSlot(); let m; try { m = await readInWorker(buf); } finally { xlsxFree(); }
-    if (m.recs) return m.recs; throw m.wide ? tooWide() : m.many ? tooMany() : m.bad ? unreadable() : tooLarge(); };
-  S.post('/canteen/menu/read', wrap(async req => { await needCan(req, 'menu_upload');
-    const name = str(req.body.name, 200), m = /^data:[^,]*;base64,/.exec(typeof req.body.data === 'string' ? req.body.data : '');
+    if (m.recs) return m.recs; throw m.wide ? tooWide(0, noun) : m.many ? tooMany() : m.bad ? unreadable() : tooLarge(); };
+  // One uploaded .csv or .xlsx ({ name, data: a data: URL }) as its non-blank rows { cells, line }: the menu upload and the stock upload share it,
+  // with every limit (5 MB, the worker for .xlsx, 500 rows, 50 columns). `noun` names the file in the messages ("a menu file is usually a few KB").
+  const readUpload = async (req, body, { noun = 'menu', key = 'menu-xlsx:' } = {}) => {
+    const name = str(body?.name, 200), m = /^data:[^,]*;base64,/.exec(typeof body?.data === 'string' ? body.data : '');
     if (!m) throw bad('Choose a .csv or .xlsx file');
-    if (req.body.data.length > Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 200) throw bad('The file is bigger than 5 MB: a menu file is usually a few KB'); // before decoding
+    if (body.data.length > Math.ceil(MAX_UPLOAD_BYTES * 4 / 3) + 200) throw bad(`The file is bigger than 5 MB: a ${noun} file is usually a few KB`); // before decoding
     const ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] || '').toLowerCase();
     if (ext === 'xls') throw bad('This is an old Excel file (.xls). Save it as .xlsx or .csv and upload that');
     if (ext !== 'csv' && ext !== 'xlsx') throw bad('Choose a .csv or .xlsx file');
-    const buf = Buffer.from(req.body.data.slice(m[0].length), 'base64');
-    if (buf.length > MAX_UPLOAD_BYTES) throw bad('The file is bigger than 5 MB: a menu file is usually a few KB');
-    let recs; // the non-blank rows as { cells, line }
-    if (ext === 'xlsx') recs = await readXlsx(req, buf);
-    else { if (buf.includes(0) || buf.subarray(0, 2).toString('latin1') === 'PK') throw bad("This doesn't look like a CSV file. Save it as .csv or .xlsx and try again");
-      let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); } // older Excel saves "CSV" in the Windows code page
-      try { recs = parseCsv(text.replace(/^\ufeff/, '')); } catch (e) { if (e.wide) throw tooWide(1000); if (e.big) throw bad(`This file is too large: keep it under ${MAX_UPLOAD_ROWS} rows and ${MAX_UPLOAD_COLS} columns`); throw e; } }
+    const buf = Buffer.from(body.data.slice(m[0].length), 'base64');
+    if (buf.length > MAX_UPLOAD_BYTES) throw bad(`The file is bigger than 5 MB: a ${noun} file is usually a few KB`);
+    if (ext === 'xlsx') return readXlsx(req, buf, noun, key);
+    if (buf.includes(0) || buf.subarray(0, 2).toString('latin1') === 'PK') throw bad("This doesn't look like a CSV file. Save it as .csv or .xlsx and try again");
+    let text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { text = new TextDecoder('windows-1252').decode(buf); } // older Excel saves "CSV" in the Windows code page
+    try { return parseCsv(text.replace(/^\ufeff/, '')); } catch (e) { if (e.wide) throw tooWide(1000, noun); if (e.big) throw bad(`This file is too large: keep it under ${MAX_UPLOAD_ROWS} rows and ${MAX_UPLOAD_COLS} columns`); throw e; } };
+  S.post('/canteen/menu/read', wrap(async req => { await needCan(req, 'menu_upload');
+    const recs = await readUpload(req, req.body); // the non-blank rows as { cells, line }
     if (!recs.length) throw bad('The file is empty');
     const [head, ...body] = recs; if (!body.length) throw bad('The file has only the header row: add one menu item per row under it');
     if (body.length > MAX_UPLOAD_ROWS) throw bad(`Up to ${MAX_UPLOAD_ROWS} rows in one file (this one has ${body.length})`);
@@ -866,7 +988,7 @@ export function canteen(d) {
     if (!r.changes) throw bad('This KOT was already started or is no longer in the kitchen. Please refresh.'); return { ok: true }; }));
 
   // ---- inventory: raw stock (rice, oil, milk, gas …), every change kept with who and why ----
-  const UNITS = ['kg', 'g', 'litre', 'ml', 'pcs', 'packet', 'dozen', 'tray', 'bottle', 'can', 'box', 'cylinder', 'bag'];
+  const UNITS = INV_UNITS;
   const num = (v, what, min = 0) => { if (v === undefined || v === null || String(v).trim() === '') throw bad(`Enter the ${what}`); const n = Number(String(v).replace(/,/g, '')); if (!Number.isFinite(n) || n < min || n > 1e7) throw bad(`Enter a valid ${what}`); return Math.round(n * 1000) / 1000; };
   const invRow = r => ({ id: r.id, name: r.name, unit: r.unit, category: r.category, category_id: r.category_id, qty: r.qty, min_qty: r.min_qty, cost_paise: r.cost_paise, active: !!r.active, low: r.active && r.qty <= r.min_qty, out: r.active && r.qty <= 0, value_paise: Math.round(Math.max(0, r.qty) * r.cost_paise), updated_at: r.updated_at });
   S.get('/canteen/inventory', wrap(async req => { await needCan(req, ...INV);
@@ -951,13 +1073,124 @@ export function canteen(d) {
     const by_category = Object.values(rows.reduce((m, r) => { const e = m[r.category] ||= { category: r.category, bought_paise: 0, waste_paise: 0, items: 0 }; e.bought_paise += r.bought_paise; e.waste_paise += r.waste_paise; e.items++; return m; }, {})).sort((x, y) => y.bought_paise - x.bought_paise);
     return { from, to: today, rows, by_category, bought_paise: rows.reduce((s, r) => s + r.bought_paise, 0), waste_paise: rows.reduce((s, r) => s + r.waste_paise, 0), moves: moves.length,
       by_person: Object.values(moves.reduce((m, x) => { const e = m[x.user_id] ||= { name: x.user_name || 'Someone', changes: 0 }; e.changes++; return m; }, {})) }; }));
-  S.get('/canteen/inventory.csv', async (req, res, next) => { try { const a = await needCan(req, 'inv_reports', 'reports_csv'), tzc = a.tenant.timezone || 'Asia/Kolkata';
-    const rows = await all(`SELECT m.*, i.name item, i.unit FROM canteen_inv_moves m JOIN canteen_inv_items i ON i.id=m.item_id WHERE m.tenant_id=? ORDER BY m.created_at DESC LIMIT 20000`, req.tenantId);
-    const q = v => { if (typeof v === 'number') return String(v); const t = String(v ?? ''); return /[",\r\n]/.test(t) || /^[=+\-@\t\r]/.test(t) ? `"${t.replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"` : t; };
-    const K = { in: 'Stock in', use: 'Used', waste: 'Wasted', count: 'Count correction' };
-    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="canteen-inventory.csv"' }).send('﻿' + [['When', 'Item', 'Change', 'Quantity', 'Unit', 'Before', 'After', 'Cost (₹)', 'Note', 'By'].join(','),
-      ...rows.map(m => [new Date(m.created_at).toLocaleString('en-IN', { timeZone: tzc }), m.item, K[m.kind], m.qty, m.unit, m.before_qty, m.after_qty, (m.cost_paise / 100).toFixed(2), m.note, m.user_name].map(q).join(','))].join('\r\n'));
+  // ---- inventory spreadsheets ----
+  // every stock change as a spreadsheet: one row per change, oldest first, in the campus's own time; optional ?from=&to= (campus days), all time by default.
+  // Quantity is signed (+ in, − used / wasted, a count is the difference it made); numbers stay numbers. The newest 20,000 changes at most.
+  const INV_CSV_MAX = 20000, KIND_LABEL = { in: 'Stock in', use: 'Used', waste: 'Wasted', count: 'Count' }, isDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !Number.isNaN(Date.parse(v));
+  S.get('/canteen/inventory.csv', async (req, res, next) => { try { const a = await needCan(req, 'inv_reports', 'reports_csv'), tz = a.tenant.timezone || 'Asia/Kolkata', today = dayOf(tz);
+    const from = isDay(req.query.from) ? req.query.from : null, to = isDay(req.query.to) ? req.query.to : null;
+    if (from && to && from > to) throw bad('The start date is after the end date');
+    const rows = (await all(`SELECT m.*, i.name item, i.unit, i.category FROM canteen_inv_moves m JOIN canteen_inv_items i ON i.id=m.item_id WHERE m.tenant_id=?${from ? ' AND m.created_at >= ?' : ''}${to ? ' AND m.created_at < ?' : ''} ORDER BY m.created_at DESC, m.id DESC LIMIT ${INV_CSV_MAX}`,
+      req.tenantId, ...(from ? [new Date(Date.parse(from + 'T00:00:00Z') - 86400e3).toISOString()] : []), ...(to ? [new Date(Date.parse(to + 'T00:00:00Z') + 2 * 86400e3).toISOString()] : [])))
+      .filter(m => { const d = dayOf(tz, new Date(m.created_at)); return (!from || d >= from) && (!to || d <= to); }).reverse();
+    const signed = m => m.kind === 'in' ? m.qty : m.kind === 'count' ? m.qty : -m.qty;
+    const head = ['When (campus time)', 'Item', 'Category', 'Unit', 'Change', 'Quantity', 'Before', 'After', 'Cost (₹)', 'Note', 'By'];
+    const lines = rows.map(m => csvLine([[campusTime(tz, m.created_at)], [m.item, 1], [m.category, 1], [m.unit, 1], [KIND_LABEL[m.kind]], [plainNum(signed(m))], [plainNum(m.before_qty)], [plainNum(m.after_qty)], [plainNum((m.cost_paise || 0) / 100, 2)], [m.note, 1], [m.user_name, 1]]));
+    const f = from || (rows.length ? dayOf(tz, new Date(rows[0].created_at)) : today), t = to || today;
+    csvOut(res, `canteen-inventory-history-${f}-to-${t}.csv`, '﻿' + [head.join(','), ...lines].join('\r\n') + '\r\n');
   } catch (e) { next(e); } });
+  // the stock as it is now: one row per item, in category order then name; its first six columns are the upload's, so it can be edited and uploaded back
+  const statusOf = i => i.qty <= 0 ? 'Out' : i.qty <= i.min_qty ? 'Low' : 'OK';
+  S.get('/canteen/inventory-stock.csv', async (req, res, next) => { try { const a = await needCan(req, 'inv_view', 'inv_reports', 'reports_csv'), tz = a.tenant.timezone || 'Asia/Kolkata';
+    const items = await all(`SELECT i.*, c.name cat, (SELECT max(m.created_at) FROM canteen_inv_moves m WHERE m.item_id=i.id) last_move FROM canteen_inv_items i
+      LEFT JOIN canteen_inv_categories c ON c.id=i.category_id AND c.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.active=1 ORDER BY (c.id IS NULL), c.sort_order, lower(c.name), lower(i.name), i.id`, req.tenantId);
+    const head = [...INV_COLS, 'Stock value (₹)', 'Status', 'Last changed (campus time)'];
+    const lines = items.map(i => csvLine([[i.cat || '', 1], [i.name, 1], [i.unit, 1], [plainNum(i.qty)], [plainNum(i.min_qty)], [plainNum(+(i.cost_paise / 100).toFixed(4))], [plainNum(Math.max(0, i.qty) * i.cost_paise / 100, 2)], [statusOf(i)], [campusTime(tz, i.last_move || i.updated_at || i.created_at)]]));
+    csvOut(res, `canteen-inventory-stock-${dayOf(tz)}.csv`, '﻿' + [head.join(','), ...lines].join('\r\n') + '\r\n');
+  } catch (e) { next(e); } });
+  // the reference files: an Excel template with dropdowns (units, this campus's categories and the usual ones) and the same rows as a CSV
+  const invCatNames = async tid => { const seen = new Set(), out = [];
+    for (const n of [...(await all('SELECT name FROM canteen_inv_categories WHERE tenant_id=? ORDER BY sort_order, lower(name)', tid)).map(c => c.name), ...INV_DEFAULT_CATS]) if (!seen.has(nameKey(n))) { seen.add(nameKey(n)); out.push(n); }
+    return out; };
+  S.get('/canteen/inventory-template.xlsx', async (req, res, next) => { try { await needCan(req, 'inv_items', 'inv_view');
+    const NUM = (col, title, what) => ({ col, type: 'decimal', min: 0, max: 10000000, title, prompt: what, error: `${title}: enter a number, 0 or more (no text, no minus sign)` });
+    xlsxOut(res, 'canteen-inventory-template.xlsx', await book({ name: 'Stock',
+      cols: [{ head: INV_COLS[0], width: 18 }, { head: INV_COLS[1], width: 28 }, { head: INV_COLS[2], width: 11 }, { head: INV_COLS[3], width: 12 }, { head: INV_COLS[4], width: 15 }, { head: INV_COLS[5], width: 18, num: '0.00' }],
+      rows: INV_SAMPLE, lists: [['Category', await invCatNames(req.tenantId)], ['Unit', INV_UNITS]],
+      checks: [{ col: 0, list: 0, warn: true, title: 'Category', prompt: 'Pick a category from the list, or type a new one (it is created when you upload, if you may add categories).', error: 'This category is not in the list yet. Keep it to create it on upload, or press No and pick one.' },
+        { col: 1, type: 'textLength', min: 1, max: 80, title: 'Item', prompt: 'The stock item, e.g. Rice (sona masoori). A name already in the inventory updates that item.', error: 'Item: 1 to 80 characters' },
+        { col: 2, list: 1, title: 'Unit', prompt: 'Pick the unit you count it in.', error: `Pick a unit from the list: ${INV_UNITS.join(', ')}` },
+        NUM(3, 'Stock now', 'How much is there now, in the unit (0 if none). For an item already in the inventory a different number is recorded as a count.'),
+        NUM(4, 'Minimum level', 'Warn when the stock is at or below this (0 for no warning).'), NUM(5, 'Cost per unit', 'Rupees per unit, e.g. 52 or 0.45. No ₹ sign needed.')] }));
+  } catch (e) { next(e); } });
+  S.get('/canteen/inventory-sample.csv', async (req, res, next) => { try { await needCan(req, 'inv_items', 'inv_view');
+    csvOut(res, 'canteen-inventory-sample.csv', '﻿' + [INV_COLS.join(','), ...INV_SAMPLE.map(r => csvLine(r.map((v, i) => [typeof v === 'number' ? plainNum(v) : v, i < 3])))].join('\r\n') + '\r\n'); } catch (e) { next(e); } });
+  // ---- Upload stock (.csv or .xlsx): a preview (nothing saved) and the import, which works it all out again and saves it in one go ----
+  // A name already in the inventory (active, any case or spacing) updates its unit, category, minimum and cost; a different Stock now is
+  // recorded as a count noted "Upload" (needs Counts, else that part is skipped and said so). Other names are added, their stock as an
+  // "Opening stock" count. A new category needs Inventory categories. Each name once per file. Refused rows are listed and never saved.
+  const invLock = tid => one("SELECT pg_advisory_xact_lock(hashtext('canteen-inv:' || ?::text))", tid);
+  const INV_FIELD_LABEL = { name: 'Item', unit: 'Unit', qty: 'Stock now', min_qty: 'Minimum level', cost: 'Cost per unit (₹)' };
+  const invPlan = async (req, a, recs) => {
+    if (!recs.length) throw bad('The file is empty');
+    const [head, ...body] = recs; if (!body.length) throw bad('The file has only the header row: add one stock item per row under it');
+    if (body.length > MAX_UPLOAD_ROWS) throw bad(`Up to ${MAX_UPLOAD_ROWS} rows in one file (this one has ${body.length})`);
+    const width = Math.max(...recs.map(r => r.cells.length)); if (width > MAX_UPLOAD_COLS) throw tooWide(width, 'stock list');
+    const col = {}; head.cells.forEach((c, i) => { const h = invHead(c), f = Object.keys(INV_SYN).find(k => INV_SYN[k].includes(h)); if (f && col[f] == null) col[f] = i; });
+    const missing = Object.keys(INV_FIELD_LABEL).filter(k => col[k] == null);
+    if (missing.length) throw bad(`The first row must name the columns. Missing: ${missing.map(k => INV_FIELD_LABEL[k]).join(', ')}. Download the template to see them`);
+    const tid = req.tenantId, can = a.can;
+    const cats = await all('SELECT id, name FROM canteen_inv_categories WHERE tenant_id=?', tid), catOf = new Map(cats.map(c => [nameKey(c.name), c]));
+    const items = await all('SELECT * FROM canteen_inv_items WHERE tenant_id=? AND active=1 ORDER BY created_at, id', tid), have = new Map();
+    for (const i of items) if (!have.has(nameKey(i.name))) have.set(nameKey(i.name), i);
+    const nAll = (await one('SELECT count(*)::int n FROM canteen_inv_items WHERE tenant_id=?', tid)).n;
+    const seen = new Map(), newCats = new Map(), out = [], q = n => plainNum(n), rs = p => '₹' + plainNum(+(p / 100).toFixed(4));
+    let adds = 0;
+    for (const r of body) { const cell = k => col[k] == null ? '' : r.cells[col[k]] ?? '', row = r.line;
+      const raw = Object.fromEntries(Object.keys(INV_SYN).map(k => [k, cell(k)])), v = invUploadRow(raw), label = unq(String(raw.name).trim()).slice(0, 80);
+      const refuse = reason => out.push({ row, item: label, action: 'refused', reason });
+      if (v.error) { refuse(v.error); continue; }
+      const f = v.f, nk = nameKey(f.name); if (seen.has(nk)) { refuse(`Same item as row ${seen.get(nk)}: each item once per file`); continue; } seen.set(nk, row);
+      let cat = null; // { id } of an existing category, { key, name } of a new one, or null for an empty cell
+      if (f.category) { const ck = nameKey(f.category), c = catOf.get(ck);
+        if (c) cat = c; else if (newCats.has(ck)) cat = { key: ck, name: newCats.get(ck) };
+        else if (!can.inv_categories) { refuse(`Category “${f.category}” is not in your inventory, and adding categories needs the Inventory categories feature. Pick one of: ${cats.map(c => c.name).join(', ') || 'none yet (leave it empty)'}`); continue; }
+        else if (cats.length + newCats.size >= 100) { refuse('Up to 100 inventory categories'); continue; }
+        else { newCats.set(ck, f.category); cat = { key: ck, name: f.category }; } }
+      const old = have.get(nk);
+      if (!old) { if (nAll + adds >= 1000) { refuse('Up to 1000 stock items'); continue; } adds++;
+        out.push({ row, item: f.name, action: 'add', reason: `${q(f.qty)} ${f.unit}${cat ? ' in ' + (cat.name) : ''}${cat?.key ? ' (new category)' : ''}`, f, cat }); continue; }
+      const ch = [], set = {}; let stock = false, skipped = '';
+      if (old.unit !== f.unit) { ch.push(`unit ${old.unit} → ${f.unit}`); set.unit = f.unit; }
+      if (cat && (cat.key || cat.id !== old.category_id)) { ch.push(`category ${old.category || 'none'} → ${cat.name}`); set.cat = cat; }
+      if (Math.abs(old.min_qty - f.min_qty) > 1e-9) { ch.push(`minimum ${q(old.min_qty)} → ${q(f.min_qty)}`); set.min_qty = f.min_qty; }
+      if (Math.abs(old.cost_paise - f.cost_paise) >= 0.01) { ch.push(`cost ${rs(old.cost_paise)} → ${rs(f.cost_paise)}`); set.cost_paise = f.cost_paise; }
+      if (Math.abs(old.qty - f.qty) > 1e-9) { if (can.inv_count) { ch.push(`stock ${q(old.qty)} → ${q(f.qty)} ${f.unit} (a count)`); stock = true; }
+        else skipped = `Stock now ${q(f.qty)} differs from ${q(old.qty)} ${old.unit} in the inventory: changing a stock level needs the Counts feature, so it is not changed`; }
+      if (!ch.length && skipped) { refuse(skipped); continue; }
+      if (!ch.length) { out.push({ row, item: old.name, action: 'unchanged', reason: '' }); continue; }
+      out.push({ row, item: old.name, action: 'update', reason: ch.join('; ') + (skipped ? '. ' + skipped : ''), old, f, set, stock }); }
+    const n = k => out.filter(x => x.action === k).length;
+    return { total: body.length, added: n('add'), updated: n('update'), unchanged: n('unchanged'), refused: n('refused'), categories_created: [...newCats.values()], out, newCats };
+  };
+  const invShow = (p, dry, name) => ({ dry_run: dry, file: name, total: p.total, added: p.added, updated: p.updated, unchanged: p.unchanged, refused: p.refused, categories_created: p.categories_created,
+    rows: p.out.map(({ row, item, action, reason }) => ({ row, item, action, reason })) });
+  const invUpload = dry => wrap(async req => { const a = await needCan(req, 'inv_items'); limit('inv-upload:' + req.user.id, 120);
+    const recs = await readUpload(req, req.body, { noun: 'stock list', key: 'inv-xlsx:' }), tid = req.tenantId, name = str(req.body.name, 200);
+    if (dry) return invShow(await invPlan(req, a, recs), true, name);
+    return tx(async () => { await invLock(tid); const p = await invPlan(req, a, recs), e = req.body.expect;
+      // the preview the person saw must still be true: someone else may have changed the stock in between
+      if (e && ['added', 'updated', 'unchanged', 'refused'].some(k => e[k] !== undefined && +e[k] !== p[k])) throw new HttpErr(409, 'CHANGED', 'The inventory changed since the preview. Check the new preview and import again.');
+      if (!p.added && !p.updated) throw bad('Nothing to import: every row is unchanged or refused');
+      const t = now(), catId = new Map();
+      let so = (await one('SELECT coalesce(max(sort_order),0)+1 n FROM canteen_inv_categories WHERE tenant_id=?', tid)).n;
+      for (const [ck, cname] of p.newCats) { const id = uid(); catId.set(ck, id); await run('INSERT INTO canteen_inv_categories (id, tenant_id, name, sort_order, created_at) VALUES (?,?,?,?,?)', id, tid, cname, so++, t); }
+      const catOfRow = c => c ? { id: c.key ? catId.get(c.key) : c.id, name: c.name } : null;
+      const move = (item, qty, before, after, cost, note) => run(`INSERT INTO canteen_inv_moves (id, tenant_id, item_id, kind, qty, before_qty, after_qty, cost_paise, note, user_id, user_name, created_at) VALUES (?,?,?,'count',?,?,?,?,?,?,?,?)`,
+        uid(), tid, item, qty, before, after, cost, note, req.user.id, req.user.name, t);
+      for (const x of p.out) {
+        if (x.action === 'add') { const id = uid(), c = catOfRow(x.cat);
+          await run(`INSERT INTO canteen_inv_items (id, tenant_id, name, unit, category, category_id, qty, min_qty, cost_paise, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,?,?)`,
+            id, tid, x.f.name, x.f.unit, c?.name ?? null, c?.id ?? null, x.f.qty, x.f.min_qty, x.f.cost_paise, t, t);
+          if (x.f.qty) await move(id, x.f.qty, 0, x.f.qty, 0, 'Opening stock'); }
+        else if (x.action === 'update') { const c = x.set.cat ? catOfRow(x.set.cat) : null, cost = x.set.cost_paise ?? x.old.cost_paise;
+          const set = { ...(x.set.unit ? { unit: x.set.unit } : {}), ...(c ? { category_id: c.id, category: c.name } : {}), ...(x.set.min_qty !== undefined ? { min_qty: x.set.min_qty } : {}), ...(x.set.cost_paise !== undefined ? { cost_paise: x.set.cost_paise } : {}), ...(x.stock ? { qty: x.f.qty } : {}), updated_at: t };
+          const r = await run(`UPDATE canteen_inv_items SET ${Object.keys(set).map(k => k + '=?').join(',')} WHERE id=? AND tenant_id=? AND active=1 AND qty=?`, ...Object.values(set), x.old.id, tid, x.old.qty);
+          if (!r.changes) throw new HttpErr(409, 'CHANGED', `The stock of ${x.old.name} just changed. Check the new preview and import again.`); // nothing is saved
+          if (x.stock) await move(x.old.id, Math.round((x.f.qty - x.old.qty) * 1000) / 1000, x.old.qty, x.f.qty, Math.round(Math.abs(x.f.qty - x.old.qty) * cost), 'Upload'); } }
+      return invShow(p, false, name); }); });
+  S.post('/canteen/inventory/upload/preview', invUpload(true));
+  S.post('/canteen/inventory/upload/import', invUpload(false));
 
   // ---- reports: collected orders ----
   S.get('/canteen/report', wrap(async req => { const a = await needCan(req, 'reports'), today = dayOf(a.tenant.timezone);

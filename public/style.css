@@ -1185,3 +1185,10 @@ form[data-sending] button.primary,form[data-sending] button.dark,form[data-sendi
 .cn-role:hover{background:#F2F4F7}.cn-role.on{background:var(--brand);color:#fff}.cn-role:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 @media(max-width:480px){.cn-role{flex:1 1 40%}}
 @media(max-width:600px){.cn-invbtns{flex-direction:column;align-items:stretch}.cn-invbtns .btn{width:100%}}
+/* inventory: Download window and the Upload stock preview */
+.iv-dl{display:flex;flex-direction:column;gap:4px}.iv-dl>.btn{justify-content:flex-start;margin-top:8px}.iv-dl>p{margin:0 0 4px}.iv-dates{margin:2px 0}.iv-dates label{margin-top:4px}
+.iu-wrap{max-height:300px;overflow:auto;margin:6px 0;border:1px solid var(--line);border-radius:10px}
+.iu-tab{width:100%;border-collapse:collapse;font-size:13.5px}.iu-tab th{position:sticky;top:0;background:var(--card);text-align:left;font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line)}
+.iu-tab td{padding:6px 8px;border-bottom:1px solid var(--divider,#EEF0F3);vertical-align:top;overflow-wrap:anywhere}.iu-tab td:first-child{white-space:nowrap;color:var(--muted)}
+.iu-a{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--bg);white-space:nowrap}.iu-add .iu-a{background:var(--brand-2);color:var(--brand)}.iu-update .iu-a{background:var(--hold-2)}.iu-refused .iu-a{background:var(--warn-2);color:var(--warn)}
+@media (max-width:520px){.iu-tab thead{display:none}.iu-tab tr{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;padding:6px 8px;border-bottom:1px solid var(--line)}.iu-tab td{padding:0;border:0}.iu-tab td:last-child{grid-column:1/-1;color:var(--text-2)}}
