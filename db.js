@@ -169,6 +169,8 @@ ALTER TABLE tickets ADD COLUMN IF NOT EXISTS work_from TEXT;
 ALTER TABLE tickets ADD COLUMN IF NOT EXISTS work_held INT DEFAULT 0;
 -- When an admin issued the temporary password a new or reset account signs in with: it stops working after 14 days
 ALTER TABLE users ADD COLUMN IF NOT EXISTS pw_issued_at TEXT;
+-- Sign-in sessions: a session carries this number, and stops working when it changes (password changed or reset, account switched off)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_v INT DEFAULT 0;
 -- The password an email carries, kept only until that email is handed over: then it is masked in the stored copy and this is emptied
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS secret TEXT;
 -- Fair Score settings per campus (weights, minimum tickets, windows); empty = the defaults

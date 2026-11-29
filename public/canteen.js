@@ -81,7 +81,11 @@ const EMOJI = [[/coffee|espresso|latte|cappuccino/, '☕'], [/\btea\b|chai/, '�
   [/pasta|spaghetti/, '🍝'], [/fries|chips/, '🍟'], [/paneer|curry|dal|sabzi|masala/, '🍲'], [/salad|sprouts/, '🥗'], [/ice ?cream|kulfi/, '🍨'], [/cake|pastry|brownie|muffin/, '🍰'], [/sweet|dessert|gulab|halwa|ladoo|kheer/, '🍮'],
   [/fruit|apple|banana|mango|papaya|watermelon/, '🍎'], [/biscuit|cookie/, '🍪'], [/popcorn|snack|namkeen|pakora|bajji|bonda|chaat|pani ?puri/, '🍿'], [/soup/, '🥣'], [/corn/, '🌽']];
 export const emojiFor = (name = '', cat = '') => { const n = String(name).toLowerCase(), c = String(cat).toLowerCase(); for (const [re, e] of EMOJI) if (re.test(n)) return e; for (const [re, e] of EMOJI) if (re.test(c)) return e; return '🍽️'; };
-const thumb = (src, cls = '') => src ? `<img class="cn-th ${cls}" src="${src}" alt="" loading="lazy" onerror="this.remove()">` : '';
+// A photo that cannot load goes (data-gone), and the counter's bar scrolls to the bill: wired here once, since the site's
+// Content-Security-Policy runs no handler written into the page (onerror=, onclick=)
+document.addEventListener('error', e => { if (e.target?.matches?.('img[data-gone]')) e.target.remove(); }, true);
+document.addEventListener('click', e => { if (!e.target.closest?.('#posbar')) return; e.preventDefault(); document.getElementById('posf')?.scrollIntoView({ behavior: 'smooth' }); });
+const thumb = (src, cls = '') => src ? `<img class="cn-th ${cls}" src="${src}" alt="" loading="lazy" data-gone>` : '';
 // a photo picked on the phone or PC, made small (JPEG, longest side 900 px) before upload
 const shrinkImg = f => new Promise((ok, no) => { const u = URL.createObjectURL(f), im = new Image(); im.onload = () => { const k = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
   c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .82)); };
@@ -381,7 +385,7 @@ export async function canteenPage(main, { sa }) {
         <details><summary class="muted small">Customer name / note</summary><label>Name</label><input name="name" maxlength="80" placeholder="Walk-in"><label>Note for the kitchen</label><input name="note" maxlength="200"></details>
         <div class="err" id="poserr"></div><button class="btn primary big" id="poscharge" disabled>Charge &amp; send to kitchen</button>
         <button type="button" class="btn" id="posclear">Clear</button>${can.stock ? '<button type="button" class="btn" id="posstock">Stock (sold out)</button>' : ''}${posLast ? `<button type="button" class="btn" id="posreb">${I('file', 15)} Reprint last bill ${posLast.token}</button>` : ''}</form></div>
-      <a href="#posf" class="cn-posbar" id="posbar" hidden onclick="document.getElementById('posf').scrollIntoView({behavior:'smooth'});return false"></a>
+      <a href="#posf" class="cn-posbar" id="posbar" hidden></a>
       <div class="card cn-shift"><b>My shift today</b><span>${sh.orders} paid order${sh.orders === 1 ? '' : 's'}</span><span>Cash <b>${rupees(sh.cash_paise)}</b></span><span>UPI <b>${rupees(sh.upi_paise)}</b></span>${sh.refunds_paise ? `<span>Refunds <b>${rupees(sh.refunds_paise)}</b></span>` : ''}</div>`;
     wire();
     const f = document.getElementById('posf'), render = () => { const t = tot();
@@ -398,7 +402,7 @@ export async function canteenPage(main, { sa }) {
     // the middle column: the chosen category (or a search across all), in two sections, Veg and Non-veg
     // an item tile: a picture area (the photo, or the item's first letter on a soft tint), the veg mark on its corner, name, price and +
     const tile = i => `<button type="button" class="cn-pb ${i.sold_out ? 'off' : ''} ${i.is_veg ? 'v' : 'nv'}" data-add="${i.id}" ${i.sold_out ? 'disabled' : ''} aria-label="Add ${esc(i.name)}, ${rupees(i.price_now)}${i.sold_out ? ', sold out' : ''}">
-      <span class="cn-pbm">${i.img ? `<img src="${i.img}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span class="cn-pbl" aria-hidden="true">${emojiFor(i.name, i.catName)}</span>${vegDot(i.is_veg)}<span class="cn-pbq"></span>${i.sold_out ? '<span class="cn-pbso">Sold out</span>' : ''}${i.deal ? `<span class="cn-pbdeal">${i.deal.kind === 'flash' ? '⚡' : i.deal.kind === 'eod' ? '🌙' : ''} −${i.deal.pct}%</span>` : ''}</span>
+      <span class="cn-pbm">${i.img ? `<img src="${i.img}" alt="" loading="lazy" data-gone>` : ''}<span class="cn-pbl" aria-hidden="true">${emojiFor(i.name, i.catName)}</span>${vegDot(i.is_veg)}<span class="cn-pbq"></span>${i.sold_out ? '<span class="cn-pbso">Sold out</span>' : ''}${i.deal ? `<span class="cn-pbdeal">${i.deal.kind === 'flash' ? '⚡' : i.deal.kind === 'eod' ? '🌙' : ''} −${i.deal.pct}%</span>` : ''}</span>
       <span class="cn-pbt"><b>${esc(i.name)}</b><span class="cn-pbp"><span>${priceHtml(i)}</span>${i.sold_out ? '' : '<i aria-hidden="true">+</i>'}</span></span></button>`;
     const grid = () => { const v = (document.getElementById('posq')?.value || '').trim().toLowerCase(), g = document.getElementById('posgrid');
       if (!list.length) { g.innerHTML = `<div class="card empty"><span class="et">No items on the menu yet</span><span>${acc.manage ? 'Add categories and items with prices on the <b>Menu</b> tab.' : 'Ask the canteen manager to add items on the Menu tab.'}</span></div>`; return; }
@@ -512,8 +516,8 @@ export async function canteenPage(main, { sa }) {
     document.getElementById('cnposter').onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print the poster');
       w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(m.name)} QR</title><style>body{font-family:Inter,Arial,sans-serif;text-align:center;margin:0;padding:48px 24px;color:#0F172A}h1{font-size:44px;margin:0 0 8px}p{font-size:20px;margin:6px 0;color:#475569}img{width:min(70vw,420px);height:auto;margin:28px auto;display:block}.u{font:600 22px ui-monospace,monospace;color:#1E4B8F}.s{display:flex;justify-content:center;gap:28px;margin-top:24px;font-size:18px}.s b{display:block;font-size:30px;color:#1E4B8F}@media print{button{display:none}}</style>
         <h1>${esc(m.name)}</h1><p>Scan to see the menu and order ahead</p>${m.hours ? `<p>${esc(hoursText(m.hours))}</p>` : ''}<img src="${location.origin}/api/canteen-qr/${esc(m.slug)}.svg" alt=""><div class="u">${esc(m.link)}</div>
-        <div class="s"><div><b>1</b>Scan</div><div><b>2</b>Order</div><div><b>3</b>Get a token</div><div><b>4</b>Collect &amp; pay</div></div><p style="margin-top:28px"><button onclick="print()" style="font-size:18px;padding:10px 22px">Print</button></p>`);
-      w.document.close(); };
+        <div class="s"><div><b>1</b>Scan</div><div><b>2</b>Order</div><div><b>3</b>Get a token</div><div><b>4</b>Collect &amp; pay</div></div><p style="margin-top:28px"><button id="pp" style="font-size:18px;padding:10px 22px">Print</button></p>`);
+      w.document.close(); const pb = w.document.getElementById('pp'); if (pb) pb.onclick = () => w.print(); }; // set from here: the page's own inline script would not run (Content-Security-Policy)
     document.getElementById('cncopy').onclick = () => { navigator.clipboard?.writeText(main.querySelector('.cn-link').textContent).then(() => toast('Link copied'), () => toast('Copy the link from the box')); };
     const catForm = (n = '') => `<h3>${n ? 'Rename category' : 'New category'}</h3><label>Name</label><input name="name" required maxlength="60" value="${esc(n)}" placeholder="e.g. Snacks">`;
     document.getElementById('addcat').onclick = () => dlg(catForm(), async f => { await api('/canteen/categories', { method: 'POST', body: { name: f.name.value } }); draw(); });

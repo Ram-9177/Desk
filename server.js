@@ -11,7 +11,7 @@ import { food, foodService, feedbackIn, summarize, mealsFor, goodChipsOf } from 
 import { canteen } from './canteen.js';
 import { leads, dropCaller } from './leads.js';
 import { kindOf, heicToJpeg, SHOWN, MIME, docKindOf, DOC_MIME, safeName } from './images.js';
-import { BRAND_DEFAULTS, brandOf, PROVIDER_GUIDE, getSettings, MAIL_EVENTS, loadSettings, mailConfig, eventOn, renderEmail, postToFlow, setSetting, renderTemplate, toText, eventByKey, VARS, sampleVars, unknownVars, templateFor, BLOCKS, forRequestor, maskSecret, HOW_IT_WORKS } from './mailer.js';
+import { BRAND_DEFAULTS, brandOf, PROVIDER_GUIDE, getSettings, MAIL_EVENTS, loadSettings, mailConfig, eventOn, renderEmail, postToFlow, setSetting, renderTemplate, toText, eventByKey, VARS, sampleVars, unknownVars, templateFor, BLOCKS, forRequestor, maskSecret, HOW_IT_WORKS, cleanBase } from './mailer.js';
 import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './sla.js';
 import { CAMPUS_FEATURES, isFood, campusOn, ADMIN_FEATURES, ADMIN_FEATURE_KEYS, featuresOff, canUse, assertTransition, PRIORITIES, DEFAULT_HOURS, REQUESTOR_TYPES, DAILY_LIMITS, MAX_FILES, isOtherAnswer, CHANNELS, FIELD_TYPES, STATUS_WORDS, ACTIVE, FORM_TYPES, fieldsOf, hasLocation, hasStudent, isGeneral, MEALS, MEAL_NAMES, isEmail } from './public/shared.js';
 
@@ -30,21 +30,30 @@ const app = express();
 // Behind nginx on the same host: take the client IP from X-Forwarded-For so per-IP rate limits work.
 app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
-app.use((_q, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' }); next(); });
+// What a page of this site may load and run: its own scripts only, so no script written into a page (by a bug, or by someone's
+// typed text) can run, and nothing can be sent to another site. Fonts come from Google Fonts. Pictures: this site's own (item
+// photos, QR codes, ticket photos), the ones a page makes itself (data:, blob:), and https pictures inside email previews and
+// printed bills. A same-origin frame (the hidden print frame, a PDF opened from the mail desk) may show this site's pages and
+// blob: files. The guide pages are static and carry their own small script.
+const cspOf = req => {
+  const guide = /^\/(desk\/)?guide\//.test(req.path);
+  return `default-src 'self'; script-src 'self'${guide ? " 'unsafe-inline'" : ''}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; `
+    + "img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'self' blob: data:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'";
+};
+app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': cspOf(req) }); next(); });
 // the leads link keeps the body as it came, to check Meta's X-Hub-Signature-256 (leads.js)
 // PostgreSQL can't store a NUL character. JSON writes one as \u0000: note a request that carries it and drop it from the text.
-app.use(express.json({ limit: '40mb', verify: (req, _res, buf) => { if (req.originalUrl.startsWith('/api/leads/in/')) req.rawBody = buf; req.hasNul = buf.includes('\\u0000'); } }));
+// Photos and files travel inside the JSON (as data URLs), so signed-in staff and the public routes that take photos accept a
+// large body. Every other request without a sign-in (sign-in itself, the bot, counters, canteen orders, leads…) takes a
+// smaller one: nobody can make the server hold tens of MB by posting junk to an open address.
+const jsonBody = limit => express.json({ limit, verify: (req, _res, buf) => { if (req.originalUrl.startsWith('/api/leads/in/')) req.rawBody = buf; req.hasNul = buf.includes('\\u0000'); } });
+const bigBody = jsonBody('40mb'), smallBody = jsonBody('1mb');
+const WITH_FILES = /^\/api\/public\/[^/]+\/(tickets(\/[^/]+\/notes)?|food\/complaint)\/?$/;
+app.use((req, res, next) => (/^Bearer \S/.test(req.headers.authorization || '') || (req.method === 'POST' && WITH_FILES.test(req.path)) ? bigBody : smallBody)(req, res, next));
 const noNul = v => typeof v === 'string' ? v.replace(/\u0000/g, '') : Array.isArray(v) ? v.map(noNul) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noNul(x)])) : v;
 app.use((req, _res, next) => { if (req.hasNul) req.body = noNul(req.body); next(); });
-// Email buttons need the site's public address. Until someone sets it on the Email page, learn it from the first real
-// (non-local) visit, e.g. https://stmarys-desk.supercxo.ai behind nginx, so links never point at the server's own localhost.
-app.use((req, _res, next) => {
-  const host = req.get('host') || '';
-  // not from this computer, and not from a bare IP address: email buttons should carry the site's name
-  if (!getSettings().public_base_url && !process.env.PUBLIC_BASE_URL && host && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) && !/^((\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:]+\])(:\d+)?$/i.test(host))
-    setSetting('public_base_url', `${req.protocol}://${host}`).catch(e => console.error('public address', e.message));
-  next();
-});
+// Email buttons need the site's public address: PUBLIC_BASE_URL in .env, or the Email page (which warns while it is missing).
+// It is never taken from a request: a made-up Host header must not decide where emails (and their password links) point.
 
 // The Fair Score board is asked for often (Home, Reports, the profile, the bot) and costs a pass over every closed ticket: one
 // answer per campus is kept for a minute, and dropped at once when a ticket, the points, the people or the settings change.
@@ -93,17 +102,26 @@ function limit(key, max, ms = 3600e3) {
   if (arr.length >= max) throw new HttpErr(429, 'RATE_LIMIT', 'Too many requests, try again later');
   arr.push(t); hits.set(key, arr);
 }
+// wrong tries (a password): looked at before the check, counted only when the try was wrong
+const tooMany = (key, max, ms = 900e3) => (hits.get(key) || []).filter(x => Date.now() - x < ms).length >= max;
+const strike = key => { const arr = hits.get(key) || []; arr.push(Date.now()); hits.set(key, arr.slice(-50)); };
 // for counters: past the limit the hit is simply not counted (the page must not break)
 const allow = (key, max, ms) => { try { limit(key, max, ms); return true; } catch { return false; } };
 // drop keys idle for over an hour (the longest window) so the map doesn't grow forever
 setInterval(() => { const t = Date.now(); for (const [k, arr] of hits) if (t - arr[arr.length - 1] > 3600e3) hits.delete(k); }, 600e3).unref();
 
 // ---------- auth + tenant scope ----------
+const MUST_CHANGE_OK = new Set(['GET /api/me', 'POST /api/me/password']);
+const tokenFor = u => sign({ sub: u.id, role: u.role, tid: u.tenant_id, v: u.token_v || 0 });
 const auth = mw(async (req, _res, next) => {
   const p = verify((req.headers.authorization || '').replace('Bearer ', ''));
   if (!p) return next(new HttpErr(401, 'UNAUTHORIZED', 'Please sign in'));
   const u = await one('SELECT * FROM users WHERE id=? AND is_active=1', p.sub);
-  if (!u) return next(new HttpErr(401, 'UNAUTHORIZED', 'Please sign in'));
+  // a session ends when the password is changed or reset, or the account was switched off (even if it is on again)
+  if (!u || (p.v || 0) !== (u.token_v || 0)) return next(new HttpErr(401, 'UNAUTHORIZED', 'Please sign in'));
+  // signed in with a temporary password: the only things open are "who am I" and "choose my own password"
+  if (u.must_change_pw && !MUST_CHANGE_OK.has(`${req.method} ${req.baseUrl}${req.path}`.replace(/\/$/, '')))
+    return next(new HttpErr(403, 'PASSWORD_CHANGE_REQUIRED', 'Choose your own password first.'));
   req.user = u;
   const hdr = req.headers['x-tenant-id'];
   if (u.role === 'super_admin') req.tenantId = hdr || null;
@@ -596,7 +614,7 @@ async function createTicket(tenant, b, opts) {
   if (!svc || (isFood(JSON.parse(svc.form_schema || '{}')) && !campusOn(await tenantRow(tenant.id), 'canteen'))) throw notFound(); // Canteen switched off
   // a name and a subject are one line each (they go into email subjects); the description has a length limit
   b.name = oneLine(b.name, 120); b.subject = oneLine(b.subject, 200);
-  req_(b.name, 'Please fill in your name'); req_(b.subject, 'Please fill in the subject');
+  req_(b.name, opts.actor?.type === 'user' ? 'Please fill in the requester’s name' : 'Please fill in your name'); req_(b.subject, 'Please fill in the subject');
   if (b.description !== undefined && b.description !== null && opts.channel !== 'mail') { // a forwarded mail keeps the whole mail (the mail desk limits it)
     if (!['string', 'number'].includes(typeof b.description)) throw bad('The description must be text');
     b.description = String(b.description).replace(/\u0000/g, '');
@@ -1074,19 +1092,30 @@ app.get('/api/version', (_q, r) => {
 });
 
 // ---------- auth ----------
+const NO_ACCOUNT = hashPw(crypto.randomBytes(12).toString('hex')); // checked when no account matches, so a wrong email takes as long as a wrong password
+// An account that becomes a super admin belongs to no campus: it leaves its teams and escalation roles (tickets escalated to it go back in line)
+async function leaveTeams(userId) {
+  await run('DELETE FROM service_members WHERE user_id=?', userId); await run('DELETE FROM service_escalations WHERE user_id=?', userId);
+  await run('UPDATE services SET escalation_user_id=NULL WHERE escalation_user_id=?', userId);
+  await run("UPDATE tickets SET escalated_at=NULL, escalated_to=NULL WHERE escalated_to=? AND status IN ('open','in_progress','hold')", userId);
+}
 app.post('/api/auth/login', wrap(async req => {
-  limit('login:' + req.ip, 30, 900e3);
-  const u = await one('SELECT * FROM users WHERE lower(email)=lower(?) AND is_active=1', req.body.email || '');
-  const own = u && checkPw(req.body.password || '', u.password_hash);
-  const temp = u && !own && u.temp_pw_hash && u.temp_pw_expires > now() && checkPw(req.body.password || '', u.temp_pw_hash);
-  if (!own && !temp) throw new HttpErr(401, 'UNAUTHORIZED', 'Wrong email or password');
+  // a whole campus often shares one address: the count per address is generous, and wrong tries are counted per account
+  limit('login:' + req.ip, 300, 900e3);
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '', pw = typeof req.body.password === 'string' ? req.body.password.slice(0, 200) : '';
+  const tries = `login-bad:${req.ip}:${email}`;
+  if (tooMany(tries, 10)) throw new HttpErr(429, 'RATE_LIMIT', 'Too many wrong tries for this account. Wait 15 minutes, or tap “Forgot password?”.');
+  const u = email ? await one('SELECT * FROM users WHERE lower(email)=? AND is_active=1', email) : null;
+  const own = checkPw(pw, u ? u.password_hash : NO_ACCOUNT) && !!u; // the same work whether or not the account exists
+  const temp = !!u && !own && !!u.temp_pw_hash && u.temp_pw_expires > now() && checkPw(pw, u.temp_pw_hash);
+  if (!own && !temp) { strike(tries); throw new HttpErr(401, 'UNAUTHORIZED', 'Wrong email or password'); }
   // the temporary password an admin issued (new account, reset) works for TEMP_PW_DAYS days
   if (own && u.must_change_pw && tempPwDead(u.pw_issued_at)) throw new HttpErr(401, 'TEMP_EXPIRED', `This temporary password has run out (it works for ${TEMP_PW_DAYS} days). Tap “Forgot password?” to get a new one by email, or ask your admin to reset it.`);
   // signed in with the emailed temporary password: they must choose a new one now
   if (temp) await run('UPDATE users SET must_change_pw=1 WHERE id=?', u.id);
-  if (OWNER && u.email.toLowerCase() === OWNER && (u.role !== 'super_admin' || u.tenant_id)) await run("UPDATE users SET role='super_admin', tenant_id=NULL WHERE id=?", u.id); // the owner signs in as super admin
+  if (OWNER && u.email.toLowerCase() === OWNER && (u.role !== 'super_admin' || u.tenant_id)) { await run("UPDATE users SET role='super_admin', tenant_id=NULL WHERE id=?", u.id); await leaveTeams(u.id); } // the owner signs in as super admin
   await run('UPDATE users SET last_login_at=? WHERE id=?', now(), u.id);
-  return { token: sign({ sub: u.id, role: u.role, tid: u.tenant_id }) };
+  return { token: tokenFor(await one('SELECT * FROM users WHERE id=?', u.id)) };
 }));
 
 // Forgot password: email a temporary password (valid 1 hour) to that address if it is a ONE Desk account. Their own password
@@ -1096,8 +1125,10 @@ app.post('/api/auth/forgot', wrap(async req => {
   const email = oneEmail(req.body.email);
   limit('forgot:' + req.ip, 10, 900e3);
   if (!email) throw bad('Enter your email');
-  const msg = { ok: true, message: 'If this email has a ONE Desk account, a temporary password is on its way. It works for 1 hour. Check your spam folder too.' };
-  const u = await one('SELECT * FROM users WHERE lower(email)=? AND is_active=1', email); if (!u) return msg;
+  const msg = { ok: true, message: 'If this email has a ONE Desk account, a temporary password is on its way. It works for 1 hour. Check your spam folder too. If you asked in the last hour, use the email you already have.' };
+  const u = await one('SELECT * FROM users WHERE lower(email)=? AND is_active=1', email); if (!u) { hashPw('no such account'); return msg; } // …and takes as long
+  // one temporary password an hour: asking again (anyone can, with your address) never cancels the one already in your inbox
+  if (u.temp_pw_hash && u.temp_pw_expires > now()) { hashPw('already sent'); return msg; }
   try { limit('forgot-u:' + u.id, 3, 3600e3); } catch { return msg; } // at most 3 emails an hour per account
   const pw = tempPw(), exp = new Date(Date.now() + 3600e3).toISOString();
   await run('UPDATE users SET temp_pw_hash=?, temp_pw_expires=? WHERE id=?', hashPw(pw), exp, u.id);
@@ -1108,7 +1139,7 @@ app.post('/api/auth/forgot', wrap(async req => {
 const S = express.Router();
 S.use(auth);
 S.get('/me', wrap(async req => {
-  const { password_hash, ...u } = req.user;
+  const { password_hash, temp_pw_hash, temp_pw_expires, token_v, pw_issued_at, ...u } = req.user; // never a password hash, in any form
   return { user: u, tenants: u.role === 'super_admin' ? await all('SELECT * FROM tenants ORDER BY name') : await all('SELECT * FROM tenants WHERE id=?', u.tenant_id) };
 }));
 S.post('/me/password', wrap(async req => {
@@ -1117,11 +1148,11 @@ S.post('/me/password', wrap(async req => {
   const cur = String(req.body.current || ''), viaTemp = req.user.temp_pw_hash && req.user.temp_pw_expires > now() && checkPw(cur, req.user.temp_pw_hash);
   if (!checkPw(cur, req.user.password_hash) && !viaTemp) throw bad(req.user.must_change_pw ? 'Temporary password is wrong' : 'Current password is wrong');
   if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) throw bad('Use at least 8 characters with letters and numbers');
-  if (checkPw(pw, req.user.password_hash)) throw bad('Pick a password different from the current one');
-  await run('UPDATE users SET password_hash=?, must_change_pw=0, temp_pw_hash=NULL, temp_pw_expires=NULL, pw_issued_at=NULL WHERE id=?', hashPw(pw), req.user.id);
+  if (pw === cur || checkPw(pw, req.user.password_hash)) throw bad('Pick a password different from the current one');
+  await run('UPDATE users SET password_hash=?, must_change_pw=0, temp_pw_hash=NULL, temp_pw_expires=NULL, pw_issued_at=NULL, token_v=coalesce(token_v,0)+1 WHERE id=?', hashPw(pw), req.user.id);
   await notify({ tenant_id: req.user.tenant_id }, [req.user.email], 'password_changed', { ...await staffVars(req.user, pw), password: pw });
   await audit(req, 'user.password_changed', 'user', req.user.id, {});
-  return { ok: true };
+  return { ok: true, token: tokenFor(await one('SELECT * FROM users WHERE id=?', req.user.id)) }; // every other session of this account is signed out; this one goes on
 }));
 
 // tenants (super admin)
@@ -1158,6 +1189,8 @@ S.get('/users', may('people'), wrap(async req =>
   await all(`SELECT u.id,u.name,u.email,u.phone,u.role,u.is_active,u.last_login_at,u.must_change_pw,u.perm_off,
     (SELECT string_agg(s.name, ', ' ORDER BY s.name) FROM service_members m JOIN services s ON s.id=m.service_id WHERE m.user_id=u.id) services
     FROM users u WHERE u.tenant_id=? ORDER BY u.is_active DESC, u.role DESC, u.name`, req.tenantId)));
+// A staff phone number is shown to requesters (not to students): digits, spaces and hyphens, with an optional + in front
+const staffPhone = v => { const p = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!/^\+?[0-9][0-9 -]{5,17}[0-9]$/.test(p)) throw bad('Phone: 7 to 15 digits (spaces and hyphens are fine), e.g. 98765 43210'); return p; };
 const tempPw = () => crypto.randomBytes(6).toString('base64url').replace(/[-_]/g, 'x') + Math.floor(10 + Math.random() * 90);
 // a tenant admin manages providers (and edits themselves); only the super admin manages tenant admins
 async function managed(req) {
@@ -1167,6 +1200,8 @@ async function managed(req) {
 }
 S.post('/users', may('people'), wrap(async req => {
   const b = req.body; req_(b.name, 'Name required'); req_(b.email, 'Email required');
+  if (typeof b.name !== 'string' || typeof b.email !== 'string') throw bad('Name and email must be text');
+  b.name = oneLine(b.name, 120); req_(b.name, 'Name required'); b.phone = b.phone !== undefined && b.phone !== null && b.phone !== '' ? staffPhone(b.phone) : null;
   b.email = String(b.email).trim(); if (!isEmail(b.email)) throw bad('Enter a valid email (one address)'); // the sign-in details go to this address
   const r = b.role === 'tenant_admin' ? 'tenant_admin' : 'provider';
   if (r === 'tenant_admin' && req.user.role !== 'super_admin') throw forbid();
@@ -1187,6 +1222,11 @@ S.post('/users', may('people'), wrap(async req => {
 }));
 S.patch('/users/:id', may('people'), wrap(async req => {
   const u = await managed(req), b = req.body;
+  // on or off, as 1 or 0 (false or "0" used to slip past the checks below); a name is text; a new phone number looks like one
+  if (b.is_active !== undefined) { if (![0, 1, true, false].includes(b.is_active)) throw bad('is_active must be 1 (active) or 0 (inactive)'); b.is_active = b.is_active ? 1 : 0; }
+  if (b.name !== undefined && (typeof b.name !== 'string' || !b.name.trim())) throw bad('Name required');
+  if (b.name !== undefined) b.name = oneLine(b.name, 120);
+  if (b.phone !== undefined && b.phone !== null && b.phone !== '' && String(b.phone).trim() !== String(u.phone || '').trim()) b.phone = staffPhone(b.phone);
   if (b.is_active === 0 && u.id === req.user.id) throw bad("You can't deactivate yourself");
   if (b.role && b.role !== u.role) {
     if (req.user.role !== 'super_admin' || !['provider', 'tenant_admin'].includes(b.role)) throw forbid();
@@ -1195,7 +1235,7 @@ S.patch('/users/:id', may('people'), wrap(async req => {
   if (b.email && !isEmail(email)) throw bad('Enter a valid email (one address)');
   if (email.toLowerCase() !== u.email.toLowerCase() && await one('SELECT 1 FROM users WHERE lower(email)=lower(?)', email)) throw new HttpErr(409, 'CONFLICT', 'Email already in use');
   await run('UPDATE users SET name=?, email=?, phone=?, role=?, is_active=? WHERE id=?', String(b.name ?? u.name).trim() || u.name, email, b.phone ?? u.phone, b.role || u.role, b.is_active ?? u.is_active, u.id);
-  if (b.is_active === 0) await run('DELETE FROM service_members WHERE user_id=?', u.id);
+  if (b.is_active === 0) { await run('DELETE FROM service_members WHERE user_id=?', u.id); await run('UPDATE users SET token_v=coalesce(token_v,0)+1 WHERE id=?', u.id); } // …and their sessions end for good
   if (b.is_active === 0 || (b.role && b.role !== 'provider')) await run('DELETE FROM canteen_managers WHERE user_id=?', u.id); // a canteen job ends with the account or when they stop being a provider
   // features of a campus admin: only the super admin sets them (a campus admin can't widen or narrow their own)
   if (b.features_off !== undefined) {
@@ -1214,7 +1254,7 @@ S.post('/users/:id/reset-password', may('people'), wrap(async req => {
   if (u.id === req.user.id) throw bad('Change your own password from Profile');
   if (!u.is_active) throw bad('Activate this account first');
   const pw = tempPw();
-  await run('UPDATE users SET password_hash=?, must_change_pw=1, pw_issued_at=? WHERE id=?', hashPw(pw), now(), u.id);
+  await run('UPDATE users SET password_hash=?, must_change_pw=1, pw_issued_at=?, temp_pw_hash=NULL, temp_pw_expires=NULL, token_v=coalesce(token_v,0)+1 WHERE id=?', hashPw(pw), now(), u.id);
   await notify({ tenant_id: req.tenantId }, [u.email], 'password_reset', await staffVars(u, pw));
   await audit(req, 'user.reset_password', 'user', u.id, { email: u.email });
   return { temp_password: pw };
@@ -1378,6 +1418,9 @@ S.put('/sla', may('sla'), wrap(async req => {
   if (!hhmm.test(b.work_start) || !hhmm.test(b.work_end) || b.work_end <= b.work_start) throw bad('Working hours must be like 09:00 – 17:00');
   const days = [...new Set((b.work_days || []).map(Number))].filter(d => d >= 0 && d <= 6);
   if (!days.length) throw bad('Pick at least one working day');
+  // nothing is dropped silently: a hold reason without a name, or a target that is not above 0, is said so
+  if (!Array.isArray(b.hold_reasons) || b.hold_reasons.some(r => !r || !String(r.label || '').trim())) throw bad('Each hold reason needs a name (remove the empty row, or give it one)');
+  for (const p of PRIORITIES) if (b.targets && b.targets[p] !== undefined && b.targets[p] !== null && b.targets[p] !== '' && !(Number(b.targets[p]) > 0 && Number(b.targets[p]) <= 2000)) throw bad(`Target for ${p}: hours above 0`);
   const reasons = (b.hold_reasons || []).filter(r => String(r.label || '').trim()).map((r, i) => ({
     key: String(r.key || r.label).toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 30) || 'r' + i, label: String(r.label).trim().slice(0, 60), hours: Number(r.hours) }));
   if (!reasons.length || reasons.some(r => !(r.hours > 0))) throw bad('Each hold reason needs a name and hours above 0');
@@ -1826,8 +1869,11 @@ S.post('/tickets/:id/status', wrap(async req => {
       }
     }
     if (t.queued) await run('UPDATE tickets SET queued=0 WHERE id=?', t.id); // a provider took it early, before its day in the queue
-    const ev = await addEvent(t, actorOf(req), 'status_changed', { from: t.status, to, body: note, internal: req.body.is_internal, meta });
-    await saveFiles(t, ev, req.body.files, 'user');
+    // "Internal": the note (and its photos) is for the team only. The step itself is never secret: the requester's page
+    // shows that the ticket was put on hold, resumed or closed, without the words.
+    const ev = await addEvent(t, actorOf(req), 'status_changed', { from: t.status, to, body: req.body.is_internal ? '' : note, meta });
+    const at = req.body.is_internal ? await addEvent(t, actorOf(req), 'note', { body: note, internal: true }) : ev;
+    await saveFiles(t, at, req.body.files, 'user');
   });
   if (!req.body.is_internal) {
     // after a hold, moving to "in progress" is a resume ("work resumed"); from open it is a fresh start ("work started")
@@ -2251,7 +2297,10 @@ const resent = id => run(`UPDATE users SET pw_issued_at=? WHERE must_change_pw=1
 S.get('/reports', wrap(async req => { if (req.query.for !== 'home') adminMay(req, 'reports'); // Home's own counts stay
   // my services' tickets plus any escalated to me
   const sids = await myServiceIds(req.user, req.tenantId);
-  const inS = sids.length ? `((service_id IN (${sids.map(() => '?').join()}) OR escalated_to=?) AND joined_into IS NULL)` : '(escalated_to=? AND joined_into IS NULL)', base = [req.tenantId, ...sids, req.user.id];
+  // …and, like the ticket list, tickets escalated to a team this person is an escalation officer of (so Home's numbers and the bell match the list)
+  const off = (await all('SELECT s.id FROM services s JOIN service_escalations e ON e.service_id IN (s.id, s.parent_id) WHERE e.user_id=? AND s.tenant_id=?', req.user.id, req.tenantId)).map(x => x.id);
+  const mine = [sids.length ? `service_id IN (${sids.map(() => '?').join()})` : '', 'escalated_to=?', off.length ? `(escalated_at IS NOT NULL AND service_id IN (${off.map(() => '?').join()}))` : ''].filter(Boolean);
+  const inS = `((${mine.join(' OR ')}) AND joined_into IS NULL)`, base = [req.tenantId, ...sids, req.user.id, ...off];
   const n = now(), tz = (await tenantRow(req.tenantId))?.timezone || 'Asia/Kolkata', ymd = /^\d{4}-\d{2}-\d{2}$/;
   let from = addH(n, -24 * (Number(req.query.days) || 30)), to = '9999';
   if (req.query.from || req.query.to) {
@@ -2318,7 +2367,7 @@ M.put('/config', superOnly, wrap(async req => {
     await setSetting('pa_url', u);
   }
   if (b.key) { if (String(b.key).length < 16) throw bad('Use a secret key of at least 16 characters'); await setSetting('pa_key', String(b.key).trim()); }
-  if (b.base !== undefined) { const u = String(b.base).trim().replace(/\/+$/, ''); if (!/^https?:\/\/\S+$/.test(u)) throw bad('The public address must start with http:// or https://'); await setSetting('public_base_url', u); }
+  if (b.base !== undefined) { const u = /^https?:\/\//i.test(String(b.base).trim()) ? cleanBase(b.base) : ''; if (!u) throw bad('The public address must be a plain web address that starts with http:// or https://, like https://desk.example.edu'); await setSetting('public_base_url', u); }
   if (b.sending !== undefined) await setSetting('mail_enabled', b.sending ? '1' : '0');
   if (b.brand) for (const k of Object.keys(BRAND_DEFAULTS)) if (b.brand[k] !== undefined) { const v = String(b.brand[k]).replace(/\s+/g, ' ').trim(); if (v.length > 400) throw bad('Each brand line: at most 400 characters'); await setSetting(k, v); }
   if (b.events) await setSetting('mail_events', JSON.stringify({ ...c.events, ...Object.fromEntries(Object.entries(b.events).map(([k, v]) => [k, !!v])) }));
@@ -2421,18 +2470,20 @@ app.use('/', express.static(path.join(ROOT, 'public'))); // also served at the r
 //   sign-in must choose a new password. An account that already is an active super admin is left alone.
 //   SUPER_ADMIN_PASSWORD (optional) is used as SUPER_ADMIN_EMAIL's temporary password instead, applied once per email + password.
 async function ensureSuperAdmin(email, envPw = '') {
-  if (!/^\S+@\S+\.\S+$/.test(email)) return console.log(`"${email}" is not an email address; no super admin set up for it.`);
+  if (!isEmail(email)) return console.log(`"${email}" is not an email address; no super admin set up for it.`);
   if (envPw && envPw.length < 10) return console.log(`SUPER_ADMIN_PASSWORD is shorter than 10 characters; leave it out to have a temporary password generated for ${email}.`);
   const u = await one('SELECT * FROM users WHERE lower(email)=lower(?)', email), isSa = u?.role === 'super_admin' && u.is_active;
   const mark = crypto.createHmac('sha256', SECRET).update(`${email.toLowerCase()}\n${envPw}`).digest('hex');
   if (envPw ? getSettings().super_admin_env === mark : isSa)
     return console.log(`Super admin ${email}: already set up. To get a new temporary password (shown here and emailed): npm run add-super-admin -- ${email}`);
-  // the owner's account already exists (e.g. as a campus admin): make it a super admin and keep its password
-  if (u && !envPw) { await run("UPDATE users SET role='super_admin', tenant_id=NULL, is_active=1 WHERE id=?", u.id);
-    return console.log(`Super admin ${email}: made super admin (was ${u.role}${u.is_active ? '' : ', inactive'}); password unchanged. Sign in as before; you now see every campus.`); }
+  // the owner's account already exists (e.g. as a campus admin) with a password they chose themselves: it becomes a super
+  // admin and keeps that password. A password someone else issued (a new or reset account that never signed in and chose
+  // its own) is not trusted with every campus: a fresh temporary one is emailed to the address instead.
+  if (u && !envPw && !u.must_change_pw && u.is_active) { await run("UPDATE users SET role='super_admin', tenant_id=NULL, is_active=1, token_v=coalesce(token_v,0)+1 WHERE id=?", u.id); await leaveTeams(u.id);
+    return console.log(`Super admin ${email}: made super admin (was ${u.role}); password unchanged. Sign in as before; you now see every campus.`); }
   const pw = envPw || tempPw();
   if (!u) await insert('users', { id: uid(), tenant_id: null, name: process.env.SUPER_ADMIN_NAME || 'Super admin', email, role: 'super_admin', password_hash: hashPw(pw), is_active: 1, must_change_pw: 1 });
-  else await run("UPDATE users SET role='super_admin', tenant_id=NULL, password_hash=?, is_active=1, must_change_pw=1 WHERE id=?", hashPw(pw), u.id);
+  else { await run("UPDATE users SET role='super_admin', tenant_id=NULL, password_hash=?, is_active=1, must_change_pw=1, temp_pw_hash=NULL, temp_pw_expires=NULL, pw_issued_at=NULL, token_v=coalesce(token_v,0)+1 WHERE id=?", hashPw(pw), u.id); await leaveTeams(u.id); }
   if (envPw) await setSetting('super_admin_env', mark);
   const acct = await one('SELECT * FROM users WHERE lower(email)=lower(?)', email);
   await notify({ tenant_id: null }, [acct.email], u ? 'password_reset' : 'invite', await staffVars(acct, pw)).catch(e => console.error('super admin email', e.message));
@@ -2468,8 +2519,8 @@ async function provision() {
     });
     if (m?.base) await step('mail:base', 'public address for email links', async () => {
       if (getSettings().public_base_url) return false;
-      if (!/^https?:\/\/\S+$/.test(m.base)) throw new Error('mail.base must start with http(s)://');
-      await setSetting('public_base_url', m.base.replace(/\/+$/, ''));
+      if (!/^https?:\/\//i.test(m.base) || !cleanBase(m.base)) throw new Error('mail.base must be a plain web address that starts with http(s)://');
+      await setSetting('public_base_url', cleanBase(m.base));
     });
     const code = String(spec.campus?.code || '').toUpperCase(); if (!code) continue;
     let tn = await one('SELECT * FROM tenants WHERE code=?', code);

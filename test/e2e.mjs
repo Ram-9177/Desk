@@ -284,6 +284,13 @@ try {
   await ok('public note', `/tickets/${ids.t1}/notes`, { token: T.pavan, method: 'POST', body: { body: 'Electrician visits at 3 pm' } });
   const pe = (await api('/public/alpha/tickets/0001')).data.events;
   check('internal note hidden from the requestor, public note shown', !pe.some(e => /Secret/.test(e.body || '')) && pe.some(e => /3 pm/.test(e.body || '')));
+  r = await act(ids.t1, { to: 'hold', note: 'Secret: the supplier is slow', hold_reason: 'parts', is_internal: true });
+  const ih = (await api('/public/alpha/tickets/0001')).data;
+  check('an internal status change shows the requester the step, never its note', r.status === 200 && ih.status === 'hold' && ih.events.some(e => e.event_type === 'status_changed' && e.to_value === 'hold' && !e.body)
+    && !JSON.stringify(ih).includes('supplier'), JSON.stringify(r.error || ih.events.slice(-2)));
+  check('…the note stays with the team', (await q("SELECT 1 FROM ticket_events WHERE ticket_id=? AND event_type='note' AND is_internal=1 AND body LIKE '%supplier is slow%'", ids.t1)).length === 1);
+  r = await act(ids.t1, { to: 'in_progress', note: 'Secret: resumed quietly', is_internal: true });
+  check('(resumed again)', r.status === 200 && !JSON.stringify((await api('/public/alpha/tickets/0001')).data).includes('quietly'), r.error?.message);
   await fails('extend due is admin-only', `/tickets/${ids.t1}/extend`, { token: T.pavan, method: 'POST', body: { hours: 2, reason: 'x' } }, 403);
   const dueA = (await api(`/tickets/${ids.t1}`, { token: T.asha })).data.due_at;
   await ok('admin extends the due time', `/tickets/${ids.t1}/extend`, { token: T.asha, method: 'POST', body: { hours: 2, reason: 'Parts delayed' } });
@@ -1708,14 +1715,63 @@ try {
   check('the temporary password signs in and asks for a new password', lt.status === 200 && await mustChange(pav) === 1);
   await ok('choosing a new password with the temporary one', '/me/password', { token: lt.data.token, method: 'POST', body: { current: tpw, password: 'Pavan#New2026' } });
   check('after that the temporary one stops working and the new one works', !(await login(pav, tpw)) && !!(await login(pav, 'Pavan#New2026')) && await mustChange(pav) === 0);
-  await api('/auth/forgot', { method: 'POST', body: { email: pav } }); await api('/auth/forgot', { method: 'POST', body: { email: pav } });
+  check('choosing a new password signs out every other session of the account; this one carries on with a new token', (await api('/me', { token: lt.data.token })).status === 401 && (await api('/me', { token: T.pavan })).status === 401);
   await api('/auth/forgot', { method: 'POST', body: { email: pav } });
-  check('at most 3 emails an hour per account', (await q("SELECT count(*)::int n FROM notifications WHERE template_key='password_forgot' AND recipient=?", pav))[0].n === 3);
+  const tpw2 = (await q("SELECT body FROM notifications WHERE template_key='password_forgot' AND recipient=? ORDER BY created_at DESC LIMIT 1", pav))[0].body.match(/Temporary password: (\S+)/)[1];
+  await api('/auth/forgot', { method: 'POST', body: { email: pav } }); const again = await api('/auth/forgot', { method: 'POST', body: { email: pav } });
+  check('asking again within the hour (anyone can, with your address) does not cancel the temporary password already in the inbox', again.status === 200 && again.data.message === r1.data.message
+    && (await q("SELECT count(*)::int n FROM notifications WHERE template_key='password_forgot' AND recipient=?", pav))[0].n === 2 && !!(await login(pav, tpw2)));
+  const stuck = await login(pav, tpw2);
+  check('a session from a temporary password can only choose a new password: the rest of the desk stays shut', (await api('/tickets', { token: stuck })).status === 403 && (await api('/me', { token: stuck })).status === 200
+    && !('temp_pw_hash' in (await api('/me', { token: stuck })).data.user) && !('password_hash' in (await api('/me', { token: stuck })).data.user) && !('token_v' in (await api('/me', { token: stuck })).data.user));
+  await fails('…and the new password cannot be the temporary one again', '/me/password', { token: stuck, method: 'POST', body: { current: tpw2, password: tpw2 } }, 400, 'different');
+  await q('UPDATE users SET must_change_pw=0 WHERE email=?', pav); // (the person did not use it: their own password still stands)
   check('the own password keeps working while a temporary one is out (no lock-out)', !!(await login(pav, 'Pavan#New2026')));
   await q("UPDATE users SET temp_pw_expires=? WHERE email=?", new Date(Date.now() - 1000).toISOString(), pav);
   const last = (await q("SELECT body FROM notifications WHERE template_key='password_forgot' AND recipient=? ORDER BY created_at DESC LIMIT 1", pav))[0].body.match(/Temporary password: (\S+)/)[1];
   check('an expired temporary password is refused', !(await login(pav, last)));
-  const tk2 = await login(pav, 'Pavan#New2026'); await ok('(back to the usual test password)', '/me/password', { token: tk2, method: 'POST', body: { current: 'Pavan#New2026', password: 'Pavan2026ok' } }); }
+  const tk2 = await login(pav, 'Pavan#New2026'); const bk = await ok('(back to the usual test password)', '/me/password', { token: tk2, method: 'POST', body: { current: 'Pavan#New2026', password: 'Pavan2026ok' } });
+  check('the answer carries the new session', (await api('/me', { token: bk.token })).status === 200 && (await api('/me', { token: tk2 })).status === 401);
+  // wrong tries are counted per account: a few wrong passwords do not lock the whole campus out, ten do stop that account for a while
+  for (let i = 0; i < 10; i++) await api('/auth/login', { method: 'POST', body: { email: 'lata@example.com', password: 'wrong-' + i } });
+  const locked = await api('/auth/login', { method: 'POST', body: { email: 'lata@example.com', password: 'wrong-again' } });
+  check('ten wrong passwords for one account: that account waits 15 minutes; everyone else on the same network still signs in', locked.status === 429 && /Forgot password/.test(locked.error.message) && !!(await login(pav, 'Pavan2026ok')), `${locked.status} ${locked.error?.message}`);
+  check('a password that is not text is simply wrong (it used to answer 500)', (await api('/auth/login', { method: 'POST', body: { email: pav, password: 12345678 } })).status === 401);
+  await stop(); await start(); // (fresh counts)
+  T.pavan = await login(pav, 'Pavan2026ok'); }
+
+  sec('Sessions, headers and checks (18 Nov audit)');
+  { const page = await fetch(APP + '/'), csp = page.headers.get('content-security-policy') || '';
+    check('every page carries a Content-Security-Policy: own scripts only, Google Fonts, pictures from the site and https, not framed', /script-src 'self'(;| )/.test(csp) && !/script-src[^;]*unsafe-inline/.test(csp)
+      && /fonts\.googleapis\.com/.test(csp) && /fonts\.gstatic\.com/.test(csp) && /img-src 'self' data: blob: https:/.test(csp) && /frame-ancestors 'none'/.test(csp) && /frame-src 'self' blob:/.test(csp), csp);
+    const idx = await page.text();
+    check('…and the app page has no inline script left (the install catcher is boot.js)', !/<script>(?!<\/script>)/.test(idx) && idx.includes('src="boot.js"') && (await fetch(APP + '/boot.js')).status === 200);
+    check('the guide page keeps its own small script', /script-src 'self' 'unsafe-inline'/.test((await fetch(APP + '/guide/requestor.html')).headers.get('content-security-policy') || ''));
+    const big = JSON.stringify({ email: 'x@example.com', password: 'y'.repeat(2e6) });
+    check('a request without a sign-in takes a small body (no tens of MB posted to sign-in)', (await fetch(API + '/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: big })).status === 413);
+    const hostSent = await new Promise(res => { const u = new URL(APP + '/'); import('node:http').then(h => h.get({ host: u.hostname, port: u.port, path: '/', headers: { host: 'evil.example.com' } }, r => { r.resume(); res(r.statusCode); }).on('error', () => res(0))); });
+    await new Promise(r => setTimeout(r, 300));
+    check('a made-up Host header never becomes the address emails link to', hostSent === 200 && !(await q("SELECT 1 FROM app_settings WHERE key='public_base_url' AND value LIKE '%evil%'")).length, String(hostSent));
+    await fails('the public address must be a plain web address', '/mail/config', { token: T.sa, method: 'PUT', body: { base: 'https://desk.example.edu/"><script>' } }, 400, 'plain web address');
+    // staff details are checked
+    await fails('a staff phone must look like one', '/users', { token: T.asha, method: 'POST', body: { name: 'Odd Phone', email: 'oddphone@example.com', phone: 'call me' } }, 400, 'Phone');
+    await fails('a name must be text', '/users', { token: T.asha, method: 'POST', body: { name: { x: 1 }, email: 'objname@example.com' } }, 400);
+    const nu = await ok('a provider is added', '/users', { token: T.asha, method: 'POST', body: { name: 'Sesha Session', email: 'sesha@example.com', phone: '98765 43210' } });
+    await fails('is_active takes 1 or 0 only', '/users/' + nu.id, { token: T.asha, method: 'PATCH', body: { is_active: 'no' } }, 400, 'is_active');
+    const t0 = await login('sesha@example.com', nu.temp_password); const ch = await ok('(they choose their own password)', '/me/password', { token: t0, method: 'POST', body: { current: nu.temp_password, password: 'Sesha#Own2026' } });
+    const s1 = ch.token, s2 = await login('sesha@example.com', 'Sesha#Own2026');
+    check('(two sessions work)', (await api('/me', { token: s1 })).status === 200 && (await api('/me', { token: s2 })).status === 200);
+    await ok('the admin switches the account off', '/users/' + nu.id, { token: T.asha, method: 'PATCH', body: { is_active: 0 } });
+    await ok('…and on again', '/users/' + nu.id, { token: T.asha, method: 'PATCH', body: { is_active: true } });
+    check('switching an account off ends its sessions for good, even once it is on again', (await api('/me', { token: s1 })).status === 401 && (await api('/me', { token: s2 })).status === 401);
+    const s3 = await login('sesha@example.com', 'Sesha#Own2026');
+    const rp = await ok('the admin resets the password', `/users/${nu.id}/reset-password`, { token: T.asha, method: 'POST' });
+    check('a reset ends the sessions too; the new temporary password opens only “choose a password”', (await api('/me', { token: s3 })).status === 401 && !(await login('sesha@example.com', 'Sesha#Own2026'))
+      && (await api('/tickets', { token: await login('sesha@example.com', rp.temp_password) })).status === 403);
+    // spreadsheet formulas
+    const csv = await (await api('/tickets.csv?status=all', { token: T.asha, raw: true })).text();
+    check('CSV cells that would start a formula are written as text', !/(^|,)"[=+@]/m.test(csv), csv.slice(0, 200));
+  }
 
   sec('Remind me later (a provider’s reminder on a ticket)');
   { const tk = (await q("SELECT id, status, due_at, ticket_no, subject FROM tickets WHERE service_id=? AND status IN ('open','in_progress') ORDER BY created_at LIMIT 1", ids.elec))[0];
@@ -1939,6 +1995,7 @@ try {
   const empty = (await (await rep('daily', '&date=2020-01-01')).json()).data;
   check('no feedback in a period: still a short "No feedback received" report', empty.empty && /No feedback received/.test(empty.html));
   check('the HTML itself (for Power Automate) is served as a page', (await (await fetch(`${API}/reports/food/daily?tenant=alpha&key=food-report-key-0123456789`)).text()).startsWith('<!doctype html>'));
+  check('…a page of pictures and text only: no script may run on it', /default-src 'none'/.test((await fetch(`${API}/reports/food/daily?tenant=alpha&key=food-report-key-0123456789`)).headers.get('content-security-policy') || ''));
   ids.foodTicket = c1.ticket_no;
   }
 
@@ -1987,12 +2044,23 @@ try {
     await q("UPDATE users SET role='provider', tenant_id=(SELECT id FROM tenants LIMIT 1) WHERE email='owner@smru.example.com'");
     await login('owner@smru.example.com', opw);
     check('the owner signs in as super admin even if someone changed their role', (await q("SELECT role, tenant_id FROM users WHERE email='owner@smru.example.com'"))[0].role === 'super_admin');
+    // the owner has chosen their own password, and is (say) a campus admin when the deploy names them owner
+    const otk = await login('owner@smru.example.com', opw); await ok('(the owner chooses their own password)', '/me/password', { token: otk, method: 'POST', body: { current: opw, password: 'Owner#Own2026' } });
+    const mailsTo = async () => (await q("SELECT count(*)::int n FROM notifications WHERE recipient='owner@smru.example.com'"))[0].n, before = await mailsTo();
     await q("UPDATE users SET role='tenant_admin', tenant_id=(SELECT id FROM tenants LIMIT 1) WHERE email='owner@smru.example.com'");
     await stop(); const so1 = await start({ OWNER_EMAIL: 'owner@smru.example.com' });
-    check('an existing campus admin with the owner email is made super admin on deploy, password unchanged, no email', /owner@smru.example.com: made super admin \(was tenant_admin\); password unchanged/.test(so1.out())
-      && (await q("SELECT role, tenant_id FROM users WHERE email='owner@smru.example.com'"))[0].role === 'super_admin' && !!(await login('owner@smru.example.com', opw)) && (await q("SELECT count(*)::int n FROM notifications WHERE recipient='owner@smru.example.com'"))[0].n === 1, so1.out().slice(-300));
+    check('an existing campus admin with the owner email, who chose their own password, is made super admin on deploy: password unchanged, no email', /owner@smru.example.com: made super admin \(was tenant_admin\); password unchanged/.test(so1.out())
+      && (await q("SELECT role, tenant_id FROM users WHERE email='owner@smru.example.com'"))[0].role === 'super_admin' && !!(await login('owner@smru.example.com', 'Owner#Own2026')) && await mailsTo() === before, so1.out().slice(-300));
     await stop(); const so2 = await start({ OWNER_EMAIL: 'owner@smru.example.com' });
-    check('next deploy: already set up, no second email', /owner@smru.example.com: already set up/.test(so2.out()) && (await q("SELECT count(*)::int n FROM notifications WHERE recipient='owner@smru.example.com'"))[0].n === 1); }
+    check('next deploy: already set up, no second email', /owner@smru.example.com: already set up/.test(so2.out()) && await mailsTo() === before);
+    // …but a password somebody else issued (an account an admin created or reset, that never chose its own) is not trusted with every campus
+    const oid = (await q("SELECT id FROM users WHERE email='owner@smru.example.com'"))[0].id, anyTeam = (await q('SELECT id, tenant_id FROM services WHERE is_active=1 LIMIT 1'))[0];
+    await q("UPDATE users SET role='provider', tenant_id=?, must_change_pw=1 WHERE id=?", anyTeam.tenant_id, oid);
+    await q('INSERT INTO service_members (id, tenant_id, service_id, user_id, created_at) VALUES (?, ?, ?, ?, ?)', 'own-team-row', anyTeam.tenant_id, anyTeam.id, oid, new Date().toISOString());
+    await stop(); const so3 = await start({ OWNER_EMAIL: 'owner@smru.example.com' });
+    check('an account with the owner email whose password an admin issued gets a fresh temporary password by email: whoever issued the old one cannot sign in as super admin', /owner@smru.example.com: temporary password set/.test(so3.out())
+      && !(await login('owner@smru.example.com', 'Owner#Own2026')) && await mailsTo() === before + 1 && (await q("SELECT role FROM users WHERE id=?", oid))[0].role === 'super_admin', so3.out().slice(-300));
+    check('…and it leaves its teams: a super admin belongs to no campus', (await q('SELECT count(*)::int n FROM service_members WHERE user_id=?', oid))[0].n === 0); }
   await stop(); let s2 = await start({ SUPER_ADMIN_EMAIL: 'second@example.com', SUPER_ADMIN_PASSWORD: 'SecondAdmin#2026' });
   let t2 = await login('second@example.com', 'SecondAdmin#2026');
   check('a new email in SUPER_ADMIN_* becomes another super admin, with a temporary password', /second@example.com: created/.test(s2.out()) && !!t2 && await mustChange('second@example.com') === 1 && !!(await login(SUPER.email, SUPER.password)));
@@ -2932,6 +3000,8 @@ async function uiSmoke(tok, id) {
     const send = (method, params = {}) => new Promise((res, rej) => { const i = ++seq; pend.set(i, m => m.error ? rej(new Error(m.error.message)) : res(m.result)); ws.send(JSON.stringify({ id: i, method, params })); });
     const js = async src => (await send('Runtime.evaluate', { expression: `(async()=>{${src}})()`, awaitPromise: true, returnByValue: true })).result.value;
     await send('Page.enable'); await send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_TTS }); // the guide's voice is the stand-in
+    // anything the site's Content-Security-Policy blocks (a script, a handler, a picture, a frame) counts as an error on that screen
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: "document.addEventListener('securitypolicyviolation', e => console.error('CSP blocked ' + e.violatedDirective + ' ' + e.blockedURI))" });
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: APP + '/' }); await sleep(600);

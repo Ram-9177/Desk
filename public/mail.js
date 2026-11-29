@@ -422,7 +422,8 @@ function wireApps(main, a, redraw) {
           tenant_id: f.tenant_id.value || null, format: f.format.value, content_type: f.content_type.value, template: f.template.value, active: f.active.checked,
           ...(f.auth_value.value ? { auth_value: f.auth_value.value } : {}), ...(f.newsig?.checked ? { new_signing_secret: true } : {}) };
         const r = await H.api(x.id ? '/maildesk/apps/' + x.id : '/maildesk/apps', { method: x.id ? 'PATCH' : 'POST', body });
-        if (r.signing_secret) H.dlg(`<h2>Signing secret</h2><p class="small">Give this to whoever set up the app, if it checks the X-OneDesk-Signature header (HMAC-SHA256 of "timestamp.body"). It is shown only now.</p><input class="mono" readonly value="${e(r.signing_secret)}" onclick="this.select()">`, async () => {});
+        if (r.signing_secret) H.dlg(`<h2>Signing secret</h2><p class="small">Give this to whoever set up the app, if it checks the X-OneDesk-Signature header (HMAC-SHA256 of "timestamp.body"). It is shown only now.</p><input class="mono" readonly value="${e(r.signing_secret)}" data-selall>`, async () => {});
+        document.querySelectorAll('[data-selall]').forEach(i => { i.onclick = () => i.select(); }); // set here: the page runs no inline handler (Content-Security-Policy)
         H.toast('App saved: press Test to try it'); redraw(); });
     dl.querySelector('button[value=ok]').textContent = 'Save';
     const shown = () => { const t = dl.querySelector('#afmt').value === 'template'; dl.querySelector('#atpl').hidden = !t; dl.querySelector('#astd').open = !t; };

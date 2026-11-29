@@ -105,7 +105,10 @@ async function api(p, { method = 'GET', body, token, tenant, raw } = {}) {
 }
 const ok = async (name, p, o) => { const r = await api(p, o); check(name, r.status < 400, `${r.status} ${r.error?.message || ''}`); return r.data; };
 const fails = async (name, p, o, status) => { const r = await api(p, o); check(name, r.status === status, `got ${r.status} ${r.error?.message || ''}`); return r; };
-const login = async (email, password) => (await api('/auth/login', { method: 'POST', body: { email, password } })).data?.token;
+// A session from a temporary password may only choose a new password; these checks are about the mail desk, so each account
+// counts as having chosen its own (the sign-in suite tests that step itself)
+const login = async (email, password) => { const t = (await api('/auth/login', { method: 'POST', body: { email, password } })).data?.token;
+  if (t) await q('UPDATE users SET must_change_pw=0 WHERE lower(email)=lower(?)', email); return t; };
 
 // ---- stand-ins for Microsoft Graph and two AI providers ----
 const G = { messages: {}, replies: [], sent: [], subs: [], tagged: [], calls: [] };
