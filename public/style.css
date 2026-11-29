@@ -1215,3 +1215,18 @@ form[data-sending] button.primary,form[data-sending] button.dark,form[data-sendi
 }
 @media (min-width:768px) and (max-width:1099px){body.console.sn .subnav{display:none}}
 @media (min-width:1100px){body.console.sn:not(.nosub) #main [data-subnav]{display:none}}
+/* phones: tables that have no card version stay visible (Tenants, the mail AI budget); Tenants as one card per campus */
+@media (max-width:767px){
+  .tblbox.keep{display:block;max-width:100%}.tblbox.keep .ttable{min-width:0}.tblbox.keep .ttable th,.tblbox.keep .ttable td{padding:10px 6px;white-space:normal;overflow-wrap:anywhere}
+  .tn-tbl table,.tn-tbl tbody{display:block}.tn-tbl tr:first-child{display:none}
+  .tn-tbl tr{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);padding:12px 14px;margin:0 0 10px}
+  .tn-tbl td{display:block;padding:0;border:0;min-width:0;overflow-wrap:anywhere}.tn-tbl td:nth-child(2){font-weight:600}
+  .tn-tbl td:nth-child(3),.tn-tbl td:nth-child(6){flex-basis:100%}.tn-tbl td:nth-child(4)::before{content:'Reopen days: ';color:var(--text-meta)}
+  .tn-tbl td:nth-child(6){white-space:normal!important;display:flex;gap:8px;margin-top:6px}.tn-tbl td:nth-child(6) .btn{flex:1 1 0;min-height:44px}
+  .mbar>span.small,.mbar>a{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+  .cn-oc .fact .btn,.cn-kot .fact .btn{min-height:44px} /* Start cooking, Mark ready: the main tap on a busy counter */
+  .cn-hgrid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cn-hgrid2 input{min-width:0;width:100%} /* date fields fit the Download window */
+  .card table.cn-itab{white-space:normal;font-size:13px}.cn-itab td:first-child{overflow-wrap:anywhere}.cn-itab th:nth-child(n+2){padding-left:6px} /* names wrap, the numbers stay in view */
+  .cn-ch{flex-wrap:wrap;gap:8px}.cn-also .chk{min-height:44px}
+}
+.cn-also .chk[hidden]{display:none!important} /* .chk's display:flex!important showed the person's own job under "Also works as" */

@@ -1454,7 +1454,7 @@ async function auditPage(main) {
 async function tenants(main) {
   const list = (await api('/me')).tenants; S.me.tenants = list;
   const featCell = t => { const off = campusOff(t); return off.length ? `<span class="pill p-medium" title="Switched off: ${esc(CAMPUS_FEATURES.filter(f => off.includes(f[0])).map(f => f[1]).join(', '))}">${CAMPUS_FEATURES.length - off.length} of ${CAMPUS_FEATURES.length} on</span>` : '<span class="pill p-low">All on</span>'; };
-  main.innerHTML = `<p><button class="btn primary" id="add">+ New tenant</button></p><div class="tblbox"><table><tr><th>Code</th><th>Name</th><th>Portal</th><th>Reopen days</th><th>Features</th><th></th></tr>
+  main.innerHTML = `<p><button class="btn primary" id="add">+ New tenant</button></p><div class="tblbox keep tn-tbl"><table><tr><th>Code</th><th>Name</th><th>Portal</th><th>Reopen days</th><th>Features</th><th></th></tr>
     ${list.map(t => `<tr class="${t.is_active ? '' : 'dim'}"><td class="mono">${esc(t.code)}</td><td>${esc(t.name)}</td><td><a href="#/d/${t.slug}" target="_blank">/d/${esc(t.slug)}</a></td><td>${t.reopen_window_days}</td>
     <td>${featCell(t)}</td><td style="white-space:nowrap"><button class="btn soft" data-feat="${t.id}">${I('settings', 15)} Features</button> <button class="btn" data-t="${t.id}" data-a="${t.is_active ? 0 : 1}">${t.is_active ? 'Deactivate' : 'Activate'}</button></td></tr>`).join('')}</table></div>
     <p class="muted">To add a campus admin, switch to the campus (top right), then People → Add person → Campus admin.</p>

@@ -551,7 +551,7 @@ function budgetCard(b) {
       <div><label>Warn at (%)</label><input name="warn_pct" type="number" min="10" max="100" value="${e(b.warn_pct)}"></div></div>
       <label>Use the AI for</label><div class="mbar"><label class="small"><input type="checkbox" name="f_sort" ${b.features.sort !== false ? 'checked' : ''}> Sorting new mail</label>
         <label class="small"><input type="checkbox" name="f_draft" ${b.features.draft !== false ? 'checked' : ''}> Suggest a reply</label><label class="small"><input type="checkbox" name="f_check" ${b.features.check !== false ? 'checked' : ''}> Check with AI</label></div>
-      <div class="tblbox"><table class="ttable"><thead><tr><th>Mailbox</th><th>Share (US$)</th><th>Used</th><th>Sorted · drafts · checks</th></tr></thead><tbody>
+      <div class="tblbox keep"><table class="ttable"><thead><tr><th>Mailbox</th><th>Share (US$)</th><th>Used</th><th>Sorted · drafts · checks</th></tr></thead><tbody>
         ${b.mailboxes.map(m => `<tr><td><b>${e(m.address)}</b><div class="muted small">${e(m.campus)} · ${e(MODE[m.mode] || m.mode)}</div></td>
           <td>${b.split === 'custom' ? `<input name="share_${e(m.id)}" type="number" min="0" step="0.01" value="${e(b.shares[m.id] ?? '')}" placeholder="total only" style="max-width:120px">` : m.limit != null ? usd(m.limit) : '—'}</td>
           <td>${usd(m.spent)} ${bar(m.spent, m.limit)}</td><td class="small">${m.uses.sort} · ${m.uses.draft} · ${m.uses.check}</td></tr>`).join('')}</tbody></table></div>

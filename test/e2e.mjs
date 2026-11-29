@@ -3712,6 +3712,20 @@ async function uiSmoke(tok, id) {
       for (let i = 0; i < 30 && !d.querySelector('.iu-tab'); i++) await new Promise(r => setTimeout(r, 200));
       const rows = [...d.querySelectorAll('.iu-tab tbody tr')].map(r => r.className).join(); d.close();
       return ks === 'stock,history,template,sample' && dates && file && rows === 'iu-update,iu-refused' ? true : ks + ' ' + dates + ' ' + file + ' ' + rows`));
+    // a phone (390 px; with mobile on, innerWidth grows with anything too wide, so compare with 390): no sideways scroll
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    check('on a phone: the Download window (dates included) and the upload preview fit, no sideways scroll', true === await js(`await new Promise(r => setTimeout(r, 300));
+      const fits = d => [...d.querySelectorAll('input, button, table')].every(x => x.getBoundingClientRect().right <= d.getBoundingClientRect().right + 1);
+      document.querySelector('#invdl').click(); await new Promise(r => setTimeout(r, 300)); let d = document.querySelector('dialog[open]'); const dl = fits(d); d.close();
+      document.querySelector('#invup').click(); await new Promise(r => setTimeout(r, 300)); d = document.querySelector('dialog[open]');
+      const csv = 'Category,Item,Unit,Stock now,Minimum level,Cost per unit (₹)\\nGrains,Rice,kg,1,10,50\\nGrains,Rice,kg,1,10,50\\n', dt = new DataTransfer(); dt.items.add(new File([csv], 's.csv', { type: 'text/csv' }));
+      const inp = d.querySelector('input[type=file]'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 30 && !d.querySelector('.iu-tab'); i++) await new Promise(r => setTimeout(r, 200));
+      const up = !!d.querySelector('.iu-tab') && fits(d) && d.scrollWidth <= d.clientWidth + 1; d.close();
+      const page = document.documentElement.scrollWidth <= 390 && innerWidth <= 390; return dl && up && page ? true : { dl, up, page, sw: document.documentElement.scrollWidth }`));
+    await visit('super admin: Tenants on a phone', '/c/tenants', tok.sa, '[data-feat]');
+    check('…each campus shows with its Features button (the table is not hidden on a phone), no sideways scroll', await js(`const b = document.querySelector('[data-feat]'); return !!b.offsetParent && b.getBoundingClientRect().height >= 44 && document.documentElement.scrollWidth <= 390 && innerWidth <= 390`));
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await visit('super admin: Set up with search and features', '/c/canteen', tok.sa, '[data-t]');
     check('…searching people and opening a person\'s features', await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 30 && !document.querySelector('#stq'); i++) await new Promise(r => setTimeout(r, 200));
       const q = document.querySelector('#stq'); q.value = 'kavya'; q.dispatchEvent(new Event('input')); const shown = [...document.querySelectorAll('[data-row]')].filter(r => !r.hidden);
