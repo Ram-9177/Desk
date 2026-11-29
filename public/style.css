@@ -908,7 +908,7 @@ dialog .msheet-x{width:40px;height:40px;flex:none;border-radius:50%;border:0;bac
 .cn-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cn-opt{margin:0;cursor:pointer}.cn-opt input{position:absolute;opacity:0;pointer-events:none}
 .cn-opt>span{display:flex;flex-direction:column;gap:2px;height:100%;border:1.5px solid var(--line);border-radius:14px;padding:12px;background:var(--card)}.cn-opt>span svg{color:var(--brand)}.cn-opt small{color:var(--muted);font-size:12px;font-weight:400}
 .cn-opt input:checked+span{border-color:var(--brand);background:var(--brand-2);box-shadow:0 0 0 2px var(--brand-2)}.cn-opt input:focus-visible+span{outline:3px solid var(--brand);outline-offset:2px}
-.cn-pay{border-left:4px solid #F59E0B}.cn-pay.ok{border-left-color:#16A34A}.cn-pay>b{display:flex;align-items:center;gap:8px;font-size:16px}.cn-pay p{margin:8px 0}.cn-pay .btn.big{margin:10px 0;text-decoration:none}
+.cn-pay{border:1px solid #FDE68A}.cn-pay.ok{border-color:#86EFAC;background:#F0FDF4}.cn-pay>b{display:flex;align-items:center;gap:8px;font-size:16px}.cn-pay p{margin:8px 0}.cn-pay .btn.big{margin:10px 0;text-decoration:none}
 .cn-qrpay{margin:6px 0 12px}.cn-qrpay summary{cursor:pointer;color:var(--brand);font-weight:600;font-size:14px}.cn-qrpay img{display:block;margin:10px auto;border:1px solid var(--line);border-radius:10px;background:#fff}.cn-qrpay div{text-align:center}
 .cn-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.cn-b{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;background:#F3F4F6;color:#374151}
 .cn-b.unpaid{background:#FEF3C7;color:#92400E}.cn-b.claimed{background:#DBEAFE;color:#1E40AF}.cn-b.paid{background:#DCFCE7;color:#166534}.cn-b.del{background:#EDE9FE;color:#5B21B6}
@@ -1299,3 +1299,5 @@ dialog.cn-odlg .cn-oh{padding-right:46px}
 #cnutrf .cn-utrrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex-direction:initial}#cnutrf .cn-utrrow input{grid-column:1/-1;width:100%;box-sizing:border-box;margin:0}#cnutrf .cn-utrrow .btn{width:100%;margin:0}
 #cnutrf .cn-utrrow:not(:has(#cnutrp)) .btn{grid-column:1/-1}
 .cn-upiapps .btn{white-space:nowrap;padding-inline:8px}
+.cn-pay>b svg{color:#D97706}.cn-pay.ok>b svg{color:#16A34A}dialog.cn-odlg .cn-oc{border-left:0}
+.cn-upiapps{display:flex;flex-wrap:wrap}.cn-upiapps .btn{flex:1 1 0}.cn-upiapps .btn:first-child{flex-basis:100%}
