@@ -6,6 +6,7 @@ Service desk for the St. Mary's Group campuses. Requestors raise and track ticke
 - **Service providers**: ticket cards, hold / resume / close / reject / transfer with notes, SLA clock on working hours (09:00–17:00, Mon–Sat by default), hold reasons with their own limits, points.
 - **Admins**: campuses, services with form types and question builder, people (add, reset password, deactivate), SLA & points, attention list, reports, audit log.
 - **Tele-callers (Leads)**: enquiries from the campus WhatsApp bot (and old ones from a CSV export) on a To call list. Call, WhatsApp, log how it went and the next call; reports per tele-caller. See [Leads from the WhatsApp bot](#leads-from-the-whatsapp-bot-tele-callers).
+- **Accounts** (optional, off until `ACCOUNTS_ON=1`): the St. Mary's Voucher System (vouchers, on-account, cash book, vendor ledger) at `/accounts/`, unchanged, on this server's Postgres. See [docs/accounts.md](docs/accounts.md).
 - **Email**: sent through a Power Automate HTTP flow from the Digital Services mailbox, with an editable template for each step (progress tracker, ticket details, the latest updates as one joined timeline).
 
 Stack: Node.js 24, Express, PostgreSQL (`pg`), plain JavaScript front end. The database holds everything except uploaded photos, which live in `data/uploads/`. Photos are kept as JPEG, PNG, GIF or WebP so every browser and email app shows them: the app shrinks photos to JPEG (at most 1920 px) on the phone before upload, and the server turns HEIC photos (iPhone and many Android cameras) into JPEG with `heic-decode`, which needs nothing installed on the server. The schema is created automatically on start.
@@ -291,6 +292,7 @@ Rollback: switch **Mail desk** off for the campus (Tenants → Features). For th
 ```bash
 npm test
 npm run test:mail   # the mail desk, with stand-ins for Microsoft 365 and an AI provider
+npm run test:accounts   # Accounts (the voucher system at /accounts/), see docs/accounts.md
 ```
 
 Needs a local Postgres where you can create databases (default `postgres://localhost/postgres`; override with `TEST_DATABASE_URL`). Starts ONE Desk on a throwaway database, dropped afterwards (no email flow connected, so nothing is sent), runs every role's flow through the API — first-run setup, campuses, services and form types, raising and tracking tickets, hold / close / reject / transfer / reopen, points, escalation, emails and templates, people and password resets, campus isolation, the canteen, and Leads (every bot format, the tele-callers' calls, imports, reports), notices, food, replies, the morning brief, Fair Score, sign-in rules — and, when Chrome is installed, loads each screen in headless Chrome and checks for script errors.

@@ -10,6 +10,7 @@ import { polish } from './polish.js';
 import { food, foodService, feedbackIn, summarize, mealsFor, goodChipsOf } from './food.js';
 import { canteen } from './canteen.js';
 import { leads, dropCaller } from './leads.js';
+import { accounts } from './accounts/index.js';
 import { kindOf, heicToJpeg, SHOWN, MIME, docKindOf, DOC_MIME, safeName, jpegClean } from './images.js';
 import { BRAND_DEFAULTS, brandOf, PROVIDER_GUIDE, getSettings, MAIL_EVENTS, loadSettings, mailConfig, eventOn, renderEmail, postToFlow, setSetting, renderTemplate, toText, eventByKey, VARS, sampleVars, unknownVars, templateFor, BLOCKS, forRequestor, maskSecret, HOW_IT_WORKS, cleanBase } from './mailer.js';
 import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './sla.js';
@@ -41,6 +42,8 @@ const cspOf = req => {
     + "img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'self' blob: data:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'";
 };
 app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': cspOf(req) }); next(); });
+// Accounts (the voucher system) at /accounts/ with its own API, when ACCOUNTS_ON=1 (accounts/index.js); off, nothing is added
+await accounts(app);
 // the leads link keeps the body as it came, to check Meta's X-Hub-Signature-256 (leads.js)
 // PostgreSQL can't store a NUL character. JSON writes one as \u0000: note a request that carries it and drop it from the text.
 // Photos and files travel inside the JSON (as data URLs), so signed-in staff and the public routes that take photos accept a

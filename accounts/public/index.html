@@ -1,0 +1,1459 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>St Mary’s Voucher System</title>
+  <link rel="icon" href="assets/logo_smgg.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+  <script src="app.js?v=20261029-navigation-v44" defer></script>
+</head>
+<body>
+<script>
+  if (localStorage.getItem('smv_token')) {
+    document.write('<style>#CP { display: none; }</style>');
+  }
+</script>
+<div id="CP">
+  <h1>Select your College</h1>
+  <p class="subt">Choose the institution to sign in to its voucher system</p>
+  <div class="cpg">
+    <div class="cpc" onclick="selectCollege('smgg')">
+      <div class="cplogo"><img id="CP_LOGO_SMGG" alt="SMGG" src="assets/logo_smgg.png"></div>
+      <h2>St. Mary's Group of Institutions<br>Guntur For Women</h2>
+      <p>Chebrolu, Guntur</p>
+      <button type="button" title="Continue &rarr;">Continue &rarr;</button>
+    </div>
+    <div class="cpc" onclick="selectCollege('smwec')">
+      <div class="cplogo"><img id="CP_LOGO_SMWEC" alt="STMW" src="assets/logo_smwec.jpg"></div>
+      <h2>St. Mary's Women's<br>Engineering College</h2>
+      <p>Budampadu</p>
+      <button type="button" title="Continue &rarr;">Continue &rarr;</button>
+    </div>
+    <div class="cpc" onclick="selectCollege('smhyd')">
+      <div class="cplogo"><img id="CP_LOGO_SMHYD" alt="SMHYD" src="assets/logo_smgg.png"></div>
+      <h2>St. Mary's Engineering<br>College, Hyderabad</h2>
+      <p>Deshmukhi, Hyderabad</p>
+      <button type="button" title="Continue &rarr;">Continue &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- LOGIN / SIGNUP -->
+<div id="LS" style="display:none">
+<div class="lc">
+  <div class="llogo">
+    <div class="lcrest" style="overflow:hidden;padding:0;background:transparent;border:3px solid #B8960C"><img id="LS_COLLEGE_LOGO" src="assets/logo_smgg.png" width="68" height="68" style="object-fit:cover;border-radius:50%;display:block"></div>
+    <h1 id="LS_COLLEGE_LABEL">St. Mary's Group Of Institutions Guntur For Women</h1>
+    <p>Voucher Entry System &middot; Secured Admin Portal</p>
+    <p style="margin-top:8px"><a href="javascript:backToPicker()" style="font-size:11px;color:#8B2535;text-decoration:underline;cursor:pointer">&larr; Switch College</a></p>
+  </div>
+  <!-- Tab switcher -->
+  <div style="display:flex;gap:0;margin-bottom:1.4rem;border-radius:8px;overflow:hidden;border:1.5px solid var(--G200)">
+    <button id="TAB_LOGIN" onclick="switchAuthTab('login')" style="flex:1;padding:9px;font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer;border:none;background:var(--M);color:#fff;transition:background .2s" title="Sign In">Sign In</button>
+    <button id="TAB_SIGNUP" onclick="switchAuthTab('signup')" style="flex:1;padding:9px;font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer;border:none;background:var(--G100);color:var(--G800);transition:background .2s" title="Sign Up">Sign Up</button>
+    <button id="TAB_RESET" onclick="switchAuthTab('reset')" style="flex:1;padding:9px;font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer;border:none;background:var(--G100);color:var(--G800);transition:background .2s" title="Reset">Reset</button>
+  </div>
+  <!-- LOGIN PANEL -->
+  <div id="PANEL_LOGIN">
+    <div class="fg">
+      <label>Admin Username</label>
+      <input type="text" id="LU" placeholder="SuperAdmin / Baji / admin2 / admin3" onkeydown="if(event.key==='Enter')doLogin()">
+    </div>
+    <div class="fg">
+      <label>Password</label>
+      <input type="password" id="LP" placeholder="Enter password" onkeydown="if(event.key==='Enter')doLogin()">
+    </div>
+    <button class="lbtn" onclick="doLogin()" title="Sign In">Sign In</button>
+    <div class="lerr" id="LE">Invalid credentials. Please try again.</div>
+    <div class="lhint" id="LH" style="margin-top:.8rem;font-size:11px;color:var(--G600);text-align:center;display:none"></div>
+  </div>
+  <!-- SIGNUP PANEL -->
+  <div id="PANEL_SIGNUP" style="display:none">
+    <div class="fg">
+      <label>Choose Username</label>
+      <select id="SU" style="width:100%;padding:10px 13px;border:1.5px solid var(--G200);border-radius:8px;font-size:13px;font-family:'Inter',sans-serif;background:var(--G50);color:var(--T)">
+        <option value="">-- Select username --</option>
+        <option value="admin1">admin1</option>
+        <option value="admin2">admin2</option>
+        <option value="admin3">admin3</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label>New Password</label>
+      <input type="password" id="SP" placeholder="Choose a password (min 6 chars)" onkeydown="if(event.key==='Enter')doSignup()">
+    </div>
+    <div class="fg">
+      <label>Confirm Password</label>
+      <input type="password" id="SP2" placeholder="Re-enter password" onkeydown="if(event.key==='Enter')doSignup()">
+    </div>
+    <button class="lbtn" onclick="doSignup()" title="Create Account">Create Account</button>
+    <div class="lerr" id="SE" style="display:none"></div>
+    <div style="font-size:10px;color:var(--G400);text-align:center;margin-top:.8rem">Only 3 accounts allowed (admin1, admin2, admin3).</div>
+  </div>
+  <!-- RESET PASSWORD PANEL -->
+  <div id="PANEL_RESET" style="display:none">
+    <div style="font-size:11px;color:var(--G600);background:var(--G50);border:1px solid var(--G200);border-radius:6px;padding:8px;margin-bottom:.8rem">🔒 Only <b>admin1</b> can reset passwords. Resetting <b>admin1</b>'s own password does <b>not</b> require the previous password. Resetting admin2/admin3 requires admin1's current password.</div>
+    <div class="fg">
+      <label>admin1 Password (authorization)</label>
+      <input type="password" id="RAP" placeholder="Enter admin1's current password" onkeydown="if(event.key==='Enter')doResetPassword()">
+    </div>
+    <div class="fg">
+      <label>Reset password for</label>
+      <select id="RU" style="width:100%;padding:10px 13px;border:1.5px solid var(--G200);border-radius:8px;font-size:13px;font-family:'Inter',sans-serif;background:var(--G50);color:var(--T)">
+        <option value="">-- Select username --</option>
+        <option value="admin1">admin1</option>
+        <option value="admin2">admin2</option>
+        <option value="admin3">admin3</option>
+      </select>
+    </div>
+    <div class="fg">
+      <label>New Password</label>
+      <input type="password" id="RP" placeholder="Choose a new password (min 6 chars)" onkeydown="if(event.key==='Enter')doResetPassword()">
+    </div>
+    <div class="fg">
+      <label>Confirm New Password</label>
+      <input type="password" id="RP2" placeholder="Re-enter new password" onkeydown="if(event.key==='Enter')doResetPassword()">
+    </div>
+    <button class="lbtn" onclick="doResetPassword()" title="Reset Password">Reset Password</button>
+    <div class="lerr" id="RE" style="display:none"></div>
+    <div id="RH" style="font-size:11px;color:var(--G600);text-align:center;margin-top:.8rem;display:none"></div>
+  </div>
+</div>
+</div>
+
+<!-- APP -->
+<div id="APP">
+<div class="tb">
+  <div class="tbl">
+    <div class="tbcrest" style="overflow:hidden;padding:0;background:transparent"><img src="assets/logo_smgg.png" width="34" height="34" style="object-fit:cover;border-radius:50%;display:block"></div>
+    <div><h2 id="APP_HEADING">St. Mary's Institutions</h2><p>Voucher Entry System</p></div>
+  </div>
+   <div class="tbr">
+     <span class="ubadge" id="UB">Super Admin</span>
+     <span class="linkpill" id="CSWPILL" onclick="switchCollegeCtx()" title="Switch between permitted colleges" style="display:none;cursor:pointer">🔁 <span id="CSWLBL">Switch to STMW</span></span>
+     <span class="linkpill" id="XLPILL" onclick="linkExcelFile()" title="Link an Excel file so Save writes back into it">📎 Link Excel</span>
+     <button class="lobtn" onclick="logout()" title="Sign Out">Sign Out</button>
+   </div>
+</div>
+<div class="body">
+  <nav class="sb" id="SIDEBAR">
+    <div class="ns" id="A1NAV" style="display:none">
+      <p>Overview</p>
+      <a href="#dashboard" class="ni" onclick="show('dashboard'); return false;" id="ni-dashboard" title="Dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        Dashboard
+      </a>
+      <a href="#analytics" class="ni" onclick="show('analytics'); return false;" id="ni-analytics" title="Analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22,12 18,12 15,21 9,3 6,12 2,12"/></svg>
+        Analytics
+      </a>
+      <a href="#vouchers" class="ni" onclick="show('vouchers'); return false;" id="ni-vouchers" title="All Vouchers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>
+        All Vouchers
+      </a>
+      <a href="#vendorledger" class="ni" onclick="show('vendorledger'); return false;" id="ni-vendorledger" title="Vendor Ledger">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M6.5 17L20 17"/><line x1="10" y1="7" x2="16" y2="7"/><line x1="10" y1="11" x2="16" y2="11"/></svg>
+        Vendor Ledger
+      </a>
+    </div>
+    <!-- admin2/admin3 nav -->
+    <div class="ns" id="A2NAV" style="display:none">
+      <p>Overview</p>
+      <a href="#mydashboard" class="ni" onclick="show('mydashboard'); return false;" id="ni-mydashboard" title="My Dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        My Dashboard
+      </a>
+      <a href="#myvouchers" class="ni" onclick="show('myvouchers'); return false;" id="ni-myvouchers" title="My Vouchers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>
+        My Vouchers
+      </a>
+      <a href="#vouchers" class="ni" onclick="show('vouchers'); return false;" id="ni-vouchers-a2" title="All Vouchers" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>
+        All Vouchers
+      </a>
+      <a href="#vendorledger" class="ni" onclick="show('vendorledger'); return false;" id="ni-vendorledger-a2" title="Vendor Ledger">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M6.5 17L20 17"/><line x1="10" y1="7" x2="16" y2="7"/><line x1="10" y1="11" x2="16" y2="11"/></svg>
+        Vendor Ledger
+      </a>
+    </div>
+    <div class="ns">
+      <p>Create</p>
+      <a href="#create" class="ni" onclick="show('create'); return false;" id="ni-create" title="New Voucher">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+        New Voucher
+      </a>
+      <a href="#vendor" class="ni" onclick="show('vendor'); return false;" id="ni-vendor" title="Vendor Form">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Vendor Form
+      </a>
+      <a href="#vendorledger" class="ni" onclick="show('vendorledger'); return false;" id="ni-vendorledger-create" title="Vendor Ledger">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M6.5 17L20 17"/><line x1="10" y1="7" x2="16" y2="7"/><line x1="10" y1="11" x2="16" y2="11"/></svg>
+        Vendor Ledger
+      </a>
+    </div>
+    <div class="ns">
+      <p>Export &amp; Reports</p>
+      <button class="ni" onclick="openCashBookModal()" id="ni-cash-book" title="📒 Cash Book">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M6.5 17L20 17"/><line x1="9" y1="7" x2="15" y2="7"/><line x1="9" y1="11" x2="15" y2="11"/></svg>
+        Cash Book
+      </button>
+      <button class="ni" onclick="doExcel()" id="ni-export" title="Export Excel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17,8 12,3 7,8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Export Excel
+      </button>
+      <button class="ni" onclick="exportLedger()" id="ni-export-ledger" title="Ledger Report">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M6.5 17L20 17"/></svg>
+        Ledger Report
+      </button>
+    </div>
+    <div class="ns">
+      <p>Settings</p>
+      <a href="#printersetup" class="ni" onclick="show('printersetup'); return false;" id="ni-printersetup" title="Printer Setup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6,9 6,2 18,2 18,9"/><path d="M6,18H4a2,2,0,0,1-2-2V11a2,2,0,0,1,2-2H20a2,2,0,0,1,2,2v5a2,2,0,0,1-2,2H18"/><rect x="6" y="14" width="12" height="8"/></svg>
+        Printer Setup
+      </a>
+    </div>
+  </nav>
+
+  <main class="mc">
+    <!-- DASHBOARD -->
+    <div class="sec" id="sec-dashboard">
+      <div class="ph" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div><h1>Dashboard</h1><p id="DD">Loading...</p></div>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <div style="position:relative;display:inline-block;width:110px;">
+            <input type="text" id="DBF_DISPLAY" class="inp" style="width:100%; font-size:12px; padding:6px; margin:0; background:#fff; text-align:center; box-sizing:border-box;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('DBF')">
+            <input type="date" id="DBF" style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;" onchange="syncDateFilterDisplay('DBF');renderDash()">
+          </div>
+          <span style="font-size:12px; font-weight:600; color:var(--T);">TO</span>
+          <div style="position:relative;display:inline-block;width:110px;">
+            <input type="text" id="DBT_DISPLAY" class="inp" style="width:100%; font-size:12px; padding:6px; margin:0; background:#fff; text-align:center; box-sizing:border-box;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('DBT')">
+            <input type="date" id="DBT" style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;" onchange="syncDateFilterDisplay('DBT');renderDash()">
+          </div>
+          <button class="btn bs" style="padding:6px 12px; font-size:12px;" onclick="document.getElementById('DBF').value='';document.getElementById('DBT').value='';renderDash()" title="Clear">Clear</button>
+          <button class="btn bp bsm" style="padding:6px 14px; font-size:12px;" onclick="show('vendorledger')" title="Open Vendor Ledger Report">📒 Vendor Ledger</button>
+        </div>
+      </div>
+      <div class="sg" id="SG"></div>
+      <div class="card">
+        <div class="ch"><span class="ct">Recent Vouchers</span>
+          <button class="btn bs bsm" onclick="show('vouchers')" title="View All →">View All →</button>
+        </div>
+        <div class="twrap"><table>
+          <thead><tr><th>Date</th><th>Type</th><th>Account</th><th>Head</th><th>Payment Mode</th><th>Amount</th><th>Action</th></tr></thead>
+          <tbody id="RB"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- ANALYTICS -->
+    <div class="sec" id="sec-analytics">
+      <div class="ph"><h1>Analytics</h1><p>Expenditure insights & voucher trends</p></div>
+      <div class="ag">
+        <div class="ac"><h3>Top Heads by Amount</h3><div id="HC"></div></div>
+        <div class="ac"><h3>Voucher Type Split</h3><div id="TC"></div></div>
+      </div>
+      <div class="ac" style="margin-bottom:1.4rem"><h3>Monthly Volume</h3><div id="MC"></div></div>
+    </div>
+
+    <!-- CREATE -->
+        <!-- MY DASHBOARD (admin2/admin3) -->
+    <div class="sec" id="sec-mydashboard">
+      <div class="ph" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <div><h1 id="MDB_TITLE">My Dashboard</h1><p id="MDD">Loading...</p></div>
+        <div style="display:flex; gap:10px; align-items:center;">
+          <div style="position:relative;display:inline-block;width:110px;">
+            <input type="text" id="MDBF_DISPLAY" class="inp" style="width:100%; font-size:12px; padding:6px; margin:0; background:#fff; text-align:center; box-sizing:border-box;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('MDBF')">
+            <input type="date" id="MDBF" style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;" onchange="syncDateFilterDisplay('MDBF');renderMyDash()">
+          </div>
+          <span style="font-size:12px; font-weight:600; color:var(--T);">TO</span>
+          <div style="position:relative;display:inline-block;width:110px;">
+            <input type="text" id="MDBT_DISPLAY" class="inp" style="width:100%; font-size:12px; padding:6px; margin:0; background:#fff; text-align:center; box-sizing:border-box;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('MDBT')">
+            <input type="date" id="MDBT" style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;" onchange="syncDateFilterDisplay('MDBT');renderMyDash()">
+          </div>
+          <button class="btn bs" style="padding:6px 12px; font-size:12px;" onclick="document.getElementById('MDBF').value='';document.getElementById('MDBT').value='';renderMyDash()" title="Clear">Clear</button>
+          <button class="btn bp bsm" style="padding:6px 14px; font-size:12px;" onclick="show('vendorledger')" title="Open Vendor Ledger Report">📒 Vendor Ledger</button>
+        </div>
+      </div>
+      <div class="sg" id="MSG"></div>
+      <div class="card">
+        <div class="ch"><span class="ct">My Recent Vouchers</span>
+          <button class="btn bs bsm" onclick="show('myvouchers')" title="View All →">View All →</button>
+        </div>
+        <div class="twrap"><table>
+          <thead><tr><th>Date</th><th>Type</th><th>Account</th><th>Head</th><th>Payment Mode</th><th>Cash Amount</th><th>Cheque Amount</th><th>Credit</th><th>Action</th></tr></thead>
+          <tbody id="MRB"></tbody>
+        </table></div>
+      </div>
+    </div>
+
+    <!-- MY VOUCHERS (admin2/admin3) -->
+    <div class="sec" id="sec-myvouchers">
+      <div class="ph"><h1 id="MVT_TITLE">My Vouchers</h1><p>Your vouchers — search, filter, print</p></div>
+      <div class="sb2">
+        <input type="text" id="MSQ" placeholder="Search party, phone, status...">
+        <div class="date-filter-field">
+          <input type="text" id="MSDF_DISPLAY" class="date-filter-display" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('MSDF')" title="From date (DD/MM/YYYY)">
+          <input type="date" id="MSDF" class="date-filter-native" onchange="syncDateFilterDisplay('MSDF')" tabindex="-1" aria-hidden="true">
+          <button type="button" class="date-filter-button" onclick="openDateFilterPicker('MSDF')" aria-label="Select from date">📅</button>
+        </div>
+        <div class="date-filter-field">
+          <input type="text" id="MSDT_DISPLAY" class="date-filter-display" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('MSDT')" title="To date (DD/MM/YYYY)">
+          <input type="date" id="MSDT" class="date-filter-native" onchange="syncDateFilterDisplay('MSDT')" tabindex="-1" aria-hidden="true">
+          <button type="button" class="date-filter-button" onclick="openDateFilterPicker('MSDT')" aria-label="Select to date">📅</button>
+        </div>
+        <select id="MFT2">
+          <option value="">All Types</option>
+          <option value="debit">Debit</option>
+          <option value="onaccount">On- Account</option>
+          <option value="credit">Credit</option>
+        </select>
+        <select id="M_OA_STATUS" onchange="handleOAStatusChange(this, 'my')" title="Filter by On Account Status">
+          <option value="">All OA Statuses</option>
+          <option value="pending">OA - Pending</option>
+          <option value="cleared">OA - Cleared</option>
+        </select>
+        <select id="MFH"><option value="">All Heads</option></select>
+        <select id="MFM">
+          <option value="">All Payment Modes</option>
+          <option value="Cash">Cash</option>
+          <option value="Cheque">Cheque</option>
+          <option value="NEFT">NEFT</option>
+          <option value="RTGS">RTGS</option>
+          <option value="UPI">UPI</option>
+          <option value="DD">DD</option>
+          <option value="PhonePe">PhonePe</option>
+        </select>
+        <button class="btn bp bsm" type="button" onclick="renderMyVT()" title="Submit">Submit</button>
+        <button class="btn bs bsm" type="button" onclick="clearMyVoucherFilters()" title="Clear Filters">Clear Filters</button>
+        <button class="btn bg bsm" onclick="doExcelMine()" title="📥 Export My Excel">📥 Export My Excel</button>
+        <button class="btn bp bsm" onclick="openCashBookModal('mine')" title="📒 Cash Book">📒 Cash Book</button>
+      </div>
+      <div class="twrap">
+        <table><thead><tr>
+          <th>Date</th><th>Type</th><th>Status</th><th>Party/Account</th><th>Head</th><th>Payment Mode</th><th>Cash Amount</th><th>Cheque Amount</th><th>Credit</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="MVTB"></tbody></table>
+      </div>
+      <div id="MVC" style="margin-top:8px;font-size:11.5px;color:var(--G600)"></div>
+      <div id="MVT_EMPTY" style="text-align:center;padding:2rem;color:var(--G400);display:none">No vouchers found.</div>
+    </div>
+
+    <div class="sec" id="sec-create">
+      <div class="create-nav-tabs">
+        <button type="button" class="create-nav-tab active" onclick="show('create'); return false;">
+          💳 New Voucher
+        </button>
+        <button type="button" class="create-nav-tab" onclick="show('vendor'); return false;">
+          🏢 Vendor Form
+        </button>
+        <button type="button" class="create-nav-tab" onclick="show('vendorledger'); return false;">
+          📒 Vendor Ledger
+        </button>
+      </div>
+      <div class="ph" style="margin-bottom:.8rem"><h1 style="font-size:20px">New Voucher</h1><p>Select voucher type and fill in details</p></div>
+      <div class="vtg">
+        <div class="vtc sel" onclick="selVT('debit')" data-t="debit" role="button" tabindex="0" aria-controls="R_debit" aria-selected="true" title="Debit Voucher — payment made">
+          <div class="vi vi-debit">💳</div>
+          <div class="vtc-body">
+            <h3>Debit Voucher</h3>
+            <p>St. Mary's — payment made</p>
+          </div>
+        </div>
+        <div class="vtc" onclick="selVT('onaccount')" data-t="onaccount" role="button" tabindex="0" aria-controls="R_onaccount" aria-selected="false" title="On-Account Voucher — account transaction">
+          <div class="vi vi-onaccount">🔄</div>
+          <div class="vtc-body">
+            <h3>On- Account Voucher</h3>
+            <p>St. Mary's — account transaction</p>
+          </div>
+        </div>
+        <div class="vtc" onclick="selVT('credit')" data-t="credit" role="button" tabindex="0" aria-controls="R_credit" aria-selected="false" title="Credit Voucher — money received">
+          <div class="vi vi-credit">🧾</div>
+          <div class="vtc-body">
+            <h3>Credit Voucher</h3>
+            <p>St. Mary's — money received</p>
+          </div>
+        </div>
+        <div class="vtc vtc-action" onclick="show('vendor'); return false;" data-t="vendor" role="button" tabindex="0" title="Vendor Form — Register & manage vendor master">
+          <div class="vi vi-vendor">🏢</div>
+          <div class="vtc-body">
+            <h3>Vendor Form</h3>
+            <p>Vendor details &amp; agreements</p>
+          </div>
+        </div>
+        <div class="vtc vtc-action" onclick="show('vendorledger'); return false;" data-t="vendorledger" role="button" tabindex="0" title="Vendor Ledger — Track agreements, balances & payments">
+          <div class="vi" style="background:#FEF3C7;color:#D97706;border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-size:16px;margin-bottom:4px;">📒</div>
+          <div class="vtc-body">
+            <h3>Vendor Ledger</h3>
+            <p>Balances &amp; statements</p>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="ch">
+          <span class="ct" id="FT">Debit Voucher</span>
+          <button class="btn bs bsm" onclick="resetF()" title="Clear Form">Clear Form</button>
+        </div>
+        <div class="fr f">
+          <div class="fi"><label>Date *</label>
+            <div class="date-filter-field" style="width:100%;">
+              <input type="text" id="f_date_DISPLAY" class="date-filter-display" style="width:100%;background:#fff;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('f_date')" title="Select Date (DD/MM/YYYY)">
+              <input type="date" id="f_date" class="date-filter-native" onchange="syncDateFilterDisplay('f_date')" tabindex="-1" aria-hidden="true">
+              <button type="button" class="date-filter-button" onclick="openDateFilterPicker('f_date')" aria-label="Select date">📅</button>
+            </div>
+          </div>
+          <div class="fi"><label>College / Institution *</label>
+            <select id="f_college">
+              <option value="smgg">St. Mary's Group of Institutions Guntur (Chebrolu)</option>
+              <option value="smwec">St. Mary's Women's Engineering College, Budampadu</option>
+              <option value="smhyd">St. Mary's Engineering College, Hyderabad (Deshmukhi)</option>
+            </select></div>
+        </div>
+        <!-- CREDIT fields -->
+        <div id="R_credit" style="display:none">
+          <!-- fc_head hidden with fixed value so backend validation passes -->
+          <input type="hidden" id="fc_head" value="Credit">
+          <div class="fr t">
+            <div class="fi"><label>Credit</label>
+              <input type="text" id="fc_acname" value="Credit" readonly style="background:#f0ede8;color:#555"></div>
+            <div class="fi"><label>Received From *</label>
+              <input type="text" id="fc_from" placeholder="Name of the person"></div>
+            <div class="fi"><label>Amount (Rs.) *</label>
+              <input type="number" id="fc_amt" placeholder="e.g. 5000" oninput="autoWords('fc_amt','fc_words')"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Rupees (In Words) — auto filled</label>
+              <input type="text" id="fc_words" placeholder="Auto-filled from amount" readonly style="background:#f0ede8;color:#555"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Towards (Purpose) *</label>
+              <textarea id="fc_towards" placeholder="Purpose of receipt" style="min-height:42px"></textarea></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Block <a href="javascript:void(0)" onclick="addNewBlock('credit')" class="admin-only-add add-new-btn">+ Add New</a></label>
+              <input type="text" id="fc_block" placeholder="Enter or select block" list="DL_BLOCKS"></div>
+          </div>
+          <div class="fr">
+            <div class="fi"><label>Mode</label>
+              <select id="fc_mode"><option>Cash</option><option>Cheque</option><option>NEFT</option><option>RTGS</option><option>UPI</option><option>DD</option><option>PhonePe</option></select></div>
+            <div class="fi"><label>Cheque / Ref No.</label>
+              <input type="text" id="fc_cheque" placeholder="Cheque or reference no."></div>
+          </div>
+        </div>
+        <!-- DEBIT fields -->
+        <div id="R_debit">
+          <div class="fr t">
+            <div class="fi"><label>Debit A/c <a href="javascript:void(0)" onclick="addNewHead('debit')" class="admin-only-add add-new-btn">+ Add New</a></label>
+              <input type="text" id="fd_head" placeholder="Enter account head" list="DL_HEADS" onblur="if(typeof checkNewHead==='function') checkNewHead(this)"></div>
+            <div class="fi"><label>Paid To *</label>
+              <input type="text" id="fd_paidto" placeholder="Name of receiver" list="DL_VENDORS">
+            </div>
+            <div class="fi"><label>Amount (Rs.) *</label>
+              <input type="number" id="fd_amt" placeholder="e.g. 5000" oninput="autoWords('fd_amt','fd_words');if(typeof onDebitAmountInput==='function')onDebitAmountInput();" onpaste="if(typeof handleAmountPaste==='function')handleAmountPaste(event,'fd_amt','fd_words')"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Rupees (In Words) — auto filled</label>
+              <input type="text" id="fd_words" readonly style="background:#f0ede8;color:#555"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Towards (Purpose) *</label>
+              <textarea id="fd_towards" placeholder="Purpose of payment" style="min-height:42px"></textarea></div>
+          </div>
+          <div class="fr f">
+            <div class="fi">
+              <label style="display:flex;align-items:center;justify-content:space-between;">
+                <span>Link to Vendor Agreement (Optional)</span>
+                <span style="font-size:11px;font-weight:normal;color:#64748b;">Select only if paying against a specific contract</span>
+              </label>
+              <select id="fd_vendor_id" onchange="if(typeof onDebitAgreementSelectChange==='function')onDebitAgreementSelectChange(this)">
+                <option value="">-- No Agreement (General / Daily NMR / Non-Contract Payment) --</option>
+              </select>
+              <div id="FD_VENDOR_INFO_BANNER" style="display:none;margin-top:6px;"></div>
+            </div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Block <a href="javascript:void(0)" onclick="addNewBlock('debit')" class="admin-only-add add-new-btn">+ Add New</a></label>
+              <input type="text" id="fd_block" placeholder="Enter or select block" list="DL_BLOCKS"></div>
+          </div>
+          <div class="fr">
+            <div class="fi"><label>Mode</label>
+              <select id="fd_mode"><option>Cash</option><option>Cheque</option><option>NEFT</option><option>RTGS</option><option>UPI</option><option>DD</option><option>PhonePe</option></select></div>
+            <div class="fi"><label>Cheque / Ref No.</label>
+              <input type="text" id="fd_cheque" placeholder="Cheque or reference no."></div>
+          </div>
+        </div>
+        <!-- ON ACCOUNT fields -->
+        <div id="R_onaccount" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding:8px 12px;background:#f0f9ff;border:1.5px solid #bae6fd;border-radius:8px;">
+            <span style="font-size:12px;color:#0369a1;font-weight:600;">💡 On-Account: Easily copy &amp; paste receiver, phone &amp; amount details</span>
+            <button type="button" class="btn bs bsm" onclick="pasteOnAccountVoucherDetails()" style="font-size:11.5px;padding:3px 10px;background:#fff;" title="Paste voucher details from clipboard">📋 Paste Details</button>
+          </div>
+          <div class="fr t">
+            <div class="fi"><label>On account</label>
+              <input type="text" id="fo_head" value="On Account" readonly style="background:#f0ede8;color:#555"></div>
+            <div class="fi"><label>Paid To *</label>
+              <input type="text" id="fo_paidto" placeholder="Name of receiver" list="DL_VENDORS"></div>
+            <div class="fi"><label>Amount (Rs.) *</label>
+              <input type="number" id="fo_amt" placeholder="e.g. 5000" oninput="autoWords('fo_amt','fo_words')" onpaste="if(typeof handleAmountPaste==='function')handleAmountPaste(event,'fo_amt','fo_words')"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Rupees (In Words) — auto filled</label>
+              <input type="text" id="fo_words" readonly style="background:#f0ede8;color:#555"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Towards (Purpose) *</label>
+              <textarea id="fo_towards" placeholder="Purpose of transaction" style="min-height:42px"></textarea></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Receiver Phone Number *</label>
+              <input type="tel" id="fo_phone" maxlength="30" placeholder="Phone number of receiver" list="DL_PHONES" oninput="if(typeof onPhoneSelected==='function') onPhoneSelected(this.value)" onpaste="if(typeof handlePhonePaste==='function')handlePhonePaste(event,'fo_phone')"></div>
+          </div>
+          <div class="fr f">
+            <div class="fi"><label>Block <a href="javascript:void(0)" onclick="addNewBlock('onaccount')" class="admin-only-add add-new-btn">+ Add New</a></label>
+              <input type="text" id="fo_block" placeholder="Enter or select block" list="DL_BLOCKS"></div>
+          </div>
+          <div class="fr">
+            <div class="fi"><label>Mode</label>
+              <select id="fo_mode"><option>Cash</option><option>Cheque</option><option>NEFT</option><option>RTGS</option><option>UPI</option><option>DD</option><option>PhonePe</option></select></div>
+            <div class="fi"><label>Cheque / Ref No.</label>
+              <input type="text" id="fo_ref" placeholder="Reference no."></div>
+          </div>
+        </div>
+        <!-- Common bottom -->
+        <div class="fr" style="margin-top:.5rem">
+          <div class="fi"><label>Prepared By (Admin)</label>
+            <input type="text" id="f_prep" placeholder="Name of admin preparing"></div>
+          <div class="fi"><label>Checked By</label>
+            <input type="text" id="f_chk" placeholder="Checked by"></div>
+        </div>
+        <div class="fr f">
+          <div class="fi"><label>Remarks / Narration</label>
+            <textarea id="f_rem" placeholder="Additional remarks (optional)"></textarea></div>
+        </div>
+        <div class="bg-btn">
+          <button class="btn bp" onclick="saveV()" title="💾 Save Voucher">💾 Save Voucher</button>
+          <button class="btn bg" onclick="previewV()" title="🖨 Preview & Print">🖨 Preview & Print</button>
+          <button class="btn bs" onclick="resetF()" title="↺ Reset">↺ Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- VENDOR FORM -->
+    <div class="sec" id="sec-vendor">
+      <div class="create-nav-tabs">
+        <button type="button" class="create-nav-tab" onclick="show('create'); return false;">
+          💳 New Voucher
+        </button>
+        <button type="button" class="create-nav-tab active" onclick="show('vendor'); return false;">
+          🏢 Vendor Form
+        </button>
+        <button type="button" class="create-nav-tab" onclick="show('vendorledger'); return false;">
+          📒 Vendor Ledger
+        </button>
+      </div>
+
+      <div class="vendor-form-wrapper" id="CARD_VENDOR_FORM">
+        <!-- Title Header -->
+        <div style="text-align:center;margin-bottom:1.6rem;">
+          <h1 style="font-family:'Inter',sans-serif;font-size:26px;font-weight:800;color:#002D72;letter-spacing:0.8px;margin-bottom:4px;">VENDOR FORM</h1>
+          <p style="color:#555;font-size:13px;">Enter vendor details. Vendor ID will be generated automatically.</p>
+        </div>
+
+        <input type="hidden" id="f_v_college" value="smgg">
+
+        <!-- 1. VENDOR INFORMATION -->
+        <div class="vendor-sec-block">
+          <div class="vendor-sec-tag">1. VENDOR INFORMATION</div>
+          <div class="fr">
+            <div class="fi">
+              <label>Vendor ID (Auto Generated)</label>
+              <input type="text" id="f_v_id" value="V00001" readonly style="background:#f1f5f9;color:#334155;font-weight:700;font-family:monospace;letter-spacing:1px;">
+            </div>
+            <div class="fi">
+              <label>Vendor Company Name *</label>
+              <input type="text" id="f_v_company" placeholder="Enter vendor company name" list="DL_VENDORS">
+            </div>
+          </div>
+          <div class="fr">
+            <div class="fi">
+              <label>Vendor Name *</label>
+              <input type="text" id="f_v_name" placeholder="Enter vendor name">
+            </div>
+            <div class="fi">
+              <label>Vendor Phone Number *</label>
+              <input type="tel" id="f_v_phone" maxlength="15" placeholder="Enter 10 digit mobile number">
+            </div>
+          </div>
+          <div class="fr t">
+            <div class="fi">
+              <label>Vendor PAN Number *</label>
+              <input type="text" id="f_v_pan" maxlength="10" placeholder="Enter PAN number (e.g. ABCDE1234F)" style="text-transform:uppercase;font-family:monospace;font-weight:600;">
+            </div>
+            <div class="fi">
+              <label>Vendor Aadhaar Number</label>
+              <input type="text" id="f_v_aadhaar" maxlength="14" placeholder="Enter 12 digit Aadhaar number" style="font-family:monospace;font-weight:600;">
+            </div>
+            <div class="fi">
+              <label>Email Address</label>
+              <input type="email" id="f_v_email" placeholder="Enter email address (optional)">
+            </div>
+          </div>
+          <div class="fr">
+            <div class="fi">
+              <label>Vendor Address</label>
+              <textarea id="f_v_address" placeholder="Enter complete address" style="min-height:65px;"></textarea>
+            </div>
+            <div class="fi">
+              <label>Work Description *</label>
+              <textarea id="f_v_work_desc" placeholder="Enter work description / scope of work" style="min-height:65px;"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. AGREEMENT & ATTACHMENTS -->
+        <div class="vendor-sec-block">
+          <div class="vendor-sec-tag">2. AGREEMENT &amp; ATTACHMENTS</div>
+          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:1.2rem;align-items:start;">
+            <div>
+              <div class="fi" style="margin-bottom:8px;">
+                <label>Vendor Agreement Documents (Upload up to 3 files)</label>
+              </div>
+              <div class="vendor-file-slots-grid">
+                <div id="VENDOR_FILE_SLOT_0" class="vendor-file-slot"></div>
+                <div id="VENDOR_FILE_SLOT_1" class="vendor-file-slot"></div>
+                <div id="VENDOR_FILE_SLOT_2" class="vendor-file-slot"></div>
+              </div>
+            </div>
+            <div>
+              <div class="fr" style="margin-bottom:10px;">
+                <div class="fi">
+                  <label>Agreement Start Date *</label>
+                  <div class="date-filter-field" style="width:100%;">
+                    <input type="text" id="f_v_period_start_DISPLAY" class="date-filter-display" style="width:100%;background:#fff;" placeholder="dd-mm-yyyy" readonly onclick="openDateFilterPicker('f_v_period_start')" title="Agreement Start Date (DD-MM-YYYY)">
+                    <input type="date" id="f_v_period_start" class="date-filter-native" onchange="syncDateFilterDisplay('f_v_period_start')" tabindex="-1" aria-hidden="true">
+                    <button type="button" class="date-filter-button" onclick="openDateFilterPicker('f_v_period_start')" aria-label="Select start date">📅</button>
+                  </div>
+                </div>
+                <div class="fi">
+                  <label>Agreement End Date *</label>
+                  <div class="date-filter-field" style="width:100%;">
+                    <input type="text" id="f_v_period_end_DISPLAY" class="date-filter-display" style="width:100%;background:#fff;" placeholder="dd-mm-yyyy" readonly onclick="openDateFilterPicker('f_v_period_end')" title="Agreement End Date (DD-MM-YYYY)">
+                    <input type="date" id="f_v_period_end" class="date-filter-native" onchange="syncDateFilterDisplay('f_v_period_end')" tabindex="-1" aria-hidden="true">
+                    <button type="button" class="date-filter-button" onclick="openDateFilterPicker('f_v_period_end')" aria-label="Select end date">📅</button>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="vendor-btn-outline" style="flex:1;justify-content:center;padding:7px;" onclick="previewVendorAgreement()">👁 Preview Agreement</button>
+                <button type="button" class="vendor-btn-outline" style="flex:1;justify-content:center;padding:7px;" onclick="resetVendorForm()">✏ Clear / Reset</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. FINANCIAL DETAILS -->
+        <div class="vendor-sec-block">
+          <div class="vendor-sec-tag">3. FINANCIAL DETAILS</div>
+          <div class="fr">
+            <div class="fi">
+              <label>Vendor Amount (Agreed) *</label>
+              <div class="vendor-addon-wrap">
+                <span class="vendor-addon">₹</span>
+                <input type="number" id="f_v_amount" class="vendor-addon-input" placeholder="Enter agreed amount" min="0" step="any" oninput="if(typeof autoWords==='function') autoWords('f_v_amount','f_v_words')">
+              </div>
+              <div style="font-size:11px;color:#64748b;margin-top:3px;">(e.g. ₹ 5,00,000.00)</div>
+            </div>
+            <div class="fi">
+              <label>Amount in Words</label>
+              <input type="text" id="f_v_words" placeholder="Amount in words will appear here automatically" readonly style="background:#f8fafc;color:#475569;font-style:italic;">
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. ADDITIONAL INFORMATION & AUTHORIZATION -->
+        <div class="vendor-sec-block">
+          <div class="vendor-sec-tag">4. ADDITIONAL INFORMATION &amp; AUTHORIZATION</div>
+          <div class="fr t">
+            <div class="fi">
+              <label>GST Number</label>
+              <input type="text" id="f_v_gst" placeholder="Enter GST number (if applicable)" style="text-transform:uppercase;font-family:monospace;">
+            </div>
+            <div class="fi">
+              <label>Bank Account Details</label>
+              <input type="text" id="f_v_bank" placeholder="Enter bank account details (optional)">
+            </div>
+            <div class="fi">
+              <label>Remarks</label>
+              <input type="text" id="f_v_remarks" placeholder="Enter any remarks (optional)">
+            </div>
+          </div>
+          <div class="fr t" style="margin-top:8px;">
+            <div class="fi">
+              <label>Authorized Signatory (Organization) *</label>
+              <input type="text" id="f_v_auth_by" placeholder="e.g. Principal / Secretary / Director">
+            </div>
+            <div class="fi">
+              <label>Signatory Designation</label>
+              <input type="text" id="f_v_auth_role" placeholder="e.g. Principal / AO / Finance Head">
+            </div>
+            <div class="fi">
+              <label>Agreement Place</label>
+              <input type="text" id="f_v_auth_place" placeholder="e.g. Chebrolu / Guntur">
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer Action Bar -->
+        <div class="vendor-action-footer">
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#0284c7;font-weight:500;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#0284c7;color:#fff;font-size:11px;font-weight:bold;">i</span>
+            Fields above will be saved and linked to all debit vouchers.
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="vendor-btn-outline" onclick="resetVendorForm()" title="Cancel / Clear">✕ Cancel</button>
+            <button type="button" class="vendor-btn-outline" onclick="previewVendorAgreement()" title="Preview Agreement">👁 Preview</button>
+            <button type="button" class="vendor-btn-outline" onclick="resetVendorForm()" title="Reset Form">✏ Edit</button>
+            <button type="button" class="vendor-btn-primary" id="BTN_SAVE_VENDOR" onclick="saveVendor()" title="Save Vendor &amp; Generate Agreement">💾 Save Vendor</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- REGISTERED VENDORS LIST CARD -->
+      <div class="card" style="margin-top:1.2rem;">
+        <div class="ch" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <span class="ct">Registered Vendors &amp; Agreements</span>
+            <div id="VENDOR_COUNT_MSG" style="font-size:11px;color:var(--G600);margin-top:2px;">Loading vendors...</div>
+          </div>
+          <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+            <button class="btn bg bsm" onclick="doExportVendorsExcel()" title="📥 Export Vendors Excel">📥 Export Excel</button>
+            <button class="btn bs bsm" onclick="renderVendorsTable()" title="↺ Refresh Table">↺ Refresh</button>
+          </div>
+        </div>
+
+        <!-- Search & Filter Bar -->
+        <div class="sb2" style="margin-bottom:.8rem;">
+          <input type="text" id="VENDOR_SEARCH" placeholder="Search Vendor ID, company, contact person, phone, PAN, Aadhaar, GST..." oninput="renderVendorsTable()">
+          <select id="VENDOR_FILTER_COLLEGE" onchange="renderVendorsTable()">
+            <option value="">All Colleges</option>
+            <option value="smgg">SMGG (Chebrolu)</option>
+            <option value="smwec">SMWEC (Budampadu)</option>
+            <option value="smhyd">SMHYD (Hyderabad)</option>
+          </select>
+          <button class="btn bs bsm" onclick="document.getElementById('VENDOR_SEARCH').value='';document.getElementById('VENDOR_FILTER_COLLEGE').value='';renderVendorsTable();" title="Clear Filters">Clear Filters</button>
+        </div>
+
+        <!-- Table -->
+        <div class="twrap" style="max-height:480px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr style="position:sticky;top:0;z-index:2;background:var(--W);">
+                <th>Vendor ID &amp; Company</th>
+                <th>Contact, PAN &amp; Aadhaar</th>
+                <th>Agreed Amount</th>
+                <th>Work Description</th>
+                <th>Agreement Date</th>
+                <th>Agreement Files</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="VENDOR_TABLE_BODY"></tbody>
+          </table>
+        </div>
+        <div id="VENDOR_EMPTY_MSG" style="text-align:center;padding:2rem;color:var(--G400);display:none">No vendors found matching your search.</div>
+      </div>
+    </div>
+
+    <!-- VENDOR LEDGER -->
+    <div class="sec" id="sec-vendorledger">
+      <div class="create-nav-tabs">
+        <button type="button" class="create-nav-tab" onclick="show('create'); return false;">
+          💳 New Voucher
+        </button>
+        <button type="button" class="create-nav-tab" onclick="show('vendor'); return false;">
+          🏢 Vendor Form
+        </button>
+        <button type="button" class="create-nav-tab active" onclick="show('vendorledger'); return false;">
+          📒 Vendor Ledger
+        </button>
+      </div>
+
+      <div class="ph" style="margin-bottom:.8rem">
+        <h1 style="font-size:22px;color:#002D72;font-weight:800;">Vendor Ledger &amp; Accounts</h1>
+        <p>Track vendor contract balances, linked debit vouchers, agreements &amp; disbursement progress</p>
+      </div>
+
+      <!-- TOP VENDOR LEDGER SEARCH & FILTERS BAR -->
+      <div class="vendor-top-search-card" id="VL_TOP_SEARCH_BAR">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <div style="font-size:13px;font-weight:700;color:#002D72;display:flex;align-items:center;gap:6px;">
+            <span>🔍 Search &amp; Filter Vendor Ledger:</span>
+            <span style="font-size:11.5px;font-weight:normal;color:#64748b;">(Filter by Date, Vendor, Agreement status, Payment status, ID, PAN)</span>
+          </div>
+          <div id="VL_SEARCH_RESULTS_INFO" style="font-size:11.5px;color:#002D72;font-weight:600;"></div>
+        </div>
+
+        <div class="vendor-search-input-wrap" style="margin-bottom:12px;">
+          <span class="vendor-search-icon">🔎</span>
+          <input type="text" id="VL_SEARCH" class="vendor-top-search-inp" placeholder="Search Vendor ID (e.g. V00001), Company Name, Vendor Name, Phone Number, PAN Number..." oninput="renderVendorLedgerTable()" autofocus>
+          <button type="button" class="btn bs bsm" onclick="clearVendorLedgerSearch()" style="padding:4px 10px;font-size:11px;" title="Clear Search">✕ Clear</button>
+        </div>
+
+        <!-- Filter Controls Grid: Date, Vendor, Agreement Status, Payment Status, College -->
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));gap:10px;background:#f8fafc;padding:10px 12px;border-radius:8px;border:1px solid #e2e8f0;align-items:end;">
+          <!-- 1. Date Range Filter -->
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;display:block;">📅 Date From</label>
+            <div class="date-filter-field" style="width:100%;">
+              <input type="text" id="VL_DF_DISPLAY" class="date-filter-display" style="width:100%;background:#fff;font-size:12px;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('VL_DF')" title="From Date (DD/MM/YYYY)">
+              <input type="date" id="VL_DF" class="date-filter-native" onchange="syncDateFilterDisplay('VL_DF');renderVendorLedgerTable()" tabindex="-1" aria-hidden="true">
+              <button type="button" class="date-filter-button" onclick="openDateFilterPicker('VL_DF')" aria-label="Select from date">📅</button>
+            </div>
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;display:block;">📅 Date To</label>
+            <div class="date-filter-field" style="width:100%;">
+              <input type="text" id="VL_DT_DISPLAY" class="date-filter-display" style="width:100%;background:#fff;font-size:12px;" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('VL_DT')" title="To Date (DD/MM/YYYY)">
+              <input type="date" id="VL_DT" class="date-filter-native" onchange="syncDateFilterDisplay('VL_DT');renderVendorLedgerTable()" tabindex="-1" aria-hidden="true">
+              <button type="button" class="date-filter-button" onclick="openDateFilterPicker('VL_DT')" aria-label="Select to date">📅</button>
+            </div>
+          </div>
+
+          <!-- 2. Vendor Selector Filter -->
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;display:block;">🏢 Vendor</label>
+            <select id="VL_FILTER_VENDOR" onchange="renderVendorLedgerTable()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1e293b;">
+              <option value="">All Vendors</option>
+            </select>
+          </div>
+
+          <!-- 3. Agreement Status Filter -->
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;display:block;">📜 Agreement Status</label>
+            <select id="VL_FILTER_AGREEMENT_STATUS" onchange="renderVendorLedgerTable()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1e293b;">
+              <option value="">All Agreement Statuses</option>
+              <option value="active">🟢 Active</option>
+              <option value="expiring_soon">🟡 Expiring Soon (≤30d)</option>
+              <option value="expired">🔴 Expired</option>
+              <option value="not_started">⏳ Not Started</option>
+              <option value="completed">🔵 Completed</option>
+              <option value="terminated">⛔ Terminated</option>
+            </select>
+          </div>
+
+          <!-- 4. Payment Status Filter -->
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;display:block;">💳 Payment Status</label>
+            <select id="VL_FILTER_STATUS" onchange="renderVendorLedgerTable()" style="width:100%;padding:6px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1e293b;">
+              <option value="">All Payment Statuses</option>
+              <option value="pending">Pending Payment (Remaining Bal)</option>
+              <option value="partial">Partially Paid</option>
+              <option value="paid">Fully Paid (100%)</option>
+              <option value="unpaid">Unpaid (0%)</option>
+            </select>
+          </div>
+
+          <!-- 5. College Filter & Reset -->
+          <div>
+            <label style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:4px;display:block;">🏛️ College / Actions</label>
+            <div style="display:flex;gap:6px;">
+              <select id="VL_FILTER_COLLEGE" onchange="renderVendorLedgerTable()" style="flex:1;padding:6px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1e293b;">
+                <option value="">All Colleges</option>
+                <option value="smgg">SMGG (Chebrolu)</option>
+                <option value="smwec">SMWEC (Budampadu)</option>
+                <option value="smhyd">SMHYD (Hyderabad)</option>
+              </select>
+              <button type="button" class="btn bs bsm" onclick="clearVendorLedgerSearch()" style="padding:6px 10px;font-size:11.5px;white-space:nowrap;" title="Reset All Filters">↺ Reset</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:11px;color:#64748b;font-weight:600;">Status Shortcuts:</span>
+            <button type="button" class="vendor-search-chip" onclick="setQuickFilter('agreement', 'active')">🟢 Active</button>
+            <button type="button" class="vendor-search-chip" onclick="setQuickFilter('agreement', 'expiring_soon')">🟡 Expiring Soon</button>
+            <button type="button" class="vendor-search-chip" onclick="setQuickFilter('agreement', 'expired')">🔴 Expired</button>
+            <button type="button" class="vendor-search-chip" onclick="setQuickFilter('agreement', 'not_started')">⏳ Not Started</button>
+            <button type="button" class="vendor-search-chip" onclick="setQuickFilter('payment', 'pending')">⏳ Pending Payment</button>
+            <button type="button" class="vendor-search-chip" onclick="setQuickFilter('payment', 'paid')">✅ Fully Paid</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5 VENDOR SUMMARY CARDS -->
+      <div class="vendor-ledger-metrics" style="grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));margin-bottom:1.2rem;">
+        <div class="vl-card blue">
+          <div class="vl-lbl">Total Vendors</div>
+          <div class="vl-val" id="VLM_TOTAL_COUNT">0</div>
+          <div class="vl-sub">All Registered Accounts</div>
+        </div>
+        <div class="vl-card green">
+          <div class="vl-lbl">Active Vendors</div>
+          <div class="vl-val" id="VLM_ACTIVE_COUNT" style="color:#15803d;">0</div>
+          <div class="vl-sub">Active Agreements</div>
+        </div>
+        <div class="vl-card purple">
+          <div class="vl-lbl">Total Agreed Amount</div>
+          <div class="vl-val" id="VLM_TOTAL_AGREED" style="color:#7c3aed;">₹ 0.00</div>
+          <div class="vl-sub">Total Contract Value</div>
+        </div>
+        <div class="vl-card amber">
+          <div class="vl-lbl">Total Paid</div>
+          <div class="vl-val" id="VLM_TOTAL_PAID" style="color:#0284c7;">₹ 0.00</div>
+          <div class="vl-sub" id="VLM_TOTAL_VOUCHERS">0 Linked Vouchers</div>
+        </div>
+        <div class="vl-card" style="border-left:4px solid #b91c1c;">
+          <div class="vl-lbl">Outstanding</div>
+          <div class="vl-val" id="VLM_TOTAL_BALANCE" style="color:#b91c1c;">₹ 0.00</div>
+          <div class="vl-sub" id="VLM_PAID_PERCENT">0% Disbursed</div>
+        </div>
+      </div>
+
+      <!-- Main Ledger Card -->
+      <div class="card">
+        <div class="ch" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <span class="ct">Vendor Ledger Register</span>
+            <div id="VL_COUNT_MSG" style="font-size:11px;color:var(--G600);margin-top:2px;">Loading vendor ledgers...</div>
+          </div>
+          <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+            <button class="btn bg bsm" onclick="exportAllVendorLedgersExcel()" title="📥 Export All Ledgers (Excel)">📥 Export Ledgers Excel</button>
+            <button class="btn bs bsm" onclick="renderVendorLedgerTable()" title="↺ Refresh Ledger">↺ Refresh</button>
+          </div>
+        </div>
+
+        <!-- Table -->
+        <div class="twrap" style="max-height:540px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr style="position:sticky;top:0;z-index:2;background:var(--W);">
+                <th>Vendor ID &amp; Company</th>
+                <th>Phone &amp; PAN</th>
+                <th>Agreed Amount</th>
+                <th>Total Paid (Vouchers)</th>
+                <th>Balance Remaining</th>
+                <th>Disbursement Progress</th>
+                <th>Agreement Period</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="VENDOR_LEDGER_TABLE_BODY"></tbody>
+          </table>
+        </div>
+        <div id="VENDOR_LEDGER_EMPTY_MSG" style="text-align:center;padding:2.5rem;color:var(--G400);display:none">No vendor ledger accounts found matching your search.</div>
+      </div>
+    </div>
+
+    <!-- ALL VOUCHERS -->
+    <div class="sec" id="sec-vouchers">
+      <div class="ph"><h1>All Vouchers</h1><p>Search, filter, view, print and manage vouchers</p></div>
+      <div class="sb2">
+        <input type="text" id="SQ" placeholder="Search party, phone, status...">
+        <select id="FC">
+          <option value="">All Institutes</option>
+          <option value="smgg">St. Mary's Group of Institutions Guntur (Chebrolu)</option>
+          <option value="smwec">St. Mary's Women's Engineering College, Budampadu</option>
+          <option value="smhyd">St. Mary's Engineering College, Hyderabad (Deshmukhi)</option>
+        </select>
+        <div class="date-filter-field">
+          <input type="text" id="SDF_DISPLAY" class="date-filter-display" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('SDF')" title="From date (DD/MM/YYYY)">
+          <input type="date" id="SDF" class="date-filter-native" onchange="syncDateFilterDisplay('SDF')" tabindex="-1" aria-hidden="true">
+          <button type="button" class="date-filter-button" onclick="openDateFilterPicker('SDF')" aria-label="Select from date">📅</button>
+        </div>
+        <div class="date-filter-field">
+          <input type="text" id="SDT_DISPLAY" class="date-filter-display" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('SDT')" title="To date (DD/MM/YYYY)">
+          <input type="date" id="SDT" class="date-filter-native" onchange="syncDateFilterDisplay('SDT')" tabindex="-1" aria-hidden="true">
+          <button type="button" class="date-filter-button" onclick="openDateFilterPicker('SDT')" aria-label="Select to date">📅</button>
+        </div>
+        <button class="btn bs bsm" type="button" onclick="clearVoucherFilters()" title="Clear Filters">Clear Filters</button>
+        <select id="FT2">
+          <option value="">All Types</option>
+          <option value="debit">Debit</option>
+          <option value="onaccount">On- Account</option>
+          <option value="credit">Credit</option>
+        </select>
+        <select id="F_OA_STATUS" onchange="handleOAStatusChange(this, 'all')" title="Filter by On Account Status">
+          <option value="">All OA Statuses</option>
+          <option value="pending">OA - Pending</option>
+          <option value="cleared">OA - Cleared</option>
+        </select>
+        <select id="FH" title="Filter by Head"><option value="">All Heads</option></select>
+        <select id="FU" onchange="renderVT()" title="Filter by User"><option value="">All Users</option></select>
+        <button class="btn bp bsm" onclick="renderVT()" title="Submit">Submit</button>
+        <button class="btn bg bsm" onclick="doExcel()" title="📥 Export Excel">📥 Export Excel</button>
+        <button class="btn bp bsm" onclick="openCashBookModal()" title="📒 Cash Book">📒 Cash Book</button>
+        <button class="btn bp bsm" onclick="exportLedger()" title="📓 Ledger Report">📓 Ledger Report</button>
+      </div>
+      <div class="twrap">
+        <table><thead><tr>
+          <th>Date</th><th>Type</th><th>Status</th><th>Party/Account</th><th>Head</th><th>Location</th><th>Payment Mode</th><th>Cash Amount</th><th>Cheque Amount</th><th>Credit</th><th>Entered By</th><th>Timestamp</th><th>Actions</th>
+        </tr></thead>
+        <tbody id="VTB"></tbody></table>
+      </div>
+      <div id="VC" style="margin-top:8px;font-size:11.5px;color:var(--G600)"></div>
+    </div>
+  
+    <!-- PRINTER SETUP -->
+    <div class="sec" id="sec-printersetup">
+      <div class="ph"><h1>Printer Setup &amp; Direct Print</h1><p>Configure direct printing to USB, Network, or Cloud printers</p></div>
+
+      <!-- PRINT ENGINE STATUS -->
+      <div class="card" style="margin-bottom:1rem" id="printEnvCard">
+        <div class="ch"><span class="ct">⚡ Print Engine Status</span>
+          <button class="btn bs bsm" onclick="refreshPrintEnv()" title="↺ Refresh">↺ Refresh</button>
+        </div>
+        <div id="printEnvGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;font-size:12px">
+          <!-- filled by refreshPrintEnv() -->
+        </div>
+        <div style="margin-top:.8rem;padding:.6rem .8rem;background:#f5f5f0;border-radius:7px;font-size:11.5px;color:#555;line-height:1.8">
+          <strong>Recommended path:</strong>
+          <em id="printEnvRec">Detecting…</em>
+        </div>
+        <!-- QZ Printer name override -->
+        <div style="margin-top:.7rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <label style="font-size:11px;font-weight:600;color:var(--G600);text-transform:uppercase;letter-spacing:.4px;flex-shrink:0">QZ Tray Printer Name</label>
+          <input type="text" id="qzPrinterName" placeholder="Leave blank for default printer"
+            style="flex:1;min-width:160px;padding:5px 9px;border:1.5px solid var(--G200);border-radius:6px;font-size:12px;font-family:'Inter',sans-serif;background:var(--G50);color:var(--T)"
+            value="" oninput="localStorage.setItem('smv_qzPrinter',this.value)">
+          <span style="font-size:10.5px;color:var(--G600)">Only used when QZ Tray is connected</span>
+        </div>
+      </div>
+
+      <!-- USB / SERIAL DIRECT PRINT (ESC/POS Thermal) -->
+      <div class="card" style="margin-bottom:1rem">
+        <div class="ch"><span class="ct">🔌 USB / Serial Printer (ESC/POS Thermal)</span>
+          <span id="serialStatus" style="font-size:11px;padding:3px 10px;border-radius:12px;background:#fee2e2;color:#991b1b">Not connected</span>
+        </div>
+        <p style="font-size:12px;color:var(--G600);margin-bottom:.9rem;line-height:1.7">
+          Connect a USB thermal receipt printer (ESC/POS compatible — e.g. Epson TM, Star TSP, Xprinter, GOOJPRT) directly from this browser using the <strong>Web Serial API</strong> (Chrome/Edge only). No drivers needed.
+        </p>
+        <div class="bg-btn" style="margin-bottom:.7rem">
+          <button class="btn bp bsm" onclick="connectSerialPrinter()" id="btnConnectSerial" title="🔌 Connect USB Printer">🔌 Connect USB Printer</button>
+          <button class="btn bs bsm" onclick="disconnectSerialPrinter()" id="btnDisconnectSerial" disabled title="✕ Disconnect">✕ Disconnect</button>
+          <button class="btn bg bsm" onclick="testSerialPrint()" id="btnTestSerial" disabled title="🖨 Print Test Page">🖨 Print Test Page</button>
+        </div>
+        <div id="serialLog" style="background:#f5f5f5;border-radius:7px;padding:9px 12px;font-family:monospace;font-size:11px;color:#555;min-height:36px;max-height:80px;overflow-y:auto">
+          Ready — click Connect to pick your USB printer.
+        </div>
+      </div>
+
+      <!-- NETWORK PRINTER (Windows Share / IPP) -->
+      <div class="card" style="margin-bottom:1rem">
+        <div class="ch"><span class="ct">🌐 Network Printer (USB / Wi-Fi / LAN)</span></div>
+        <p style="font-size:12px;color:var(--G600);margin-bottom:.9rem;line-height:1.7">
+          For USB printers connected to a computer, or Wi-Fi/LAN printers, the browser's built-in print dialog is the most reliable method. Use the settings below to pre-configure your preferred paper size so each print fires immediately without asking.
+        </p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.8rem">
+          <div class="fi">
+            <label>Default Paper Size</label>
+            <select id="defaultPaperSize" onchange="saveDefaultPaper()" style="width:100%;padding:6px 10px;border:1.5px solid var(--G200);border-radius:6px;font-size:13px;font-family:'Inter',sans-serif;background:var(--G50)">
+              <option value="a4_single" selected>A4 Full-Width — A5 at top of A4, edge-to-edge (default)</option>
+              <option value="a4_double">A4 — 2 full-width vouchers per page</option>
+              <option value="a5">A5 — Direct A5 paper</option>
+            </select>
+          </div>
+          <div class="fi">
+            <label>Print Behaviour</label>
+            <select id="printBehaviour" onchange="savePrintBehaviour()" style="width:100%;padding:6px 10px;border:1.5px solid var(--G200);border-radius:6px;font-size:13px;font-family:'Inter',sans-serif;background:var(--G50)">
+              <option value="dialog">Open print dialog (standard)</option>
+              <option value="silent">Silent iframe print (no new window)</option>
+            </select>
+          </div>
+        </div>
+        <div id="paperSaveFeedback" style="font-size:11px;color:#1B7A3E;height:16px"></div>
+      </div>
+
+      <!-- PRINTER TIPS -->
+      <div class="card">
+        <div class="ch"><span class="ct">💡 Printer Tips &amp; Compatibility</span></div>
+        <div style="font-size:12.5px;color:var(--G800);line-height:1.8">
+          <p style="margin-bottom:.6rem"><strong>USB printer (Windows):</strong> Install printer via Windows Settings → Printers &amp; Scanners. When the print dialog opens, select your printer by name from the list.</p>
+          <p style="margin-bottom:.6rem"><strong>Network/Wi-Fi printer:</strong> Make sure the printer is on the same network. It will appear automatically in the print dialog under network destinations.</p>
+          <p style="margin-bottom:.6rem"><strong>Thermal roll printer (ESC/POS):</strong> Use the <em>USB / Serial Printer</em> panel above with Chrome/Edge to print directly without a dialog.</p>
+          <p style="margin-bottom:.6rem"><strong>To avoid "Save as PDF":</strong> In Chrome print dialog, look for the <em>Destination</em> dropdown and pick your physical printer. If you don't see it, click <em>See more…</em></p>
+          <p><strong>Default printer shortcut:</strong> Set your physical printer as the system default (Windows Settings → Printers &amp; Scanners → right-click → Set as default). The dialog will always open with it pre-selected.</p>
+        </div>
+      </div>
+      <!-- CHROME KIOSK + ELECTRON SETUP -->
+      <div class="card" style="margin-bottom:1rem">
+        <div class="ch"><span class="ct">🚀 True Silent Printing — Setup Guide</span></div>
+
+        <!-- Chrome Kiosk -->
+        <div style="margin-bottom:1rem">
+          <div style="font-weight:700;font-size:13px;color:var(--M);margin-bottom:.3rem">Option A — Chrome Kiosk Printing (Recommended for POS)</div>
+          <p style="font-size:12.5px;color:var(--G800);line-height:1.8;margin-bottom:.5rem">
+            Launch Chrome with the <code style="background:#f0ede8;padding:1px 5px;border-radius:4px">--kiosk-printing</code> flag to bypass the print dialog entirely. The browser sends directly to the default printer — zero clicks, zero dialog.
+          </p>
+          <div style="background:#1e1e2e;color:#cdd6f4;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12px;line-height:1.8;overflow-x:auto">
+            <div style="color:#a6e3a1"># Windows — create a shortcut with this target:</div>
+            <div>"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --kiosk https://yourserver/voucher.html</div>
+            <div style="margin-top:6px;color:#a6e3a1"># macOS:</div>
+            <div>/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome --kiosk-printing --kiosk https://yourserver/voucher.html</div>
+            <div style="margin-top:6px;color:#a6e3a1"># Without kiosk UI (just silent printing, normal browser chrome):</div>
+            <div>chrome.exe --kiosk-printing https://yourserver/voucher.html</div>
+          </div>
+          <div style="margin-top:.5rem;font-size:11.5px;color:var(--G600);line-height:1.7">
+            <strong>Note:</strong> Set your physical printer as the Windows/macOS default printer first. Chrome will print to it silently without any dialog or destination prompt.
+          </div>
+          <div style="margin-top:.5rem">
+            <button class="btn bs bsm" onclick="localStorage.setItem('smv_kioskMode','1');_PRINT_ENV.isKiosk=true;refreshPrintEnv();_toast('Kiosk mode enabled in app','ok')" title="✓ Mark as Kiosk Mode (app-level)">
+              ✓ Mark as Kiosk Mode (app-level)
+            </button>
+          </div>
+        </div>
+
+        <!-- QZ Tray -->
+        <div style="margin-bottom:1rem;padding-top:.8rem;border-top:1px solid var(--G100)">
+          <div style="font-weight:700;font-size:13px;color:var(--M);margin-bottom:.3rem">Option B — QZ Tray (Network/USB, most flexible)</div>
+          <p style="font-size:12.5px;color:var(--G800);line-height:1.8;margin-bottom:.5rem">
+            QZ Tray is a free desktop service that gives browsers access to any printer (USB, network, shared). Install it once; then this app prints silently to any named printer.
+          </p>
+          <div style="background:#1e1e2e;color:#cdd6f4;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12px;line-height:1.8;overflow-x:auto">
+            <div style="color:#a6e3a1"># 1. Download and install QZ Tray:</div>
+            <div>https://qz.io/download/</div>
+            <div style="margin-top:6px;color:#a6e3a1"># 2. Add qz-tray.js to this HTML file (before &lt;/body&gt;):</div>
+            <div>&lt;script src="https://cdn.qz.io/qz-tray/qz-tray.js"&gt;&lt;/script&gt;</div>
+            <div style="margin-top:6px;color:#a6e3a1"># 3. Enter the printer name above and click Print.</div>
+          </div>
+        </div>
+
+        <!-- Electron -->
+        <div style="padding-top:.8rem;border-top:1px solid var(--G100)">
+          <div style="font-weight:700;font-size:13px;color:var(--M);margin-bottom:.3rem">Option C — Electron Desktop App</div>
+          <p style="font-size:12.5px;color:var(--G800);line-height:1.8;margin-bottom:.5rem">
+            For a fully self-contained POS terminal, wrap this HTML in Electron. The app calls <code style="background:#f0ede8;padding:1px 5px;border-radius:4px">webContents.print({silent:true})</code> — no dialog, no PDF prompt, direct to printer.
+          </p>
+          <div style="background:#1e1e2e;color:#cdd6f4;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12px;line-height:1.8;overflow-x:auto">
+            <div style="color:#a6e3a1">// main.js (Electron main process)</div>
+            <div>ipcMain.handle('silentPrint', async (event, opts) => {</div>
+            <div>  const win = BrowserWindow.fromWebContents(event.sender);</div>
+            <div>  return new Promise(resolve => {</div>
+            <div>    win.webContents.print(</div>
+            <div>      { silent: true, printBackground: true,</div>
+            <div>        deviceName: opts.printer || '',</div>
+            <div>        pageSize: opts.paper || 'A4' },</div>
+            <div>      (success, err) => resolve({success, err})</div>
+            <div>    );</div>
+            <div>  });</div>
+            <div>});</div>
+            <div style="margin-top:6px;color:#a6e3a1">// preload.js — expose to renderer</div>
+            <div>contextBridge.exposeInMainWorld('electronAPI', {</div>
+            <div>  silentPrint: (opts) => ipcRenderer.invoke('silentPrint', opts)</div>
+            <div>});</div>
+          </div>
+        </div>
+      </div>
+    </div>
+</div>
+
+<!-- PRINT MODAL -->
+<div class="mo h" id="PM">
+<div class="md">
+  <div class="mh">
+    <h2 id="PMT">Voucher Preview</h2>
+    <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap">
+      <button class="btn bg bsm" onclick="doExcel()" title="📊 Excel">📊 Excel</button>
+      <button class="btn bs bsm" onclick="closeP();show('printersetup')" title="⚙ Printer Setup">⚙ Printer Setup</button>
+      <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--T);background:var(--G50);border:1.5px solid var(--G200);border-radius:6px;padding:4px 9px;cursor:pointer"><input type="checkbox" id="PRINT_COLOR" onchange="togglePrintColor(this.checked)" style="margin:0"><span>🎨 Colour print</span></label>
+      <select id="PRINT_SIZE" style="padding:5px 10px;border:1.5px solid var(--G200);border-radius:6px;font-family:'Inter',sans-serif;font-size:12px;background:var(--G50);color:var(--T);cursor:pointer" onchange="updatePrintInfo()">
+        <option value="a4_single" selected>A4 — 1 A5 voucher (top)</option>
+        <option value="a4_double">A4 — 2 vouchers per page</option>
+        <option value="a5">A5 — Direct A5 paper</option>
+      </select>
+      <button type="button" class="btn bs bsm" onclick="copyCurrentPreviewDetails()" style="font-size:12px;" title="📋 Copy Voucher Details to Clipboard">📋 Copy Details</button>
+      <button class="btn bp bsm" onclick="doPrint()" title="🖨 Print">🖨 Print</button>
+      <button class="cbtn" onclick="closeP()" title="Close">✕</button>
+    </div>
+  </div>
+  <div class="mb">
+    <div id="PRINT_INFO" style="background:#f5f5f5;padding:10px;border-radius:8px;margin-bottom:12px;font-size:11.5px;color:#666;text-align:center">
+      📄 <strong>A4 Full-Width</strong> — A5 voucher scaled to fill the top of A4, edge-to-edge. Change size below.
+    </div>
+    <div id="PA"></div>
+  </div>
+</div>
+</div>
+
+<!-- HEADS DATALIST -->
+<datalist id="DL_HEADS">
+<option>Building Maintenance</option>
+<option>Garden Maintenance</option>
+<option>Aquarium Maintenance</option>
+<option>Staff Welfare Account</option>
+<option>Guest Lecture Account</option>
+<option>Workshop Account</option>
+<option>Training & Placements Account</option>
+<option>Transportation Account</option>
+<option>Bank Deposits Account</option>
+<option>Salary Account</option>
+<option>Repairs & Maintenance</option>
+<option>Hostel Mess Maintenance</option>
+<option>Furniture Maintenance</option>
+<option>Electricity Bill</option>
+<option>Vehicle Maintenance</option>
+<option>Electrical Expenses</option>
+<option>Xerox Machine Maintenance</option>
+<option>Transfer Account</option>
+<option>Library Maintenance Account</option>
+<option>Sports Maintenance Account</option>
+<option>Function Celebration Account</option>
+<option>Printing & Stationery Account</option>
+<option>Office Maintenance Account</option>
+<option>Professional Tax</option>
+<option>Postage & Telegram</option>
+<option>Admission & Promotion Account</option>
+<option>On Account</option>
+<option>Marketing</option>
+<option>Advertisement</option>
+<option>Loan Account</option>
+<option>Audit Expenses Account</option>
+<option>Diesel Account</option>
+<option>Bank Charges Account</option>
+<option>Courier Expenses</option>
+<option>Telephone Expenses</option>
+<option>Legal Expenses</option>
+<option>Internet Expenses</option>
+<option>Lab Maintenance</option>
+<option>Conveyance Expenses</option>
+<option>Computer Maintenance</option>
+<option>Donation Account</option>
+</datalist>
+
+<!-- BLOCKS DATALIST -->
+<datalist id="DL_BLOCKS">
+</datalist>
+
+<!-- PHONES DATALIST -->
+<datalist id="DL_PHONES">
+</datalist>
+
+<!-- VENDORS DATALIST -->
+<datalist id="DL_VENDORS">
+</datalist>
+
+<!-- INTERACTIVE CASH BOOK VIEWER & EXPORT MODAL -->
+<div class="mo h" id="CASHBOOK_MODAL">
+  <div class="md" style="max-width:1180px;width:96%;height:94vh;display:flex;flex-direction:column;">
+    <div class="mh" style="padding:14px 20px;background:#f8fafc;border-bottom:1.5px solid #e2e8f0;">
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h2 style="font-size:18px;color:#7B1D2E;margin:0;font-weight:800;">📒 Institutional Cash Book</h2>
+          <span style="font-size:11px;font-weight:700;background:#f2e8ea;color:#7B1D2E;padding:2px 8px;border-radius:4px;border:1px solid #7B1D2E;">Date-Wise Ledger</span>
+        </div>
+        <div style="font-size:12px;color:#64748b;margin-top:2px;">Head Office Accounts &bull; Dual-Column Receipts &amp; Payments &bull; Daily Breakdown</div>
+      </div>
+      <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn bg bsm" onclick="doCashBook(CURRENT_CASHBOOK_SCOPE)" title="📥 Export to Excel">📥 Export to Excel</button>
+        <button type="button" class="btn bp bsm" onclick="printCashBook()" title="🖨 Print Cash Book">🖨 Print Cash Book</button>
+        <button type="button" class="cbtn" onclick="closeCashBookModal()" title="Close">✕</button>
+      </div>
+    </div>
+
+    <!-- Filter Control Toolbar -->
+    <div style="padding:10px 20px;background:#f1f5f9;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <div>
+          <label style="font-size:11px;font-weight:700;color:#475569;display:block;margin-bottom:2px;">🏛️ Institution</label>
+          <select id="CB_COLLEGE" onchange="renderCashBookModal()" style="padding:5px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;min-width:210px;">
+            <option value="">All Institutes</option>
+            <option value="smgg">SMGG (Guntur / Chebrolu)</option>
+            <option value="smwec">SMWEC (Budampadu)</option>
+            <option value="smhyd">SMHYD (Hyderabad)</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:11px;font-weight:700;color:#475569;display:block;margin-bottom:2px;">📅 From Date</label>
+          <div class="date-filter-field" style="width:140px;">
+            <input type="text" id="CB_SDF_DISPLAY" class="date-filter-display" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('CB_SDF')" title="From date">
+            <input type="date" id="CB_SDF" class="date-filter-native" onchange="syncDateFilterDisplay('CB_SDF'); renderCashBookModal();" tabindex="-1" aria-hidden="true">
+            <button type="button" class="date-filter-button" onclick="openDateFilterPicker('CB_SDF')" aria-label="Select from date">📅</button>
+          </div>
+        </div>
+        <div>
+          <label style="font-size:11px;font-weight:700;color:#475569;display:block;margin-bottom:2px;">📅 To Date</label>
+          <div class="date-filter-field" style="width:140px;">
+            <input type="text" id="CB_SDT_DISPLAY" class="date-filter-display" placeholder="DD/MM/YYYY" readonly onclick="openDateFilterPicker('CB_SDT')" title="To date">
+            <input type="date" id="CB_SDT" class="date-filter-native" onchange="syncDateFilterDisplay('CB_SDT'); renderCashBookModal();" tabindex="-1" aria-hidden="true">
+            <button type="button" class="date-filter-button" onclick="openDateFilterPicker('CB_SDT')" aria-label="Select to date">📅</button>
+          </div>
+        </div>
+        <div style="padding-top:16px;">
+          <button type="button" class="btn bs bsm" onclick="renderCashBookModal()" title="Apply Filters">Apply</button>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;padding-top:14px;">
+        <span style="font-size:11px;color:#64748b;font-weight:600;">Presets:</span>
+        <button type="button" class="vendor-search-chip" onclick="setCashBookQuickDate('today')">Today</button>
+        <button type="button" class="vendor-search-chip" onclick="setCashBookQuickDate('month')">This Month</button>
+        <button type="button" class="vendor-search-chip" onclick="setCashBookQuickDate('all')">All Dates</button>
+      </div>
+    </div>
+
+    <div class="mb" style="flex:1;overflow:auto;padding:14px 20px;background:#f8fafc;">
+      <!-- Metrics Ribbon -->
+      <div class="vendor-ledger-metrics" style="margin-bottom:12px;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));">
+        <div class="vl-card blue" style="padding:8px 12px;">
+          <div class="vl-lbl">Total Transactions</div>
+          <div class="vl-val" id="CB_M_TRANSACTIONS" style="font-size:18px;color:#0369a1;">0</div>
+          <div class="vl-sub">In selected date range</div>
+        </div>
+        <div class="vl-card green" style="padding:8px 12px;">
+          <div class="vl-lbl">Total Receipts (Credit)</div>
+          <div class="vl-val" id="CB_M_RECEIPTS" style="font-size:18px;color:#15803d;">₹ 0.00</div>
+          <div class="vl-sub" id="CB_M_RECEIPTS_SUB">Cash: ₹0 | Bank: ₹0</div>
+        </div>
+        <div class="vl-card amber" style="padding:8px 12px;">
+          <div class="vl-lbl">Total Payments (Disbursements)</div>
+          <div class="vl-val" id="CB_M_PAYMENTS" style="font-size:18px;color:#b91c1c;">₹ 0.00</div>
+          <div class="vl-sub" id="CB_M_PAYMENTS_SUB">Cash: ₹0 | Bank: ₹0</div>
+        </div>
+        <div class="vl-card" style="padding:8px 12px;background:#fff;border-left:4px solid #7B1D2E;">
+          <div class="vl-lbl">Closing / Net Balance</div>
+          <div class="vl-val" id="CB_M_BALANCE" style="font-size:18px;font-weight:800;">₹ 0.00</div>
+          <div class="vl-sub" id="CB_M_BALANCE_SUB">Net Cash &amp; Bank</div>
+        </div>
+      </div>
+
+      <!-- Date-Wise Transaction Breakdown (Identify how many transactions per date) -->
+      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:12px;">
+        <div style="font-size:11.5px;font-weight:700;color:#002D72;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;">
+          📅 Date-Wise Activity Breakdown (Transaction Counts per Particular Date)
+        </div>
+        <div id="CB_DATE_BREAKDOWN" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
+      </div>
+
+      <!-- Two-Sided Cash Book Table -->
+      <div class="twrap" style="box-shadow:0 1px 4px rgba(0,0,0,0.05);background:#fff;border-radius:8px;overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead id="CB_TABLE_HEAD">
+            <tr style="background:#7B1D2E;color:#fff;">
+              <th colspan="4" style="text-align:center;padding:7px;border-right:2px solid #fff;font-size:13px;letter-spacing:0.5px;">RECEIPTS (Credit Vouchers)</th>
+              <th colspan="5" style="text-align:center;padding:7px;font-size:13px;letter-spacing:0.5px;">PAYMENTS (Debit &amp; On-Account Vouchers)</th>
+            </tr>
+            <tr style="background:#f1f5f9;color:#1e293b;border-bottom:2px solid #cbd5e1;">
+              <th style="padding:6px;width:95px;text-align:center;">Date</th>
+              <th style="padding:6px;">Particulars</th>
+              <th style="padding:6px;width:105px;text-align:right;">Cash (₹)</th>
+              <th style="padding:6px;width:105px;text-align:right;">Bank / Cheque (₹)</th>
+              <th style="padding:6px;width:95px;text-align:center;border-left:2px solid #cbd5e1;">Date</th>
+              <th style="padding:6px;width:130px;">Head Account</th>
+              <th style="padding:6px;">Particulars</th>
+              <th style="padding:6px;width:105px;text-align:right;">Cash (₹)</th>
+              <th style="padding:6px;width:105px;text-align:right;">Bank / Cheque (₹)</th>
+            </tr>
+          </thead>
+          <tbody id="CB_TABLE_BODY"></tbody>
+          <tfoot id="CB_TABLE_FOOT"></tfoot>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- INTERACTIVE VENDOR LEDGER STATEMENT MODAL -->
+<div class="mo h" id="VENDOR_LEDGER_MODAL">
+  <div class="md" style="max-width:1050px;width:96%;height:92vh;display:flex;flex-direction:column;">
+    <div class="mh" style="padding:14px 20px;background:#f8fafc;border-bottom:1.5px solid #e2e8f0;">
+      <div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h2 id="VLM_HEAD_TITLE" style="font-size:18px;color:#002D72;margin:0;font-weight:800;">Vendor Ledger Statement</h2>
+          <span id="VLM_HEAD_BADGE" style="font-family:monospace;font-weight:700;background:#002D72;color:#fff;padding:2px 8px;border-radius:4px;font-size:12px;">V00001</span>
+        </div>
+        <div id="VLM_HEAD_SUB" style="font-size:12px;color:#64748b;margin-top:2px;">Company &bull; Contact &bull; PAN</div>
+      </div>
+      <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn bp bsm" id="BTN_VLM_ADD_DEBIT" onclick="createDebitForActiveVendor()" title="+ Create Debit Voucher for this Vendor">+ Create Debit Voucher</button>
+        <button type="button" class="btn bg bsm" onclick="exportActiveVendorLedgerExcel()" title="📥 Export Excel">📥 Export Excel</button>
+        <button type="button" class="btn bs bsm" onclick="printActiveVendorLedger()" title="🖨 Print Statement">🖨 Print Statement</button>
+        <button type="button" class="cbtn" onclick="document.getElementById('VENDOR_LEDGER_MODAL').classList.add('h')" title="Close">✕</button>
+      </div>
+    </div>
+    
+    <div class="mb" style="flex:1;overflow:auto;padding:16px 20px;background:#f1f5f9;">
+      <!-- Financial Metrics Ribbon -->
+      <div class="vendor-ledger-metrics" style="margin-bottom:14px;">
+        <div class="vl-card blue" style="padding:10px 14px;">
+          <div class="vl-lbl">Agreed Contract Amount</div>
+          <div class="vl-val" id="VLM_DETAIL_AGREED" style="font-size:18px;color:#b91c1c;">₹ 0.00</div>
+          <div class="vl-sub" id="VLM_DETAIL_WORDS">Rupees Only</div>
+        </div>
+        <div class="vl-card green" style="padding:10px 14px;">
+          <div class="vl-lbl">Total Paid to Date</div>
+          <div class="vl-val" id="VLM_DETAIL_PAID" style="font-size:18px;color:#15803d;">₹ 0.00</div>
+          <div class="vl-sub" id="VLM_DETAIL_VOUCHER_COUNT">0 linked debit vouchers</div>
+        </div>
+        <div class="vl-card amber" style="padding:10px 14px;">
+          <div class="vl-lbl">Remaining Balance</div>
+          <div class="vl-val" id="VLM_DETAIL_BALANCE" style="font-size:18px;color:#b45309;">₹ 0.00</div>
+          <div class="vl-sub" id="VLM_DETAIL_PERCENT">0% Disbursed</div>
+        </div>
+      </div>
+
+      <!-- Modal Tabs Navigation -->
+      <div class="modal-tabs" style="background:#fff;padding:8px 12px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,0.03);">
+        <button type="button" class="modal-tab-btn active" id="TAB_BTN_VOUCHERS" onclick="switchLedgerModalTab('vouchers')">💳 Linked Debit Vouchers (<span id="VLM_TAB_COUNT">0</span>)</button>
+        <button type="button" class="modal-tab-btn" id="TAB_BTN_AGREEMENT" onclick="switchLedgerModalTab('agreement')">📜 Generated Vendor Agreement</button>
+        <button type="button" class="modal-tab-btn" id="TAB_BTN_PROFILE" onclick="switchLedgerModalTab('profile')">🏢 Complete Profile &amp; Bank Details</button>
+      </div>
+
+      <!-- Tab Content 1: Linked Debit Vouchers -->
+      <div id="TAB_CONTENT_VOUCHERS" class="card" style="margin-top:0;padding:16px;">
+        <div class="ch" style="margin-bottom:12px;">
+          <span class="ct">Linked Debit Vouchers Statement</span>
+          <button type="button" class="btn bp bsm" onclick="createDebitForActiveVendor()">+ Add Debit Voucher</button>
+        </div>
+        <div class="twrap" style="max-height:420px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr style="position:sticky;top:0;z-index:2;background:var(--W);">
+                <th>Date</th>
+                <th>Debit Head</th>
+                <th>Towards / Purpose</th>
+                <th>Payment Mode &amp; Ref</th>
+                <th>Amount (Rs.)</th>
+                <th>Entered By</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="VLM_VOUCHERS_TABLE_BODY"></tbody>
+            <tfoot id="VLM_VOUCHERS_TABLE_FOOT" style="font-weight:700;background:#f8fafc;border-top:2px solid #cbd5e1;"></tfoot>
+          </table>
+        </div>
+        <div id="VLM_VOUCHERS_EMPTY" style="text-align:center;padding:2rem;color:var(--G400);display:none">No debit vouchers recorded for this vendor yet.</div>
+      </div>
+
+      <!-- Tab Content 2: Vendor Agreement -->
+      <div id="TAB_CONTENT_AGREEMENT" style="display:none;">
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px;">
+          <button type="button" class="btn bp bsm" onclick="printActiveVendorAgreement()">🖨 Print Agreement Document</button>
+        </div>
+        <div id="VLM_AGREEMENT_CONTAINER"></div>
+      </div>
+
+      <!-- Tab Content 3: Vendor Profile -->
+      <div id="TAB_CONTENT_PROFILE" class="card" style="display:none;margin-top:0;padding:16px;">
+        <div id="VLM_PROFILE_CONTAINER"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- VENDOR FILE VIEWER MODAL -->
+<div class="mo h" id="VENDOR_FILE_MODAL">
+  <div class="md" style="max-width:900px;width:95%;height:85vh;display:flex;flex-direction:column;">
+    <div class="mh" style="padding:12px 18px;background:#f8fafc;border-bottom:1.5px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
+      <h2 id="VFM_TITLE" style="font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;color:#002D72;">File Preview</h2>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <a id="VFM_DOWNLOAD" class="btn bp bsm" download title="Download file">⬇ Download</a>
+        <button type="button" class="cbtn" onclick="document.getElementById('VENDOR_FILE_MODAL').classList.add('h')" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="mb" id="VFM_BODY" style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;background:#1e1e1e;padding:10px;border-radius:0 0 16px 16px;"></div>
+  </div>
+</div>
+
+</body>
+</html>
