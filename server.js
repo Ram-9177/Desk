@@ -371,7 +371,9 @@ async function sendOne(id) {
     }
     const campus = n.tenant_id ? (await one('SELECT name FROM tenants WHERE id=?', n.tenant_id))?.name : '';
     const r = await postToFlow(cfg, { to: n.recipient, subject: n.subject, html: n.html || renderEmail({ subject: n.subject, body: n.body, campus }), text: n.text_body || toText(n.body) });
-    if (r.ok) { await run("UPDATE notifications SET status='sent', sent_at=?, attempts=attempts+1, last_error=NULL WHERE id=?", now(), id); await scrub(n); await setSetting('mail_last_ok_at', now()); return; }
+    if (r.ok) { // sent and masked in one step: nobody ever sees a sent copy with the password still in it
+      if (n.secret) await run("UPDATE notifications SET status='sent', sent_at=?, attempts=attempts+1, last_error=NULL, body=?, html=?, text_body=?, secret=NULL WHERE id=?", now(), maskSecret(n.body, n.secret), maskSecret(n.html, n.secret), maskSecret(n.text_body, n.secret), id);
+      else await run("UPDATE notifications SET status='sent', sent_at=?, attempts=attempts+1, last_error=NULL WHERE id=?", now(), id); await setSetting('mail_last_ok_at', now()); return; }
     const a = n.attempts + 1;
     await run('UPDATE notifications SET attempts=?, last_error=?, status=? WHERE id=?', a, `${r.status || 'network'}: ${r.hint}`, a >= 4 ? 'failed' : 'queued', id);
     if (a < 4) retryLater(id, a);
