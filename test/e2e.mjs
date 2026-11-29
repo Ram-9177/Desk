@@ -2781,6 +2781,14 @@ try {
   check('…which prints it as a duplicate copy', pq2.jobs.some(j => j.kind === 'bill' && j.order.id === ps.id) && (await api(`/canteen/orders/${ps.id}/printed`, { token: T.kavya, method: 'POST', body: { kind: 'bill', claim: true } })).data.duplicate === true);
   await fails('kitchen staff cannot run the counter printer', `/canteen/print/queue?role=counter`, { token: T.lata }, 403);
   check('the kitchen screen can be the kitchen printer', (await api(`/canteen/print/queue?role=kitchen&since=${since}`, { token: T.lata })).status === 200);
+  // ---- UPI at the counter: an order waiting to pay is approved as cash or UPI (with the UTR the cashier sees, or none) ----
+  const u1 = await ok('an online order to pay at the counter…', '/public/alpha/canteen/orders', { method: 'POST', body: { device: dev.device, name: 'Pays by UPI here', items: [{ id: tea.id, qty: 1 }] } });
+  await fails('…a UTR that is not one is refused', `/canteen/orders/${u1.id}/accepted`, { token: T.kavya, method: 'POST', body: { pay_mode: 'upi', upi_ref: '12' } }, 400, 'UTR');
+  await fails('…a UTR used on another order is refused', `/canteen/orders/${u1.id}/accepted`, { token: T.kavya, method: 'POST', body: { pay_mode: 'upi', upi_ref: 'ctr998877' } }, 400, 'already used');
+  const u1a = await ok('…paid by UPI at the counter, with the UTR from the canteen app', `/canteen/orders/${u1.id}/accepted`, { token: T.kavya, method: 'POST', body: { pay_mode: 'upi', upi_ref: 'CNT4455667' } });
+  check('…recorded as UPI with its UTR, paid, to the kitchen', u1a.pay_mode === 'upi' && u1a.upi_ref === 'CNT4455667' && u1a.pay_status === 'paid' && u1a.status === 'accepted');
+  check('the counter can show the UPI QR for an order', (await api('/canteen/pos/upi.svg?amount=1250', { token: T.kavya, raw: true })).status === 200);
+  for (const o of [u1]) { await api(`/canteen/orders/${o.id}/ready`, { token: T.kavya, method: 'POST' }); await api(`/canteen/orders/${o.id}/collected`, { token: T.kavya, method: 'POST' }); }
   await ok('tidy: the recipe removed', `/canteen/items/${vada.id}/recipe`, { token: T.pavan, method: 'PUT', body: { lines: [] } });
   await api(`/canteen/items/${vada.id}`, { token: T.pavan, method: 'DELETE' }); await api(`/canteen/inventory/${batter.id}`, { token: T.store, method: 'DELETE' });
   for (const o of [ps, v3].filter(Boolean)) { await api(`/canteen/orders/${o.id}/ready`, { token: T.kavya, method: 'POST' }); await api(`/canteen/orders/${o.id}/collected`, { token: T.kavya, method: 'POST' }); }

@@ -976,7 +976,7 @@ export function canteen(d) {
   S.get('/canteen/orders', wrap(async req => { const a0 = await needCan(req, 'orders'); await expire(a0.tenant); const a = a0, day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.day || '') ? req.query.day : dayOf(a.tenant.timezone);
     const rows = await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND (day=? OR (day<? AND status IN ${LIVE})) ORDER BY day DESC, token_no DESC`, req.tenantId, day, day);
     const pr = payOf(a.tenant);
-    return { sla: { prep: pr.prep_sla_min, delivery: pr.delivery_sla_min }, print: printCfg(pr), day, open: isOpen(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), today_check: dayCheck(req.tenantId, day), orders: (await withCashier(rows)).map(o => ({ ...pub(o), check_code: checkCode(o), email: o.email, phone: o.phone, earlier: o.day !== day })) }; }));
+    return { sla: { prep: pr.prep_sla_min, delivery: pr.delivery_sla_min }, print: printCfg(pr), upi: pr.upi_id ? { id: pr.upi_id } : null, day, open: isOpen(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), today_check: dayCheck(req.tenantId, day), orders: (await withCashier(rows)).map(o => ({ ...pub(o), check_code: checkCode(o), email: o.email, phone: o.phone, earlier: o.day !== day })) }; }));
   S.post('/canteen/orders/:id/:to(accepted|rejected|ready|out|collected)', wrap(async req => {
     const to = req.params.to, a = await needCan(req, ...{ accepted: ['pay'], rejected: ['reject'], ready: ['ready', 'kitchen'], out: ['handover'], collected: ['handover', 'pos'] }[to]), o = await one('SELECT * FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId);
     if (!o) throw notFound();
@@ -984,7 +984,15 @@ export function canteen(d) {
     const reason = str(req.body.reason, 200); if (to === 'rejected' && reason.length < 3) throw bad('Please give the student a reason for rejecting');
     if (to === 'out' && o.fulfil !== 'delivery') throw bad('This order is for pickup at the counter');
     if (to === 'accepted') { // payment confirmed by staff: cash taken at the counter, or the UPI payment seen in the canteen's UPI app
-      const r0 = await run(`UPDATE canteen_orders SET pay_status='paid', paid_at=?, paid_by=?, status='accepted', accepted_at=?, handled_by=? WHERE id=? AND status='placed'`, now(), req.user.id, now(), req.user.id, o.id); if (!r0.changes) throw bad('Someone else just updated this order. Please refresh.');
+      // how it was paid, as the counter saw it: cash, or UPI (the student's UTR, or one the cashier reads in the canteen's UPI app; it may be left empty)
+      const pm = req.body.pay_mode === 'upi' || req.body.pay_mode === 'cash' ? req.body.pay_mode : o.pay_mode || 'cash';
+      let ref = pm === 'upi' ? o.upi_ref || null : null;
+      if (pm === 'upi') { if (!payOf(a.tenant).upi_id && o.pay_mode !== 'upi') throw bad('UPI is not set up for this canteen');
+        if (req.body.upi_ref !== undefined) { const r = str(req.body.upi_ref, 40).replace(/\s/g, ''); if (r && !UTR.test(r)) throw bad('A UPI reference number (UTR) is 6 to 30 letters or digits'); ref = r || null; }
+        if (ref && await one('SELECT 1 FROM canteen_orders WHERE tenant_id=? AND upper(upi_ref)=upper(?) AND id<>?', req.tenantId, ref, o.id)) throw bad('That UPI reference is already used on another order'); }
+      let r0; try { r0 = await run(`UPDATE canteen_orders SET pay_status='paid', pay_mode=?, upi_ref=?, paid_at=?, paid_by=?, status='accepted', accepted_at=?, handled_by=? WHERE id=? AND status='placed'`, pm, ref, now(), req.user.id, now(), req.user.id, o.id); }
+      catch (e) { if (e.code === '23505') throw bad('That UPI reference is already used on another order'); throw e; }
+      if (!r0.changes) throw bad('Someone else just updated this order. Please refresh.'); Object.assign(o, { pay_mode: pm, upi_ref: ref });
       o.bill_no = await giveBill(req.tenantId, o.id); Object.assign(o, { pay_status: 'paid', paid_at: now(), paid_by: req.user.id, cashier_name: req.user.name, status: 'accepted', accepted_at: now() });
       await stockOut(req.tenantId, o, req.user); }
     const col = { accepted: 'accepted_at', ready: 'ready_at', out: 'out_at', collected: 'collected_at', rejected: 'closed_at' }[to];
@@ -1002,7 +1010,7 @@ export function canteen(d) {
 
   // ---- the counter (POS): a walk-in customer pays in person, the order goes straight to the kitchen ----
   // a walk-in paying by UPI: a QR for the exact bill, shown on the counter screen; the order is made only after the cashier sees the money
-  S.get('/canteen/pos/upi.svg', async (req, res, next) => { try { const a = await needCan(req, 'pos'), p = payOf(a.tenant), amt = Math.round(Number(req.query.amount));
+  S.get('/canteen/pos/upi.svg', async (req, res, next) => { try { const a = await needCan(req, 'pos', 'pay'), p = payOf(a.tenant), amt = Math.round(Number(req.query.amount));
     if (!p.upi_id) throw bad('UPI is not set up for this canteen'); if (!(amt > 0 && amt <= 10000000)) throw bad('Amount needed');
     const link = `upi://pay?${new URLSearchParams({ pa: p.upi_id, pn: p.upi_name || canteenName(a.tenant), am: (amt / 100).toFixed(2), cu: 'INR', tn: `${canteenName(a.tenant)} counter bill` })}`;
     res.set({ 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }).send(await qrSvg(link)); } catch (e) { next(e); } });
