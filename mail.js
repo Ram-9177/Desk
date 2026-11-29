@@ -666,7 +666,7 @@ export async function mail(d) {
   S.use('/maildesk', (req, res, next) => { (async () => {
     if (req.tenantId && campusOn(await tenantRow(req.tenantId), 'mail')) return next();
     if (req.user?.role === 'super_admin' && ALL_CAMPUSES.test(req.path)) return next();
-    if (req.method === 'GET' && req.path === '/me') return res.json({ data: { role: null, off: true } });
+    if (req.method === 'GET' && req.path === '/me') return res.json({ data: { role: null, off: true, can_turn_on: req.user?.role === 'super_admin' && !!req.tenantId } });
     next(notFound());
   })().catch(next); });
 

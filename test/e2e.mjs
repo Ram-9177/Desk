@@ -3433,7 +3433,7 @@ async function uiSmoke(tok, id) {
     // Tenants → Features: the Mail desk switch (off until turned on); turned on, the Mail tab shows and Mail → Settings has the Microsoft 365 card
     { await js(`localStorage.setItem('tid', ${JSON.stringify(id.alpha)});`); errors.length = 0; await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/tenants` });
       let ready = false; for (let i = 0; i < 24 && !ready; i++) { await sleep(250); ready = await js(`return !!document.querySelector('[data-feat="${id.alpha}"]');`).catch(() => false); }
-      check('Tenants: no Mail tab while the Mail desk is off', ready && await js(`return !document.querySelector('a[href="#/c/mail"]');`));
+      check('Tenants: while the Mail desk is off, the super admin still has AI Mail (to turn it on there)', ready && await js(`return !!document.querySelector('a[href="#/c/mail"]');`));
       await js(`document.querySelector('[data-feat="${id.alpha}"]').click();`); await sleep(300);
       const mf = await js(`const i = document.querySelector('dialog[open] [name=cf][value=mail]'); return i ? { on: i.checked, text: i.closest('label').innerText } : null;`);
       check('…Features lists the Mail desk switch, off, with its hint', mf && !mf.on && /Mail desk/.test(mf.text) && /Shared mailboxes \(reach@, hr@ …\) — connect Microsoft 365 in Mail → Settings after turning on/.test(mf.text), JSON.stringify(mf));

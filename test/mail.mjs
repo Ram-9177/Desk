@@ -232,6 +232,8 @@ try {
   const sw0 = await api('/maildesk/me', A);
   check('default off: the super admin has no mail role on this campus (no Mail tab)', sw0.status === 200 && sw0.data?.role === null, JSON.stringify(sw0.data));
   check('…nor the campus admin', (await api('/maildesk/me', { token: cadmin.token })).data?.role === null);
+  const offSa = (await api('/maildesk/me', A)).data, offCa = (await api('/maildesk/me', { token: cadmin.token })).data;
+  check('…AI Mail tells the screen it is off here: the super admin may turn it on (AI Mail stays in his rail), the campus admin may not', offSa?.off === true && offSa.can_turn_on === true && offCa?.off === true && offCa.can_turn_on === false);
   check('…the campus is listed with Mail desk off', !((await api('/me', A)).data.tenants.find(t => t.id === camp.id).features_on || '').includes('mail'));
   await fails('…its mail routes answer 404', '/maildesk/settings', A, 404);
   await fails('…a campus admin gets 404 too', '/maildesk/threads', { token: cadmin.token }, 404);

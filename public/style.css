@@ -1230,3 +1230,8 @@ form[data-sending] button.primary,form[data-sending] button.dark,form[data-sendi
   .cn-ch{flex-wrap:wrap;gap:8px}.cn-also .chk{min-height:44px}
 }
 .cn-also .chk[hidden]{display:none!important} /* .chk's display:flex!important showed the person's own job under "Also works as" */
+
+.mstart{max-width:760px}.mst{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:4px}
+.mst li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}.mst li:last-child{border-bottom:0}
+.mst li p{margin:2px 0 8px}.mst-n{width:26px;height:26px;border-radius:50%;border:2px solid var(--border);display:grid;place-items:center}
+.mst li.done .mst-n{background:var(--st-closed);border-color:var(--st-closed);color:#fff}.mst li.done b{color:var(--text-2)}
