@@ -313,7 +313,7 @@ export async function canteenPage(main, { sa }) {
   const tabs = [can.pos && ['counter', 'Counter (POS)'], can.orders && ['orders', 'Orders'], can.kitchen && ['kitchen', 'Kitchen (KOT)'], anyCan('inv_') && ['inventory', 'Inventory'], (anyCan('menu_') || anyCan('settings_')) && ['menu', 'Menu'], can.reports && ['report', 'Reports'], acc.setup && ['setup', 'Set up']].filter(Boolean);
   let tab = tabs.some(t => t[0] === st) ? st : tabs[0]?.[0];
   if (!tab) { main.innerHTML = '<div class="card empty"><span class="et">Canteen is not set up for you</span><span>The super admin switches the canteen on and gives each person their canteen job and features.</span></div>'; return; }
-  const head = () => tabs.length < 2 ? '' : `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`;
+  const head = () => tabs.length < 2 ? '' : `<div class="tabs" data-subnav>${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`;
   const wire = () => main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; ls.set(tabKey, tab); clearInterval(timer); draw(); });
   // a screen that fails: say why in plain words; after an update the usual cause is a server that was not restarted
   const draw = async () => { try { await ({ counter, orders, kitchen, inventory, menu, report, setup })[tab](); } catch (e) {

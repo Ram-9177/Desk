@@ -659,7 +659,7 @@ async function shell(active, render, title) {
   // the bell: admins open Attention; providers their overdue tickets (they have no Attention page)
   const bellHref = f('attention') ? '#/c/attention' : '#/c', bellAttr = f('attention') ? '' : 'data-overdue';
   const bn = (h, l, ic, extra = '') => `<a href="#/${h}" ${cur(h)} ${extra}>${I(ic, 22)}<span>${l}</span></a>`;
-  app.innerHTML = `<header class="top"><div class="top-in">
+  app.innerHTML = `${sideNav(all, active, title)}<header class="top"><div class="top-in">
     <a class="brandlink" href="#/c" aria-label="ONE Desk home"><span class="logo-tile">${I('ticket', 18)}</span>ONE Desk</a>
     <nav aria-label="Main">${navMain.map(([h, l, ic]) => `<a href="#/${h}" ${cur(h)}>${I(ic, 17)}${l}</a>`).join('')}</nav>
     ${navMore.length ? `<div class="navmore"><button type="button" id="navmb" class="${navMore.some(n => n[0] === active) ? 'on' : ''}" aria-haspopup="menu" aria-expanded="false">${I('more', 17)}More</button>
@@ -687,7 +687,46 @@ async function shell(active, render, title) {
   S.nav = all;
   if ($('#bk') && title === 'Ticket') $('#bk').onclick = e => { e.preventDefault(); history.length > 1 ? history.back() : location.hash = '#/c'; };
   if (!S.tenant && !['c/tenants', 'c/me'].includes(active)) { main.innerHTML = '<p>No tenant yet. <a href="#/c/tenants">Create one</a>.</p>'; return; }
+  document.body.classList.add('sn'); watchSubnav(main);
   try { await render(main, { sa, admin, u }); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  syncSubnav();
+}
+// ---------- Desktop side navigation: an icon rail (sections) and a sub sidebar (the section's pages) ----------
+// Phones keep the top bar and the bottom tab bar. The rail lists the same screens as the header (`all`); set-up screens
+// sit under Settings. The sub sidebar shows Home's and Settings' pages, or a section's own page buttons ([data-subnav] in the
+// page, e.g. the Canteen's Orders · Kitchen · Menu · Inventory): the same buttons, pressed for you, so every page works as before.
+const SETTINGS_PAGES = ['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants'];
+const HOME_PAGES = [['c', 'My tickets', 'ticket'], ['c/new', 'New ticket', 'plus'], ['c/me', 'Profile', 'user']];
+const RAIL_LABEL = { 'c/food': 'Food', 'c/sla': 'SLA', 'c/services': 'Services' };
+const SUB_ICONS = [[/order/i, 'list'], [/kitchen|kot/i, 'utensils'], [/counter|pos/i, 'cash'], [/inventor|stock/i, 'grid'], [/menu/i, 'book'], [/report|score|insight/i, 'chart'],
+  [/set ?up|setting|meals/i, 'settings'], [/confirm/i, 'check'], [/hr|candidate|people|caller/i, 'users'], [/complain|attention/i, 'alert'], [/mail|deliver|email/i, 'mail'],
+  [/template/i, 'file'], [/call|lead/i, 'phone'], [/brand|connection/i, 'settings'], [/all/i, 'list'], [/history|log/i, 'history']];
+const subIcon = l => (SUB_ICONS.find(([r]) => r.test(l)) || [0, 'cdot'])[1];
+function sideNav(all, active, title) {
+  const home = ['c', 'c/new', 'c/me'].includes(active) || title === 'Ticket', inSettings = SETTINGS_PAGES.includes(active);
+  const items = all.filter(n => !['c/new', ...SETTINGS_PAGES].includes(n[0])), settings = all.filter(n => SETTINGS_PAGES.includes(n[0]));
+  const on = h => (h === 'c' ? home : h === '#settings' ? inSettings : active === h) ? 'class="on" aria-current="page"' : '';
+  const rail = `<nav class="rail" aria-label="Sections"><a class="rail-logo" href="#/c" aria-label="ONE Desk home"><span class="logo-tile">${I('ticket', 18)}</span></a>
+    ${items.map(([h, l, ic], i) => `${i === 1 ? '<span class="rail-div"></span>' : ''}<a href="#/${h}" ${on(h)}>${I(ic, 20)}<span>${esc(RAIL_LABEL[h] || l)}</span></a>`).join('')}
+    ${settings.length ? `<a href="#/${settings[0][0]}" ${on('#settings')}>${I('settings', 20)}<span>Settings</span></a>` : ''}</nav>`;
+  const tn = tenantObj(), sect = home ? ['Home', 'home', HOME_PAGES.filter(p => p[0] !== 'c/new' || all.some(n => n[0] === 'c/new'))] : inSettings ? ['Settings', 'settings', settings]
+    : (n => n ? [n[1], n[2], null] : ['', 'cdot', null])(all.find(n => n[0] === active));
+  const links = sect[2] ? sect[2].map(([h, l, ic]) => `<a href="#/${h}" class="sn-i ${(h === 'c' ? active === 'c' && title !== 'Ticket' : active === h) ? 'on' : ''}">${I(ic, 18)}<span>${esc(l)}</span></a>`).join('') : '';
+  return `${rail}<aside class="subnav" id="subnav" aria-label="${esc(sect[0])} pages" ${sect[2] ? '' : 'data-mirror'}><div class="sn-h">${tile(sect[1], 18)}<div><b>${esc(sect[0])}</b><small>${esc(tn?.name || '')}</small></div></div><div class="sn-list">${links}</div></aside>`;
+}
+// a section's own page buttons, shown in the sub sidebar (kept in step as the page redraws)
+let snObs = null, snRaf = 0;
+function watchSubnav(main) { snObs?.disconnect(); snObs = new MutationObserver(() => { cancelAnimationFrame(snRaf); snRaf = requestAnimationFrame(syncSubnav); });
+  snObs.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] }); }
+function syncSubnav() {
+  const sub = document.getElementById('subnav'); if (!sub) return;
+  if (!sub.hasAttribute('data-mirror')) { document.body.classList.remove('nosub'); return; }
+  const row = document.querySelector('#main [data-subnav]'), btns = row ? [...row.querySelectorAll(':scope > button, :scope > a')] : [];
+  const sig = btns.map(b => `${b.textContent}|${b.classList.contains('on')}`).join('|'); if (sub.dataset.sig === sig) return; sub.dataset.sig = sig;
+  document.body.classList.toggle('nosub', !btns.length);
+  sub.querySelector('.sn-list').innerHTML = btns.map((b, i) => { const cnt = b.querySelector('.cnt')?.textContent || '', label = b.textContent.replace(cnt, '').trim();
+    return `<button type="button" class="sn-i ${b.classList.contains('on') ? 'on' : ''}" data-sub="${i}">${I(subIcon(label), 18)}<span>${esc(label)}</span>${cnt ? `<i class="sn-b">${esc(cnt)}</i>` : ''}</button>`; }).join('');
+  sub.querySelectorAll('[data-sub]').forEach(x => x.onclick = () => { const r = document.querySelectorAll('#main [data-subnav] > button, #main [data-subnav] > a')[+x.dataset.sub]; r?.click(); });
 }
 // The red dot on the bell: something needs attention (admins: the Attention lists; providers: overdue tickets). Checked at most once a minute.
 const NEED_FEATURE = { 'c/attention': 'attention', 'c/reports': 'reports', 'c/services': 'services', 'c/sla': 'sla', 'c/notices': 'notices', 'c/users': 'people', 'c/email': 'email', 'c/food': 'food', 'c/audit': 'audit' };
@@ -1550,7 +1589,7 @@ const baseWarn = base => {
 async function emailPage(main, { sa }) {
   const tabs = sa ? [['connect', 'Connection'], ['events', 'Emails sent'], ['log', 'Delivery log'], ['guide', 'Setup guide']] : [['log', 'Delivery log'], ...(canUse(S.me.user, 'services') ? [['phr', 'Reply sentences']] : [])];
   let tab = sessionStorage.getItem('et'); if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-  main.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${k === tab ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="etab">Loading…</div>`;
+  main.innerHTML = `<div class="tabs" data-subnav>${tabs.map(([k, l]) => `<button class="tab ${k === tab ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div><div id="etab">Loading…</div>`;
   main.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { sessionStorage.setItem('et', b.dataset.tab); emailPage(main, { sa }); });
   const box = $('#etab');
   const mailPhrases = async b => { b.innerHTML = `<div class="card brief-now"><div><b>Ready-made reply sentences</b><div class="muted small">Sentences your providers tap to answer in good English, for each step (work started, on hold, closed…). Set them for the whole campus, or differently for one team.</div></div>
@@ -1775,7 +1814,7 @@ async function foodPage(main, { admin }) {
     // a mess or meal remembered from before that this campus does not have (any more) is dropped
     if (st.location && !d.locations.some(l => l.id === st.location)) { delete st.location; save(); return draw(); }
     if (st.meal && !ML.some(m => m.key === st.meal)) { delete st.meal; save(); }
-    const tabs = `<div class="tabs">${[['scores', 'Feedback & Scores'], ['complaints', `Complaints${d.complaints ? ` (${d.complaints})` : ''}`], ...(admin ? [['settings', 'Meals, places & tags']] : [])].map(([k, l]) => `<button class="tab ${st.tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`;
+    const tabs = `<div class="tabs" data-subnav>${[['scores', 'Feedback & Scores'], ['complaints', `Complaints${d.complaints ? ` (${d.complaints})` : ''}`], ...(admin ? [['settings', 'Meals, places & tags']] : [])].map(([k, l]) => `<button class="tab ${st.tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`;
     if (st.tab === 'complaints') {
       const [rows, services] = await Promise.all([api(`/tickets?service=${d.service.id}&status=all`), api('/services')]);
       main.innerHTML = `${tabs}<p class="muted small">Serious problems students reported. Each is a normal ticket: open it to act on it.</p><div class="tgrid">${rows.map(r => ticketCard(r, services)).join('') || '<div class="empty card" style="grid-column:1/-1"><p><b>No complaints.</b></p></div>'}</div>`;
