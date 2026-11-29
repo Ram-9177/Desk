@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pg from 'pg';
 import jpeg from 'jpeg-js';
+import { polish, SHORT } from '../polish.js';
 import { zipSync, strToU8, Zip, ZipDeflate } from 'fflate'; // builds .xlsx files for the menu upload limits
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -395,7 +396,7 @@ try {
   sec('Email connection, delivery, templates');
   T.sa = await login(SUPER.email, SUPER.password);
   const cfg0 = await ok('super admin reads mail config', '/mail/config', { token: T.sa });
-  check('27 email steps listed, none connected yet', cfg0.events.length === 27 && !cfg0.url);
+  check('28 email steps listed, none connected yet', cfg0.events.length === 28 && !cfg0.url);
   await fails('campus admin cannot read the connection', '/mail/config', { token: T.asha }, 403);
   await fails('flow URL must be https', '/mail/config', { token: T.sa, method: 'PUT', body: { url: 'ftp://x' } }, 400);
   await fails('short key rejected', '/mail/config', { token: T.sa, method: 'PUT', body: { key: 'short' } }, 400);
@@ -1161,7 +1162,7 @@ try {
   const keep = (await api(`/tickets/${tk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'Mail sent to Abc.Xyz@college.edu.in, see https://erp.example.com/fee?id=7' } })).data;
   check('emails and links are left exactly as typed', keep.text.includes('Abc.Xyz@college.edu.in') && keep.text.includes('https://erp.example.com/fee?id=7'), keep.text);
   const nm = (await api(`/tickets/${tk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'devi madam and suresh garu will visit r block tommorow. rani, priya, anil reddy and sita informed, contact HR or IT dept. 40 wat bulb fixd in room r 12' } })).data;
-  check('names, places and abbreviations are never “corrected” (Devi, Rani, Priya, Reddy, R block, HR)', nm.text === 'Devi madam and suresh garu will visit r block tomorrow. Rani, priya, anil reddy and sita informed, contact HR or IT department. 40 wat bulb fixed in room R 12.', nm.text);
+  check('names, places and abbreviations are never “corrected” (Devi, Rani, Priya, Reddy, R block, HR)', nm.text === 'Devi madam and suresh garu will visit R block tomorrow. Rani, priya, anil reddy and sita informed, contact HR or IT department. 40 wat bulb fixed in room R 12.', nm.text);
   const ac = (await api(`/tickets/${tk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'wifi router in pg hostel wing c replaced, pls check ur id. WATER PROBLEM IN BLOCK A SOLVED' } })).data;
   check('campus abbreviations and block letters shown the usual way', ac.text === 'Wi-Fi router in PG hostel wing C replaced, please check your ID. WATER PROBLEM IN BLOCK A SOLVED.', ac.text);
   await ok('a note sent without the preview is still tidied for the requester', `/tickets/${tk.id}/notes`, { token: T.pavan, method: 'POST', body: { body: 'we r checking the mcb now' } });
@@ -1189,6 +1190,116 @@ try {
   await ok('another note', `/tickets/${tk.id}/notes`, { token: T.pavan, method: 'POST', body: { body: 'Checked again.', approved: true } });
   check('…and the next email uses it', (await q("SELECT html FROM notifications WHERE ticket_id=? AND template_key='note' ORDER BY created_at DESC LIMIT 1", tk.id))[0].html.includes('Test line.'));
   await ok('(back to the standard text)', '/mail/config', { token: T.sa, method: 'PUT', body: { brand: { brand_welcome: "Welcome to ONE DESK, St. Mary's own student service centre. We are always working to elevate your academic and learning experience, and to help every student grow into a life-ready professional." } } }); }
+
+  sec('Reply clean-up: prepared corrections only; names, capitals and codes are never touched');
+  { const P = x => polish(x).text, same = (...xs) => xs.filter(x => { const o = P(x), base = o.replace(/\.$/, ''); return base !== x && base !== x[0].toUpperCase() + x.slice(1); });
+  const never = [...new Set(fs.readFileSync(path.join(ROOT, 'tools/never-touch.txt'), 'utf8').split(/\s+/).filter(Boolean).map(w => w.toLowerCase()))], L = x => P(x).toLowerCase();
+  const hurt = never.filter(w => !L(`we spoke to ${w} today`).includes(` ${w} `) || !L(`${w} will come today`).startsWith(`${w} `) || !L(`informed Dr. ${w} and Mr. ${w}`).includes(`dr. ${w} and mr. ${w}`)
+    || !L(`${w} sir informed`).startsWith(`${w} sir`) || !L(`PLEASE CONTACT ${w.toUpperCase()} IN THE OFFICE`).includes(` ${w} `));
+  check(`${never.length} names, places, brands and campus terms come out as typed: in small letters, at the start of a sentence, after Dr./Mr., before “sir”, in capitals`, never.length > 2500 && !hurt.length, hurt.slice(0, 12).join(', '));
+  const typos = JSON.parse(fs.readFileSync(path.join(ROOT, 'typos.json'), 'utf8'));
+  check('the two correction lists hold no name or term, and no slip shorter than 6 letters', !never.some(w => Object.hasOwn(SHORT, w) || Object.hasOwn(typos, w)) && Object.keys(typos).every(k => k.length >= 6) && Object.keys(typos).length > 5000);
+  check('people and brands stay themselves (these became China, Mannish, Satay, Hedge, Moron and worse)', !same('Chinna will clean the room today', 'spoke to satya and manish, hegde sir also informed', 'Omron BP monitor is not working, we will replace it',
+    'niger seeds chutney served today', 'meet brian sir or christina madam in accounts', 'Uppal bus will come late', 'Imprest amount released to hostel office', 'Wen Li seminar on AI', 'Ty BPT students: lab at 9').length,
+    same('Chinna will clean the room today', 'spoke to satya and manish, hegde sir also informed', 'Omron BP monitor is not working, we will replace it', 'niger seeds chutney served today').map(P).join(' | '));
+  check('a note in capitals stays in capitals (names, initials and codes keep theirs); its words are still corrected', P('SPOKE TO RAVI KUMAR SIR. UPS AND TV REPAIRED IN R BLOCK ROOM 12B. CONTACT IT TEAM OR VC OFFICE') === 'SPOKE TO RAVI KUMAR SIR. UPS AND TV REPAIRED IN R BLOCK ROOM 12B. CONTACT IT TEAM OR VC OFFICE.'
+    && P('INFORMED R SURESH GARU AND U RAMESH') === 'INFORMED R SURESH GARU AND U RAMESH.' && P('PLS WAIT TOMMOROW WE WIL FIX THE PROBLAM') === 'PLEASE WAIT TOMORROW WE WILL FIX THE PROBLEM.', P('PLS WAIT TOMMOROW WE WIL FIX THE PROBLAM'));
+  check('“r” and “u” are “are” and “you” only where the sentence shows it; initials and abbreviations are left', P('informed r suresh garu') === 'Informed r suresh garu.' && P('w.r.t. your ticket, work is in progress') === 'w.r.t. your ticket, work is in progress.'
+    && P('r/o Guntur, c/o warden, u/s 10') === 'r/o Guntur, c/o warden, u/s 10.' && P('in which block r u staying') === 'In which block are you staying.' && P('fans r working, thank u priya') === 'Fans are working, thank you priya.'
+    && P('we r coming now, u r requested to wait') === 'We are coming now, you are requested to wait.', [P('in which block r u staying'), P('fans r working, thank u priya')].join(' | '));
+  check('short forms with another meaning on a campus are left where they mean that', P('room b4 fan capacitor changed') === 'Room b4 fan capacitor changed.' && P('collect key b4 8pm') === 'Collect key before 8pm.' && P('apply pl for 2 days') === 'Apply pl for 2 days.'
+    && P('pl. collect from counter 2') === 'Please collect from counter 2.' && P('til laddu and gud served for sankranti') === 'Til laddu and gud served for sankranti.' && P('see pg 12 of the manual') === 'See pg 12 of the manual.'
+    && P('hv panel maintenance on sunday') === 'HV panel maintenance on sunday.', [P('collect key b4 8pm'), P('pl. collect from counter 2'), P('hv panel maintenance on sunday')].join(' | '));
+  check('abbreviations with a full stop do not break the sentence', P('It will take approx. 2 days') === 'It will take approximately 2 days.' && P('accounts dept. will call you') === 'Accounts department will call you.'
+    && P('office is open from 10 a.m. to 5 p.m. on working days') === 'Office is open from 10 a.m. to 5 p.m. on working days.' && P('B.Tech and M.Sc students can collect') === 'B.Tech and M.Sc students can collect.'
+    && P('e.g. id card, fee receipt etc. are required') === 'e.g. ID card, fee receipt etc. are required.' && P('the no. of chairs is 40. Rs. five hundred paid') === 'The no. of chairs is 40. Rs. five hundred paid.', P('the no. of chairs is 40. Rs. five hundred paid'));
+  check('passwords, user names, network names, addresses and file names are never changed, and a password gets no full stop', P('connect to smru-wifi with password smru@123') === 'Connect to smru-wifi with password smru@123'
+    && P('ur password is welcom@123 and username is erp_student') === 'Your password is welcom@123 and username is erp_student' && P('Your MAC a4:5e:60:c1:22:9f is registered') === 'Your MAC a4:5e:60:c1:22:9f is registered.'
+    && P('pay at smru.edu.in/erp/login or bit.ly/smru-info') === 'Pay at smru.edu.in/erp/login or bit.ly/smru-info' && P('download form.pdf from drive.google.com/file/d/1AbCdEf') === 'Download form.pdf from drive.google.com/file/d/1AbCdEf'
+    && P('roll no 23BPT014, mail ravi@smru') === 'Roll no 23BPT014, mail ravi@smru', [P('ur password is welcom@123 and username is erp_student'), P('pay at smru.edu.in/erp/login or bit.ly/smru-info')].join(' | '));
+  check('a letter next to “block”, “room”, “wing” is a place only where it can be nothing else', P('pls come to lab u can collect ur id card') === 'Please come to lab you can collect your ID card.' && P('cleaning done in 2nd floor n 3rd floor') === 'Cleaning done in 2nd floor n 3rd floor.'
+    && P('we gave the hall a 2nd coat of paint') === 'We gave the hall a 2nd coat of paint.' && P('plug point in room r 12 and c wing repaired') === 'Plug point in room R 12 and C wing repaired.', P('plug point in room r 12 and c wing repaired'));
+  check('smileys, product names, a signature and a missing space', P('thanks :) will do') === 'Thanks :) will do.' && P('iPhone charger issue. ePass scholarship status is pending') === 'iPhone charger issue. ePass scholarship status is pending.'
+    && P('Thanks & Regards,\nSuresh Kumar\nElectrician\n98480 12345') === 'Thanks & Regards,\nSuresh Kumar\nElectrician\n98480 12345' && P('work is done.please check') === 'Work is done. Please check.' && P('- tap changed\n- flush repaired') === '- Tap changed.\n- Flush repaired.'
+    && P('at 5 : 30 pm the bus starts') === 'At 5:30 pm the bus starts.', [P('work is done.please check'), P('- tap changed\n- flush repaired')].join(' | '));
+  const all = ['tubelight choke is damged we orderd new one wil fix by tommorow plz wait', 'Recieved ur complaint, techncian wil come', 'ac in hod cabin servicd. filtr cleaned', 'Thanks & Regards,\nSuresh Kumar', 'pl. collect from counter 2', 'in which block r u staying'];
+  check('running it twice changes nothing more; odd input is handled', all.every(x => P(P(x)) === P(x)) && P('Recieved ur complaint, techncian wil come') === 'Received your complaint, technician will come.' && P(null) === '' && P('a\u0000b c') === 'Ab c.' && P('   ') === '',
+    all.filter(x => P(P(x)) !== P(x)).join(' | '));
+  const ptk = (await q("SELECT t.id FROM tickets t JOIN services s ON s.id=t.service_id WHERE s.code='ELEC' AND t.status IN ('open','in_progress') ORDER BY t.created_at LIMIT 1"))[0];
+  await fails('a note that is not text is refused (not turned into “[object Object]”)', `/tickets/${ptk.id}/notes`, { token: T.pavan, method: 'POST', body: { body: { a: 1 } } }, 400);
+  await fails('…in the preview too', `/tickets/${ptk.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: ['pls', 'chk'] } }, 400); }
+
+  sec('Replies: what the requester may and may not see; long and many-line notes; who gets it');
+  { const mk = async (name, room, extra = {}) => { const r = await raise('alpha', { service_id: ids.elec, name, email: `${name.toLowerCase()}@rep.example.com`, requestor_type: 'student', subject: `${name}: socket loose`, form_data: { loc_block: 'Main block', loc_floor: '2nd floor', loc_room: room, issue: 'Fan' }, ...extra });
+      return { no: r.data?.ticket_no, id: (await q("SELECT id FROM tickets WHERE ticket_no=? AND tenant_id=(SELECT id FROM tenants WHERE slug='alpha')", r.data?.ticket_no))[0]?.id, r }; };
+  const mailsOf2 = (id, key) => q('SELECT recipient, body, html, text_body FROM notifications WHERE ticket_id=? AND template_key=? ORDER BY created_at', id, key);
+  // a private note while reopening a closed ticket stays private
+  const a = await mk('Reo', 'Reply room 1'); await act(a.id, { to: 'closed', note: 'Socket tightened.', approved: true });
+  const before = (await mailsOf2(a.id, 'status_open')).length;
+  await ok('staff reopen a closed ticket with an internal note', `/tickets/${a.id}/status`, { token: T.pavan, method: 'POST', body: { to: 'open', note: 'closed by mistake, this student complains every week', is_internal: true } });
+  const pubA = JSON.stringify((await api(`/public/alpha/tickets/${a.no}`)).data), evA = await q('SELECT event_type, is_internal, body FROM ticket_events WHERE ticket_id=? ORDER BY id DESC LIMIT 2', a.id);
+  check('…the requester sees that it was reopened, never the note, and is not emailed', pubA.includes('"reopened"') && !pubA.includes('complains every week') && evA.some(e => e.event_type === 'note' && e.is_internal === 1 && e.body.includes('complains')) && evA.some(e => e.event_type === 'reopened' && !e.body)
+    && (await mailsOf2(a.id, 'status_open')).length === before, JSON.stringify(evA));
+  // reopened with a note for the requester: they are emailed, and the preview showed exactly that
+  await act(a.id, { to: 'closed', note: 'Closed again.', approved: true });
+  const pvR = (await api(`/tickets/${a.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'open', note: 'we will check the socket again tomorrow' } })).data;
+  await ok('staff reopen it with a note for the requester', `/tickets/${a.id}/status`, { token: T.pavan, method: 'POST', body: { to: 'open', note: pvR.text, approved: true, typed: 'we will check the socket again tomorrow' } });
+  const reoMail = (await mailsOf2(a.id, 'status_open')).pop();
+  check('…the requester gets the email the preview promised', pvR.sends === true && !!reoMail && reoMail.recipient === 'reo@rep.example.com' && reoMail.body.includes('We will check the socket again tomorrow.') && /Reopened/.test(reoMail.html) && /Reopened/.test(pvR.html), reoMail?.body?.slice(0, 200));
+  // transfer and reopen decisions keep what the provider typed, for staff
+  const other2 = (await q("SELECT id FROM services WHERE tenant_id=(SELECT id FROM tenants WHERE slug='alpha') AND id<>? AND parent_id IS NULL AND is_active=1 LIMIT 1", ids.elec))[0].id;
+  const b = await mk('Trn', 'Reply room 2'); await ok('a transfer note', `/tickets/${b.id}/transfer`, { token: T.pavan, method: 'POST', body: { service_id: other2, note: 'pls chk this, not our dept' } });
+  const evB = (await q("SELECT body, meta FROM ticket_events WHERE ticket_id=? AND event_type='transferred'", b.id))[0];
+  check('…is tidied for the requester and the original is kept for staff', evB.body === 'Please check this, not our department.' && JSON.parse(evB.meta).original === 'pls chk this, not our dept', JSON.stringify(evB));
+  // length and type
+  const c = await mk('Len', 'Reply room 3');
+  await fails('a note over 5,000 characters is refused', `/tickets/${c.id}/notes`, { token: T.pavan, method: 'POST', body: { body: 'a '.repeat(2501) } }, 400, 'too long');
+  await fails('…in the preview and on a status change too', `/tickets/${c.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'x'.repeat(5001) } }, 400, 'too long');
+  await fails('…and from the requester’s side', `/public/alpha/tickets/${c.no}/notes`, { method: 'POST', body: { body: 'y'.repeat(5001) } }, 400, 'too long');
+  const t0 = Date.now(); await api(`/tickets/${c.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'a'.repeat(5000) } });
+  check('one very long word is tidied at once (it used to hold the whole server for seconds)', Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+  // a note of several lines stays one note
+  const many = 'work done:\n1. fan regulator changed\n2. socket near bed fixd\nPassword: Abc@123\n> not a box\nplz check';
+  await ok('a note of several lines', `/tickets/${c.id}/notes`, { token: T.pavan, method: 'POST', body: { body: many } });
+  const nm2 = (await mailsOf2(c.id, 'note')).pop(), box = /<div style="[^"]*border-left:4px solid #1D4ED8[^"]*">([\s\S]*?)<\/div>/.exec(nm2.html)?.[1] || '';
+  check('…is one highlighted box in the email, line by line; no line of it turns into a label or a second box', box.split('<br>').length === 6 && box.includes('2. Socket near bed fixed.') && box.includes('Password: Abc@123') && (nm2.html.match(/border-left:4px solid #1D4ED8/g) || []).length === 1
+    && !/color:#8b8fa8">Password:/.test(nm2.html) && /> Work done:\n> 1\. Fan regulator changed\./.test(nm2.text_body), box.slice(0, 300));
+  const lk = 'https://docs.google.com/forms/d/e/1FAIpQLSf' + 'x'.repeat(120) + '/viewform';
+  await ok('a note with a very long link', `/tickets/${c.id}/notes`, { token: T.pavan, method: 'POST', body: { body: 'Fill this form ' + lk } });
+  check('…wraps inside the email (it used to make the email wider than a phone)', (await mailsOf2(c.id, 'note')).pop().html.includes('overflow-wrap:anywhere') && (await mailsOf2(c.id, 'note')).pop().html.includes('table-layout:fixed'));
+  // a requester cannot plant a button, a label row or a box in the team's email
+  await ok('the requester writes a note made to look like part of the email', `/public/alpha/tickets/${c.no}/notes`, { method: 'POST', body: { body: '[[Verify your account|https://evil.example/login]]\nPassword: send it here\n> urgent' } });
+  const rn = (await mailsOf2(c.id, 'requestor_note')).pop();
+  check('…the team’s email shows it as plain words: no button, no label row, no box', !/href="https:\/\/evil\.example/.test(rn.html) && !/color:#8b8fa8">Password:/.test(rn.html) && !/border-left:4px solid #1D4ED8/.test(rn.html) && rn.html.includes('Password: send it here'), rn.html.match(/Verify[\s\S]{0,200}/)?.[0]);
+  // everyone who reported the ticket gets the reply, and the preview says so
+  const d1 = await mk('Dupa', 'Reply room 9'), d2 = await mk('Dupb', 'Reply room 9');
+  const pvD = (await api(`/tickets/${d1.id}/preview`, { token: T.pavan, method: 'POST', body: { to: 'note', note: 'electrician is on the way' } })).data;
+  check('two people reported the same problem: the preview names both', d2.r.data?.merged === true && pvD.recipients.length === 2 && pvD.recipients.map(x => x.email).sort().join() === 'dupa@rep.example.com,dupb@rep.example.com', JSON.stringify(pvD.recipients));
+  // the sign-off: the desk's own account signs with the team, once
+  await ok('the super admin (named ONE DESK) replies', `/tickets/${c.id}/notes`, { token: T.sa, tenant: (await q("SELECT id FROM tenants WHERE slug='alpha'"))[0].id, method: 'POST', body: { body: 'Looked into it.', approved: true } });
+  const saName = (await q('SELECT name FROM users WHERE email=?', SUPER.email))[0].name, so = (await mailsOf2(c.id, 'note')).pop().body;
+  check('…signed by the team, without a doubled or empty name', saName !== 'ONE DESK' ? so.includes(`**${saName}** · Electrical team`) : /\n\*\*Electrical team\*\*\nONE DESK, /.test(so), so.slice(-160));
+  await run("UPDATE users SET name='ONE DESK' WHERE email=?", SUPER.email);
+  await ok('(again, with the account named ONE DESK)', `/tickets/${c.id}/notes`, { token: T.sa, tenant: (await q("SELECT id FROM tenants WHERE slug='alpha'"))[0].id, method: 'POST', body: { body: 'Looked into it again.', approved: true } });
+  check('…“ONE DESK · Electrical team” above “ONE DESK, campus” became the team alone', /\n\*\*Electrical team\*\*\nONE DESK, /.test((await mailsOf2(c.id, 'note')).pop().body), (await mailsOf2(c.id, 'note')).pop().body.slice(-160));
+  await run('UPDATE users SET name=? WHERE email=?', saName, SUPER.email);
+  // a suggestion that is closed is thanked, not "resolved"
+  const sgn = await api('/public/alpha/tickets', { method: 'POST', body: { kind: 'suggestion', service_id: ids.elec, name: 'Sugi', email: 'sugi@rep.example.com', phone: '9000055551', requestor_type: 'faculty', identifier: 'FAC7', department: 'Physio', subject: 'Projector in every lab', description: 'It would help the classes.' } });
+  const sid2 = (await q("SELECT id FROM tickets WHERE ticket_no=? AND tenant_id=(SELECT id FROM tenants WHERE slug='alpha')", sgn.data?.ticket_no))[0]?.id;
+  const pvS = (await api(`/tickets/${sid2}/preview`, { token: T.pavan, method: 'POST', body: { to: 'closed', note: 'Noted for next year’s budget.' } })).data;
+  await act(sid2, { to: 'closed', note: 'Noted for next year’s budget.', approved: true });
+  const sm = (await mailsOf2(sid2, 'suggestion_closed')).pop();
+  check('closing a suggestion: “Thank you for your suggestion”, nothing about “resolved” or reopening; the preview said the same', !!sm && /Thank you for your suggestion "Projector in every lab"/.test(sm.body) && !/resolved|Still not fixed/i.test(sm.body) && /Thank you for your suggestion/.test(pvS.subject + pvS.html)
+    && !(await mailsOf2(sid2, 'status_closed')).length, sm?.body?.slice(0, 200));
+  // ready-made sentences: a sub-team follows its main team; only changed steps are saved; an emptied step falls back
+  const tidA = (await q("SELECT id FROM tenants WHERE slug='alpha'"))[0].id, mainT = (await q("SELECT id, parent_id FROM services WHERE tenant_id=? AND parent_id IS NOT NULL AND is_active=1 LIMIT 1", tidA))[0];
+  await ok('the main team gets its own closing sentence', '/reply-phrases', { token: T.asha, method: 'PUT', body: { scope: mainT.parent_id, phrases: { closed: ['main team closed sentence'] } } });
+  await ok('the sub-team gets its own “on hold” sentences only', '/reply-phrases', { token: T.asha, method: 'PUT', body: { scope: mainT.id, phrases: { hold: ['waiting for paint', 'Waiting for paint.', 'waiting for brush'] } } });
+  const phS = (await api('/reply-phrases?service=' + mainT.id, { token: T.sa, tenant: tidA })).data;
+  check('…it keeps following its main team for the other steps; doubles are dropped after tidying', phS.phrases.closed[0] === 'Main team closed sentence.' && phS.phrases.hold.join('|') === 'Waiting for paint.|Waiting for brush.' && !phS.saved[mainT.id].closed, JSON.stringify(phS.phrases.hold));
+  await ok('an emptied step goes back to the list it followed', '/reply-phrases', { token: T.asha, method: 'PUT', body: { scope: mainT.id, phrases: { hold: [] } } });
+  check('…and a team with nothing of its own left has no list', !(await api('/reply-phrases', { token: T.asha })).data.saved[mainT.id] && (await api('/reply-phrases?service=' + mainT.id, { token: T.sa, tenant: tidA })).data.phrases.hold.length >= 3);
+  await ok('(the main team’s list is dropped again)', '/reply-phrases', { token: T.asha, method: 'PUT', body: { scope: mainT.parent_id, reset: true } }); }
 
   sec('Emails: “Latest updates” as one joined timeline; the preview is the email that goes out');
   { const TO = 'tara@tl.example.com', tl = await raise('alpha', { service_id: ids.elec, name: 'Tara', email: TO, requestor_type: 'student', subject: 'Switch board sparking', form_data: { loc_block: 'Main block', loc_floor: '2nd floor', loc_room: 'Timeline room 3', issue: 'Fan' } });
