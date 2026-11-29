@@ -1,27 +1,33 @@
-name: Linting and formatting on PR
+name: Linting and formatting
+
 on:
   pull_request:
     branches:
-      - '**'
+      - "**"
+  push:
+    branches:
+      - main
 
 jobs:
-
   Continuous-Integration:
-
-    name: Performs linting, formatting on the application
+    name: Linting and formatting on the application
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout the Repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-    #   - name: Setup pnpm
-    #     run: npm install -g 
-        
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
       - name: Install Dependencies
-        run: npm install
+        run: npm ci
 
-    #   - name: Run linting check
-    #     run: npm run lint:check
+      # - name: Run linting check
+      #   run: npm run lint:check
 
-    #   - name: Check formatting
-    #     run: npm run format:check
+      # - name: Check formatting
+      #   run: npm run format:check

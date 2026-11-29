@@ -12,7 +12,10 @@
     "build-typos": "node tools/build-typos.mjs",
     "test:load": "node test/load-canteen.mjs",
     "test:load-mail": "node test/load-mail.mjs",
-    "test:mail-ui": "GRAPH_MS=30 AI_MS=200 node test/ui-mail-reply.mjs"
+    "test:mail-ui": "GRAPH_MS=30 AI_MS=200 node test/ui-mail-reply.mjs",
+    "lint:check": "eslint .",
+    "format:check": "node tools/format-changed.mjs",
+    "format": "node tools/format-changed.mjs --write"
   },
   "dependencies": {
     "express": "^4.21.2",
@@ -25,6 +28,9 @@
   },
   "devDependencies": {
     "dictionary-en-gb": "^3.0.0",
-    "nspell": "^2.1.5"
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0",
+    "nspell": "^2.1.5",
+    "prettier": "^3.10.1"
   }
 }
