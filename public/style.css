@@ -1267,3 +1267,14 @@ body.cn-stu .cn-filters .tab::before,body.cn-stu .cn-cats .tab::before{content:'
 body.cn-stu .cn-filters .tab.on,body.cn-stu .cn-cats .tab.on{color:#fff;font-weight:600}body.cn-stu .cn-filters .tab.on::before,body.cn-stu .cn-cats .tab.on::before{background:var(--accent);border-color:var(--accent)}
 body.cn-stu .cn-cats{border-bottom:0;gap:8px}
 @media (pointer:coarse) and (min-width:1000px){body.cn-stu .cn-filters .tab,body.cn-stu .cn-cats .tab{min-height:54px;padding:0 20px;font-size:16px}}
+/* canteen print stations, store stock in the kitchen, recipes */
+.cn-strow{display:flex;justify-content:flex-end;margin:0 0 8px}.cn-stbtn{font-size:13px;min-height:36px;padding:6px 12px}
+.cn-stbtn.on{background:#DCFCE7;color:#14532D;border-color:#86EFAC}.cn-stbtn.bad{background:#FEE2E2;color:#991B1B;border-color:#FCA5A5}
+.cn-strole{display:flex;flex-direction:column;gap:6px;margin:10px 0}.cn-strole label.chk{align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.cn-strole label.chk>span{display:flex;flex-direction:column;gap:2px}.cn-strole label.chk:has(input:checked){border-color:var(--brand);background:var(--brand-2)}
+.cn-stsetup{margin:8px 0;padding:12px 14px}.cn-stsetup ol{margin:6px 0;padding-left:20px;display:flex;flex-direction:column;gap:4px}.cn-stsetup code{word-break:break-all;font-size:12px}
+.cn-low{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#FEF3C7;color:#78350F;font-size:14px}
+.cn-lowi{background:#fff;border:1px solid #FCD34D;border-radius:99px;padding:2px 10px;font-size:13px}.cn-lowi.out{border-color:#FCA5A5;color:#991B1B;font-weight:600}
+.cn-recl{display:grid;grid-template-columns:minmax(0,1fr) 96px 78px 40px;gap:6px;align-items:center;margin:6px 0}.cn-recl select,.cn-recl input{min-width:0;margin:0}
+@media (max-width:480px){.cn-recl{grid-template-columns:minmax(0,1fr) 76px 64px 40px}}
+@media (pointer:coarse){body.cn-page .cn-stbtn{min-height:44px}}
