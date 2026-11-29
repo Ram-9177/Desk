@@ -1450,7 +1450,9 @@ async function reports(main, { sa }) {
 // Accounts: the St. Mary's voucher system, served by this server at /accounts/ (docs/accounts.md). A person given Accounts
 // access (Settings → Accounts access) opens it signed in: the desk asks for a fresh Accounts session and hands it to the page,
 // which picks it up as after its own sign-in.
-const ROLE_WORD = { user: 'User', admin: 'Admin', head: 'Head' };
+const ROLE_WORD = { user: 'User', admin: 'Admin', head: 'Head' }, ROLE_TONE = { user: 'blue', admin: 'green', head: 'violet' };
+const rolePill = r => `<span class="pill accrole acc-${ROLE_TONE[r] || 'slate'}">${esc(ROLE_WORD[r] || r)}</span>`;
+const permBar = (n, of) => `<span class="accbar" role="img" aria-label="${n} of ${of} permissions"><i style="width:${Math.round(100 * n / of)}%"></i></span><span class="small muted">${n} of ${of}</span>`;
 async function openAccounts(btn) {
   const w = window.open('', '_blank'); // opened at the click, so no pop-up blocker stops it; pointed at Accounts once signed in
   btn.disabled = true;
@@ -1463,12 +1465,15 @@ async function openAccounts(btn) {
 }
 async function accountsPage(main) {
   const a = S.accounts?.access;
-  main.innerHTML = `<section class="card"><p style="margin-top:0">The St. Mary's Voucher System: debit, credit and on-account vouchers, cash book, vendor form and vendor ledger, Excel export and printing.</p>
-    ${a ? `<p class="small">Your access: <b>${esc(ROLE_WORD[a.role] || a.role)}</b> · ${a.colleges.map(c => `<span class="pill p-low">${esc(c.toUpperCase())}</span>`).join(' ')} · ${a.permissions.length} permissions</p>
-      <button type="button" class="btn primary big" id="accOpen">Open Accounts</button>
-      <p class="muted small">Opens in a new tab, already signed in. <a href="/accounts/" target="_blank" rel="noopener">Sign in with an Accounts login instead</a></p>`
-    : `<p class="muted small">You have no Accounts access from the desk yet${f_('accounts') ? ' (give it in Settings → <a href="#/c/acc-access">Accounts access</a>)' : '. Ask your admin'}. You can still sign in with an Accounts login (SuperAdmin, admin2 …).</p>
-      <a class="btn primary big" id="accLogin" href="/accounts/" target="_blank" rel="noopener">Open Accounts</a>`}</section>`;
+  main.innerHTML = `<section class="card acchero"><div class="acchero-h">${tile('cash', 24)}<div><h2>St. Mary's Voucher System</h2>
+      <p class="muted">Debit, credit and on-account vouchers · cash book · vendor form and ledger · Excel export and printing</p></div></div>
+    ${a ? `<div class="accme"><div><small>Your role</small>${rolePill(a.role)}</div>
+        <div><small>Colleges</small><span class="chips">${a.colleges.map(c => `<span class="pill accrole acc-slate">${esc(c.toUpperCase())}</span>`).join('')}</span></div>
+        <div><small>Permissions</small><span class="accperm">${permBar(a.permissions.length, 23)}</span></div></div>
+      <div class="acchero-a"><button type="button" class="btn primary big" id="accOpen">Open Accounts ${I('send', 18)}</button>
+        <span class="muted small">Opens in a new tab, already signed in. <a href="/accounts/" target="_blank" rel="noopener">Use an Accounts login instead</a></span></div>`
+    : `<div class="accnone">${tile('shield', 18)}<span>You have no Accounts access from the desk yet${f_('accounts') ? '. Give it in Settings → <a href="#/c/acc-access">Accounts access</a>' : '. Ask your admin'}. You can still sign in with an Accounts login (SuperAdmin, admin2 …).</span></div>
+      <div class="acchero-a"><a class="btn primary big" id="accLogin" href="/accounts/" target="_blank" rel="noopener">Open Accounts</a></div>`}</section>`;
   if (a) $('#accOpen').onclick = e => openAccounts(e.currentTarget);
 }
 const f_ = k => S.me && S.me.user.role !== 'provider' && canUse(S.me.user, k);
@@ -1482,18 +1487,18 @@ async function accountsAccess(main) {
   const colName = c => d.colleges.find(x => x.code === c)?.name || c.toUpperCase();
   const matrix = `<div class="tblwrap"><table class="accmx"><tr><th>Permission</th>${d.roles.map(r => `<th title="${esc(r.hint)}">${esc(r.label)}</th>`).join('')}</tr>
     ${groups.map(g => `<tr class="grp"><td colspan="${d.roles.length + 1}">${esc(g)}</td></tr>${d.permissions.filter(p => p[2] === g).map(([k, l]) =>
-      `<tr><td>${esc(l)}${lim.permissions.includes(k) ? '' : ' <span class="muted small">(super admin gives)</span>'}</td>${d.roles.map(r => `<td class="c">${r.defaults.includes(k) ? I('check', 16) : '<span class="muted">·</span>'}</td>`).join('')}</tr>`).join('')}`).join('')}
+      `<tr><td>${esc(l)}${lim.permissions.includes(k) ? '' : ' <span class="muted small">(super admin gives)</span>'}</td>${d.roles.map(r => `<td class="c">${r.defaults.includes(k) ? `<span class="accyes">${I('check', 16)}</span>` : '<span class="accno" aria-label="no">–</span>'}</td>`).join('')}</tr>`).join('')}`).join('')}
     <tr class="grp"><td>Colleges</td>${d.roles.map(r => `<td class="c small">${r.everyCollege ? 'All' : 'Chosen'}</td>`).join('')}</tr></table></div>`;
   const campuses = `<div class="tblwrap"><table><tr><th>Desk campus</th><th>Accounts college</th></tr>${d.campuses.map(c => `<tr><td>${esc(c.name)}</td><td>${d.superAdmin
     ? `<select data-camp="${c.id}" aria-label="Accounts college of ${esc(c.name)}"><option value="">None</option>${d.colleges.map(x => `<option value="${x.code}" ${x.code === c.college ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${c.chosen || !c.college ? '' : ' <span class="muted small">suggested</span>'}`
     : esc(c.college ? colName(c.college) : 'Not matched yet (ask the super admin)')}</td></tr>`).join('')}</table></div>`;
   const deskRole = r => ({ super_admin: 'Super admin', tenant_admin: 'Admin', provider: 'Provider' })[r] || r;
-  const people = `<div class="tblwrap"><table><tr><th>Person</th><th>Desk</th><th>Accounts role</th><th>Colleges</th><th>Permissions</th><th></th></tr>
+  const people = `<div class="tblwrap"><table class="accppl"><tr><th>Person</th><th>Desk</th><th>Accounts role</th><th>Colleges</th><th>Permissions</th><th></th></tr>
     ${d.people.map(p => { const a = p.access, on = a?.status === 'active';
-      return `<tr ${p.is_active ? '' : 'class="muted"'}><td><b>${esc(p.name)}</b><div class="muted small">${esc(p.email)}</div></td><td class="small">${esc(deskRole(p.role))}${p.is_active ? '' : ' · inactive'}</td>
-        <td>${on ? `<span class="pill p-medium">${esc(ROLE_WORD[a.role] || a.role)}</span>` : '<span class="muted small">No access</span>'}</td>
-        <td class="small">${on ? a.colleges.map(c => esc(c.toUpperCase())).join(', ') : ''}</td><td class="small">${on ? `${a.permissions.length} of ${d.permissions.length}` : ''}</td>
-        <td>${p.canEdit && p.is_active ? `<button type="button" class="btn sm" data-acc="${p.id}">${on ? 'Edit' : 'Give access'}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="6" class="muted">No people on this campus yet.</td></tr>`}</table></div>`;
+      return `<tr ${p.is_active ? '' : 'class="muted"'}><td class="who"><b>${esc(p.name)}</b><div class="muted small">${esc(p.email)}</div></td><td class="dr small">${esc(deskRole(p.role))}${p.is_active ? '' : ' · inactive'}</td>
+        <td class="ar">${on ? rolePill(a.role) : '<span class="muted small">No access</span>'}</td>
+        <td class="cl small">${on ? a.colleges.map(c => esc(c.toUpperCase())).join(', ') : ''}</td><td class="pm">${on ? `<span class="accperm">${permBar(a.permissions.length, d.permissions.length)}</span>` : ''}</td>
+        <td class="act">${p.canEdit && p.is_active ? `<button type="button" class="btn sm ${on ? '' : 'soft'}" data-acc="${p.id}">${on ? 'Edit' : 'Give access'}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="6" class="muted">No people on this campus yet.</td></tr>`}</table></div>`;
   main.innerHTML = `<p class="muted" style="margin-top:0">Who can use Accounts (the voucher system), with which role and permissions, and in which colleges. People given access open Accounts from the desk, already signed in. ${d.superAdmin ? '' : `You can give access to this campus's providers, for <b>${esc(lim.colleges.map(colName).join(', ') || 'no college yet')}</b>.`}</p>
     <h2>People</h2>${people}<h2>Roles</h2><p class="muted small">What each role has to begin with. Each person's permissions can be ticked one by one.</p>${matrix}
     <h2>Campuses and colleges</h2><p class="muted small">${d.superAdmin ? 'Which Accounts college each desk campus is. A campus admin gives access to that college only.' : 'Set by the super admin.'}</p>${campuses}`;
