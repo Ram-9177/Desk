@@ -461,7 +461,9 @@ export async function mail(d) {
     }
     return res.fresh ? 'new' : 'appended';
   }
-  async function draftAck(ch, t, inb, reading) {
+  // one auto-reply per sender a day holds even when two of their mails are read at the same moment
+  const draftAck = (ch, t, inb, reading) => tx(async () => { await one('SELECT pg_advisory_xact_lock(hashtext(?)) x', `ack|${ch.tenant_id}|${String(t.requester_email).toLowerCase()}`); return draftAckNow(ch, t, inb, reading); });
+  async function draftAckNow(ch, t, inb, reading) {
     const tn = await tenantRow(ch.tenant_id), headers = json(inb.headers, {});
     const acks = await one(`SELECT count(*)::int n FROM mail.outbound_emails o JOIN mail.threads x ON x.id=o.thread_id WHERE o.origin='auto_ack' AND o.state<>'cancelled'
       AND lower(x.requester_email)=? AND o.created_at>?`, t.requester_email, new Date(Date.now() - 864e5).toISOString());
@@ -489,21 +491,27 @@ export async function mail(d) {
       const r = await run('UPDATE mail.threads SET first_responded_at=?, sla_state=CASE WHEN sla_state IS NULL THEN NULL ELSE ? END, updated_at=? WHERE id=? AND first_responded_at IS NULL', ts, f.sla_state, ts, t.id);
       if (r.changes && t.sla_policy_id) await slaEvent(t.id, 'met', [], { late: f.sla_state === 'breached_met' });
     }
+    // a person has answered: a "we got your mail" auto-reply still waiting to be confirmed would now arrive after the answer, so it is dropped
+    if (o.origin === 'ui') await run("UPDATE mail.outbound_emails SET state='cancelled', error='Not needed: an officer replied first' WHERE thread_id=? AND origin='auto_ack' AND state='pending_approval'", t.id);
     if (o.origin === 'ui') emit('mail.replied', t.id, { to: json(o.to_list, [])[0] || '' });
     if (o.close_after && ACTIVE.includes(t.status)) await setStatus(t, 'closed', ts);
   }
   const note = (thread_id, body) => insert('mail.thread_notes', { id: uid(), thread_id, author_name: 'ONE Desk', body, created_at: now() });
   let sending = false;
+  // replies go out several at a time (each is its own Graph draft and send), and the loop keeps going while more are due
+  const SENDERS = Math.max(1, Math.min(16, Math.floor(Number(env.MAIL_SENDERS) || 6)));
+  const eachAtOnce = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) await fn(list[i++]); })); };
   async function sendDue() {
     if (sending) return; sending = true;
-    try {
+    try { for (let round = 0; round < 20; round++) {
       const due = await tx(async () => {
         const rows = await all(`SELECT o.* FROM mail.outbound_emails o JOIN mail.channels c ON c.id=o.channel_id JOIN tenants n ON n.id=c.tenant_id AND ${MAIL_ON}
-          WHERE o.state='queued' AND o.send_after<=? AND c.mode='live' ORDER BY o.send_after LIMIT 10 FOR UPDATE OF o SKIP LOCKED`, now());
+          WHERE o.state='queued' AND o.send_after<=? AND c.mode='live' ORDER BY o.send_after LIMIT 30 FOR UPDATE OF o SKIP LOCKED`, now());
         if (rows.length) await run("UPDATE mail.outbound_emails SET state='sending', started_at=? WHERE id = ANY(?::text[])", now(), rows.map(r => r.id));
         return rows;
       });
-      for (const o of due) {
+      if (!due.length) break;
+      await eachAtOnce(due, SENDERS, async o => {
         const ch = await one('SELECT * FROM mail.channels WHERE id=?', o.channel_id);
         try {
           const to = json(o.to_list, []).map(a => ({ emailAddress: { address: a } })), cc = json(o.cc_list, []).map(a => ({ emailAddress: { address: a } }));
@@ -546,8 +554,8 @@ export async function mail(d) {
           if (final) await note(o.thread_id, `A ${o.origin === 'auto_ack' ? 'received-reply' : 'reply'} was not sent: ${msg.slice(0, 300)}`);
           console.error('mail send', o.id, e.message);
         }
-      }
-    } catch (e) { console.error('mail send loop', e.message); } finally { sending = false; }
+      });
+    } } catch (e) { console.error('mail send loop', e.message); } finally { sending = false; }
   }
   // after a restart: a job left "running" runs again; a reply left "sending" may have gone, so it is reported, never sent twice
   async function recover(olderThanMs) {
@@ -587,11 +595,17 @@ export async function mail(d) {
     if (j.kind === 'hr') return applicant(ch, p);
     if (j.kind === 'files') return keepAttachments(ch, p);
   }
-  let busy = false;
+  // several workers read mail at the same time (MAIL_WORKERS, default 6): a burst of mail reaches the officers in minutes, not
+  // an hour. Each job is taken by one worker only (SKIP LOCKED); two mails of one conversation still make one thread (ingest locks it).
+  const WORKERS = Math.max(1, Math.min(16, Math.floor(Number(env.MAIL_WORKERS) || 6)));
+  let busy = 0;
   async function work() {
-    if (busy) return; busy = true;
+    const n = WORKERS - busy; if (n <= 0) return; busy += n;
+    await Promise.all(Array.from({ length: n }, () => workLane().finally(() => { busy--; })));
+  }
+  async function workLane() {
     try {
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 100; i++) {
         const j = await tx(async () => { const r = await one("SELECT * FROM mail.jobs WHERE state='queued' AND run_after<=? ORDER BY run_after LIMIT 1 FOR UPDATE SKIP LOCKED", now());
           if (r) await run("UPDATE mail.jobs SET state='running', attempts=attempts+1, run_after=? WHERE id=?", now(), r.id); return r; });
         if (!j) break;
@@ -602,7 +616,7 @@ export async function mail(d) {
           if (j.kind === 'catchup' || final) await run('UPDATE mail.channels SET last_error=? WHERE id=?', String(e.message).slice(0, 300), json(j.payload, {}).channel_id);
           console.error('mail job', j.kind, e.message); }
       }
-    } catch (e) { console.error('mail worker', e.message); } finally { busy = false; }
+    } catch (e) { console.error('mail worker', e.message); }
   }
   // Graph subscription per mailbox in shadow or live mode: made when switched on, renewed a day before it runs out
   const subbing = new Set(); // one subscription change per mailbox at a time (switching on and the background round could both make one)

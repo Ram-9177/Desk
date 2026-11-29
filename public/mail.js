@@ -72,7 +72,7 @@ async function list(main, me) {
     main.innerHTML = `${subnav(me, 'list')}
       ${shadow.length && me.role !== 'officer' ? `<p class="muted small">${shadow.map(x => `${e(x.address)}: ${e(MODE[x.mode])}`).join(' · ')}. Mail of a mailbox in shadow mode is read and sorted here, but no reply is sent and officers do not see it yet.</p>` : ''}
       <div class="card mt"><div class="mt-h"><div class="mt-t"><h2>Mail</h2><span class="mt-n">${d.threads.length} mail${d.threads.length === 1 ? '' : 's'}</span></div>
-        <div class="mt-tools"><label class="search">${H.I('search', 18)}<input id="mq" type="search" aria-label="Search mail" placeholder="Search by MAIL-…, subject or sender" value="${e(st.q || '')}"></label>
+        <div class="mt-tools"><label class="search">${H.I('search', 18)}<input id="mq" type="search" aria-label="Search mail" placeholder="Search by ${d.threads[0] ? e(d.threads[0].ref.replace(/-\d+$/, '')) + '-…' : 'mail number'}, subject or sender" value="${e(st.q || '')}"></label>
           ${me.channels.length > 1 ? sel('channel', [['', 'All mailboxes'], ...me.channels.map(x => [x.id, x.address])], st.channel, 'id="mch" aria-label="Mailbox"') : ''}
           ${sel('status', [['active', 'Open, in progress, on hold'], ['closed', 'Closed'], ['rejected', 'Rejected'], ['forwarded', 'Forwarded to a service'], ['all', 'All']], st.status, 'id="mst" aria-label="Status"')}</div></div>
         <div class="tabs mt-tabs">${[['', 'All lanes'], ...LANES].map(([k, l]) => `<button class="tab ${st.lane === k || (!k && st.lane === 'all') ? 'on' : ''}" data-lane="${k || 'all'}"><span>${l}</span>${k && c[k] ? `<span class="cnt">${c[k]}</span>` : ''}</button>`).join('')}</div>

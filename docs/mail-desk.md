@@ -118,6 +118,7 @@ The log should say `Mail desk on (each campus: Tenants → Features → Mail des
 **Notifications:** Microsoft sends new-mail notices to `https://stmarys-desk.supercxo.ai/api/inbound/graph`.
 - It must be reachable from the internet over **HTTPS**. The existing nginx already passes `/api` to ONE Desk, so nothing changes there.
 - A different public address can be set with `MAIL_NOTIFY_URL`.
+- Busy campuses: new mail is read by 6 workers at once and replies go out 6 at a time. `MAIL_WORKERS` and `MAIL_SENDERS` (1 to 16) change that, e.g. to match the limits of your AI plan. `npm run test:load-mail [mails]` checks the mail desk under a burst (stand-ins for Microsoft 365 and the AI).
 
 **`.env` instead of the screen (optional):** `MS_TENANT_ID`, `MS_CLIENT_ID` and `MS_CLIENT_SECRET` still work. Details saved on screen take their place. `GRAPH_CLIENT_STATE` is made automatically if not set.
 
