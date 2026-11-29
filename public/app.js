@@ -643,10 +643,11 @@ async function shell(active, render, title) {
   if (S.canteenFor !== S.tenant) { S.canteenFor = S.tenant; const c = S.tenant ? await api('/canteen/access').catch(() => ({})) : {}; S.canteenOk = !!(c.manage || c.setup || c.kitchen || c.counter || c.owner || c.inventory || c.reports || c.rename || Object.values(c.can || {}).some(Boolean)); S.canteenOnly = S.canteenOk && c.desk === false; } // canteen managers, admins of a campus with the canteen on, super admins
   if (S.mailFor !== S.tenant) { S.mailFor = S.tenant; const m = S.tenant ? await api('/maildesk/me').catch(() => ({})) : {}; S.mailOk = !!m?.role || !!(m?.off && m?.can_turn_on); S.mailOffHere = !!m?.off; S.mailOpen = m?.open || 0; } // mail desk: nodal officers, mail managers, admins (only when it is on)
   if (S.leadsFor !== S.tenant) { S.leadsFor = S.tenant; const c = S.tenant ? await api('/leads/access').catch(() => ({})) : {}; S.leadsOk = !!(c.use || c.admin); S.leadsOn = !!c.on; S.leadsOnly = !!(c.use && c.caller && c.desk === false); } // tele-callers; admins (to set it up)
+  if (S.accountsOn == null) S.accountsOn = admin && await fetch('/api/accounts/on').then(r => r.ok, () => false); // Accounts (the voucher system): only when the server has it on
   // every screen a person may open; the header shows `nav`, the phone's More sheet the ones not on the tab bar
   // a campus admin sees only the features the super admin left on for them (People → Edit → Features); providers keep their screens
   const f = k => admin && canUse(u, k), mine = k => !admin || canUse(u, k);
-  const all = [['c', 'Home', 'home'], ['c/new', 'New ticket', 'plus'], S.foodOk && ['c/food', 'Food scores', 'utensils'], S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'], S.mailOk && ['c/mail', 'AI Mail', 'mail'], S.leadsOk && ['c/leads', 'Leads', 'phone'], f('attention') && ['c/attention', 'Attention', 'bell'], mine('reports') && ['c/reports', 'Reports', 'chart'], mine('notices') && (campusOn(tenantObj(), 'notices') || campusOn(tenantObj(), 'policies')) && ['c/notices', campusOn(tenantObj(), 'notices') ? 'Notices' : 'Policies', 'notice'], f('services') && ['c/services', 'Services', 'grid'],
+  const all = [['c', 'Home', 'home'], ['c/new', 'New ticket', 'plus'], S.foodOk && ['c/food', 'Food scores', 'utensils'], S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'], S.mailOk && ['c/mail', 'AI Mail', 'mail'], S.leadsOk && ['c/leads', 'Leads', 'phone'], admin && S.accountsOn && ['c/accounts', 'Accounts', 'cash'], f('attention') && ['c/attention', 'Attention', 'bell'], mine('reports') && ['c/reports', 'Reports', 'chart'], mine('notices') && (campusOn(tenantObj(), 'notices') || campusOn(tenantObj(), 'policies')) && ['c/notices', campusOn(tenantObj(), 'notices') ? 'Notices' : 'Policies', 'notice'], f('services') && ['c/services', 'Services', 'grid'],
     f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants', 'building']].filter(Boolean);
   if (S.canteenOnly || S.leadsOnly) { const only = [S.canteenOnly && ['c/canteen', 'Canteen', 'utensils'], S.leadsOk && S.leadsOnly && ['c/leads', 'Leads', 'phone']].filter(Boolean); all.splice(0, all.length, ...only);
     if (![...only.map(n => n[0]), 'c/me'].includes(active) || title === 'Ticket') return location.replace('#/' + only[0][0]); } // canteen staff and tele-callers with no ticket team: that is their desk
@@ -672,7 +673,7 @@ async function shell(active, render, title) {
     <nav class="bnav" aria-label="Primary" ${S.canteenOnly || S.leadsOnly ? 'hidden' : ''}>${bn('c', 'Home', 'home')}
       <a href="${bellHref}" ${bellAttr} ${active === 'c/attention' ? 'class="on" aria-current="page"' : ''}>${I('bell', 22)}<span>Attention</span><i class="ndot" hidden></i></a>
       <a href="#/c/new" class="newt" aria-label="New ticket">${I('plus', 24)}</a>
-      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
+      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices', 'c/accounts'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
   app.querySelectorAll('[data-overdue]').forEach(a => a.onclick = () => { if (S.bell?.overdue === 0) sessionStorage.removeItem('qf'); else sessionStorage.setItem('qf', JSON.stringify({ status: 'overdue' })); if (location.hash === '#/c') route(); });
   if ($('#navmb')) { const mb = $('#navmb'), mm = $('#navmm'), shut = () => { mm.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
     mb.onclick = e => { e.stopPropagation(); mm.hidden = !mm.hidden; mb.setAttribute('aria-expanded', String(!mm.hidden)); if (!mm.hidden) mm.querySelector('a')?.focus(); };
@@ -1446,6 +1447,12 @@ async function reports(main, { sa }) {
     sessionStorage.setItem('rfrom', f); sessionStorage.setItem('rto', t); reports(main, { sa }); };
 }
 
+// Accounts: the St. Mary's voucher system, served by this server at /accounts/ with its own sign-in (docs/accounts.md)
+async function accountsPage(main) {
+  main.innerHTML = `<section class="card"><p style="margin-top:0">The St. Mary's Voucher System: debit, credit and on-account vouchers, cash book, vendor form and vendor ledger, Excel export and printing.</p>
+    <p class="muted small">It opens in a new tab and has its own sign-in (SuperAdmin, admin2 …), separate from ONE Desk.</p>
+    <a class="btn primary big" id="accOpen" href="/accounts/" target="_blank" rel="noopener">Open Accounts</a></section>`;
+}
 async function auditPage(main) {
   const rows = await api('/audit');
   main.innerHTML = `<div class="tblwrap"><table><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr>${rows.map(a => `<tr><td>${fmt(a.created_at)}</td><td>${esc(a.actor)}</td><td class="mono">${esc(a.action)}</td><td style="font-size:12px" class="muted">${esc(a.meta)}</td></tr>`).join('')}</table></div>`;
@@ -2144,7 +2151,7 @@ async function route() {
     if (seg[0] === 'install' || seg[0] === 'settings') return installPage();
     if (seg[0] === 'c') {
       const page = seg.slice(0, 2).join('/');
-      const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage };
+      const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage, 'c/accounts': accountsPage };
       if (page === 'c/inventory') { sessionStorage.setItem('canteen-go', 'inventory'); return location.replace('#/c/canteen'); } // the canteen's Inventory tab
       if (seg[1] === 't') { // a link from an email carries the ticket's campus (?c=): a super admin is switched to it, so the ticket opens
         if (q.get('c') && q.get('c') !== S.tenant) { S.tenant = q.get('c'); localStorage.setItem('tid', S.tenant); }

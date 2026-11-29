@@ -19,9 +19,14 @@ ledger, Excel export, printing, its own users and colleges) also runs inside ONE
 ## Nothing of the desk is disturbed
 
 - It stays **off** until `ACCOUNTS_ON=1` is in `.env`. While off, nothing is added: no route, no table, and the desk behaves exactly as before.
-- When on, the desk's own tables, sign-in, pages, security headers and service worker cache are untouched. Accounts has its own
+- When on, the desk's own tables, sign-in, pages and security headers are untouched (the service worker leaves /accounts/ to the network). Accounts has its own
   schema (`accounts`) and its own page rules (its pages use inline handlers, SheetJS from cdnjs and QZ Tray), applied only under `/accounts/`.
 - The Cloudflare app in `stmarys-accounts` is not changed. Both can run side by side.
+
+## In the desk
+
+When it is on, super admins and campus admins see **Accounts** in the desk's side rail (on phones, under More). It opens a page
+with **Open Accounts**, which opens the voucher system in a new tab. Accounts keeps its own sign-in. While Accounts is off, the link does not show.
 
 ## Turn it on
 
@@ -60,7 +65,12 @@ To remove the data too: `psql onedesk -c 'DROP SCHEMA accounts CASCADE'`.
 
 ## Tests
 
-`npm run test:accounts` runs the voucher system's own API checks (`tests/api-smoke.cjs`) over HTTP against PostgreSQL:
-first run, sign-in and cookie, college access, debit and on-account vouchers, sync, heads and blocks, colleges, audit,
-reserved names, privilege checks, cross-origin, login throttling, vendor files. It also checks that while off nothing is there,
-that the desk's headers are unchanged, and, with Playwright, that the screens load without script errors.
+`npm run test:accounts` covers three things:
+
+- **API:** it runs the voucher system's own API checks (`tests/api-smoke.cjs`) over HTTP against PostgreSQL. That covers first run, sign-in and
+  cookie, college access, debit and on-account vouchers, sync, heads and blocks, colleges, audit, reserved names, privilege checks, cross-origin
+  requests, login throttling and vendor files.
+- **Off and on:** while off, nothing is there and the desk shows no link. While on, the desk's headers are unchanged.
+- **End to end in Chrome** (Playwright): sign in to the desk → Accounts in the side rail → Open Accounts → choose the college → SuperAdmin signs in →
+  an On-Account and a Debit voucher saved from the forms (amount in words, numbering, receiver phone) → All Vouchers → edit → Cash Book →
+  Vendor Form → User Management creates a user → delete (asks first) → Sign Out ends the session → the new user signs in → no script errors.

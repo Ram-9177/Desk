@@ -46,6 +46,7 @@ export async function accounts(app) {
   if (!accountsOn()) return false;
   await createSchema();
   const body = express.raw({ type: () => true, limit: '25mb' });
+  app.get('/api/accounts/on', (_q, r) => r.set('Cache-Control', 'no-store').json({ on: true })); // the desk shows its Accounts link
   app.all('/api/public/voucher/x', pageHeaders, body, asFunction(voucherApi));
   app.all('/api/public/colleges/x', pageHeaders, body, asFunction(collegesApi));
   app.get('/accounts', (req, res, next) => { // /accounts → /accounts/ (its pages load app.js, style.css… next to them)

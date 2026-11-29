@@ -43,6 +43,7 @@ try {
     const r = await fetch(A + '/api/public/voucher/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"health"}' });
     assert.notEqual(r.status, 200, 'the voucher API must not answer while off');
     assert.equal((await fetch(A + '/api/health')).status, 200);
+    assert.equal((await fetch(A + '/api/accounts/on')).ok, false, 'the desk shows no Accounts link while off');
     const t = await db.query("SELECT 1 FROM information_schema.schemata WHERE schema_name='accounts'");
     assert.equal(t.rowCount, 0, 'no accounts tables while off');
   }
@@ -51,7 +52,8 @@ try {
 
   // ---- on ----
   const PORT = 4399, A = `http://localhost:${PORT}`, API = A + '/api/public/voucher/x', CAPI = A + '/api/public/colleges/x';
-  const logOf = await start(PORT, { ACCOUNTS_ON: '1' });
+  const DESK = { email: 'desk-admin@example.com', password: 'Desk-Admin-Pw-123' }; // a desk super admin, to see the Accounts link
+  const logOf = await start(PORT, { ACCOUNTS_ON: '1', SUPER_ADMIN_EMAIL: DESK.email, SUPER_ADMIN_PASSWORD: DESK.password });
   let token = '';
   const call = async (url, action, payload = {}, expected = 200, headers = {}) => {
     const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ action, token, ...payload }) });
@@ -156,7 +158,7 @@ try {
   assert.match(logout.headers.get('set-cookie') || '', /Max-Age=0/);
 
   // nothing of it in the desk's own tables
-  assert.equal((await db.query("SELECT count(*)::int c FROM public.users WHERE email LIKE '%admin%' OR name='hyd_user'")).rows[0].c, 0);
+  assert.equal((await db.query("SELECT count(*)::int c FROM public.users WHERE (email LIKE '%admin%' AND lower(email)<>lower($1)) OR name='hyd_user'", [DESK.email])).rows[0].c, 0);
   assert.equal((await db.query("SELECT count(*)::int c FROM public.audit_logs WHERE action IN ('create_voucher','login','bootstrap_admin','create_user')")).rows[0].c, 0);
 
   // the pages: served with their own (looser) page rules, the desk's are left as they were
@@ -171,25 +173,94 @@ try {
   assert.equal(desk.headers.get('x-frame-options'), 'DENY'); assert.match(desk.headers.get('content-security-policy'), /script-src 'self';/);
   console.log('on: the voucher system\'s API checks pass over HTTP on PostgreSQL; pages served; the desk\'s headers unchanged');
 
-  // ---- the screens in a browser ----
+  // ---- end to end in a browser: the desk's Accounts link, then every main Accounts screen as a person uses it ----
+  assert.equal((await fetch(A + '/api/accounts/on')).status, 200);
   let chromium = null; try { ({ chromium } = await import('playwright')); } catch { try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {} }
   if (!chromium) console.log('browser: skipped (Playwright not installed)');
   else {
     const browser = await chromium.launch();
     try {
-      const p = await browser.newPage(), errors = [];
+      const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } }), p = await ctx.newPage(), errors = [], dialogs = [];
       p.on('pageerror', e => errors.push(e.message));
+      // SheetJS (cdnjs) and QZ Tray load from outside: a test machine without internet only loses Excel export and the thermal printer
       p.on('console', m => { if (m.type() === 'error' && !/cdnjs|qz|net::ERR|Failed to load resource/i.test(m.text())) errors.push(m.text()); });
-      await p.goto(A + '/accounts/', { waitUntil: 'load' });
-      await p.waitForFunction(() => typeof window.selVT === 'function' || typeof window.show === 'function', null, { timeout: 15000 });
-      const signedIn = await p.evaluate(async pw => {
-        const r = await fetch('/api/public/voucher/x', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'login', username: 'superadmin', college: 'smgg', password: pw }) });
-        return r.status;
-      }, password);
-      assert.equal(signedIn, 200);
-      await p.reload({ waitUntil: 'load' }); await p.waitForTimeout(1500);
+      p.on('dialog', d => { dialogs.push(d.message()); d.type() === 'prompt' ? d.accept('Lab Equipment') : d.accept(); });
+      const step = (name, ok, extra = '') => { assert.ok(ok, name + (extra ? ': ' + extra : '')); console.log('  ✓ ' + name); };
+      const toast = async () => (await p.$$eval('#toast, .toast', els => els.map(e => e.textContent.trim()).filter(Boolean))).join(' | ');
+      const vapi = (action, b = {}) => p.evaluate(([a, bd]) => fetch('/api/public/voucher/x', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: a, ...bd }) }).then(r => r.json()), [action, b]);
+
+      // the desk: a super admin finds Accounts in the side rail; it opens a page with the way in
+      await db.query('UPDATE public.users SET must_change_pw=0 WHERE lower(email)=lower($1)', [DESK.email]);
+      await p.goto(A + '/#/login'); await p.fill('input[name=email]', DESK.email); await p.fill('input[name=password]', DESK.password); await p.keyboard.press('Enter');
+      await p.waitForSelector('.snrail a[href="#/c/accounts"]', { timeout: 15000 });
+      await p.click('.snrail a[href="#/c/accounts"]'); await p.waitForSelector('#accOpen');
+      const [tab] = await Promise.all([ctx.waitForEvent('page'), p.click('#accOpen')]); await tab.waitForLoadState();
+      assert.match(await tab.title(), /Voucher System/); await tab.close();
+      step('desk: sign in → Accounts in the side rail → Open Accounts opens the voucher system in a new tab', true);
+
+      // Accounts: college → sign in
+      await p.goto(A + '/accounts/'); await p.click('.cpc >> nth=0');
+      await p.fill('#LU', 'SuperAdmin'); await p.fill('#LP', password); await p.click('#PANEL_LOGIN .lbtn');
+      await p.waitForSelector('#APP', { state: 'visible', timeout: 15000 });
+      const before = (await vapi('listVouchers', { college: 'smgg' })).vouchers.length;
+      step('accounts: college picker → SuperAdmin signs in → dashboard', true);
+
+      // an On-Account voucher through the form
+      await p.evaluate(() => { show('create'); selVT('onaccount'); });
+      await p.fill('#fo_paidto', 'Ravi Kumar'); await p.fill('#fo_amt', '2500'); await p.fill('#fo_towards', 'Petty cash for lab'); await p.fill('#fo_phone', '9876543210'); await p.fill('#f_prep', 'Clerk');
+      step('the amount in words fills itself', /two thousand five hundred/i.test(await p.inputValue('#fo_words')));
+      await p.evaluate(() => saveV()); await p.waitForTimeout(1500);
+      step('an On-Account voucher is saved from the form', /saved/i.test(await toast()), await toast());
+
+      // a Debit voucher through the form
+      await p.evaluate(() => { show('create'); selVT('debit'); });
+      if (await p.$eval('#fd_head', e => e.tagName) === 'SELECT') { await p.evaluate(() => addNewHead('debit')); await p.waitForTimeout(1200); await p.selectOption('#fd_head', { label: 'Lab Equipment' }).catch(() => {}); }
+      else await p.fill('#fd_head', 'Lab Equipment');
+      await p.fill('#fd_paidto', 'Acme Scientific'); await p.fill('#fd_amt', '12000'); await p.fill('#fd_towards', 'Microscopes');
+      await p.evaluate(() => saveV()); await p.waitForTimeout(1500);
+      step('a Debit voucher is saved from the form', /saved/i.test(await toast()), await toast());
+
+      const all1 = (await vapi('listVouchers', { college: 'smgg' })).vouchers;
+      const oa = all1.find(v => v.paidTo === 'Ravi Kumar'), dv = all1.find(v => v.paidTo === 'Acme Scientific');
+      step('both reach PostgreSQL, numbered', all1.length === before + 2 && /^SMGG-OA-/.test(oa?.voucherNo) && /^SMGG-DV-/.test(dv?.voucherNo), `${oa?.voucherNo}, ${dv?.voucherNo}`);
+      step('the On-Account voucher keeps the receiver\'s phone and amount', oa.recipientPhone === '9876543210' && oa.amount === 2500);
+
+      await p.evaluate(() => show('vouchers')); await p.waitForTimeout(800);
+      const rows = await p.$$eval('#VTB tr', t => t.map(r => r.textContent));
+      step('All Vouchers lists them', rows.some(r => /Ravi Kumar/.test(r)) && rows.some(r => /Acme Scientific/.test(r)));
+
+      await p.evaluate(id => editV(id), oa.id); await p.fill('#fo_amt', '2400'); await p.evaluate(() => saveV()); await p.waitForTimeout(1500);
+      const all2 = (await vapi('listVouchers', { college: 'smgg' })).vouchers;
+      step('editing a voucher changes it (no new voucher)', all2.length === all1.length && all2.find(v => v.id === oa.id).amount === 2400);
+
+      await p.evaluate(() => openCashBookModal('all')); await p.waitForTimeout(1000);
+      step('the Cash Book opens with them', /2,?400/.test(await p.textContent('#CB_M_PAYMENTS')) || /2,?400/.test(await p.evaluate(() => document.body.innerText)));
+      await p.evaluate(() => document.querySelectorAll('.mo.open, .modal.open, .mo.show').forEach(m => m.classList.remove('open', 'show')));
+
+      await p.evaluate(() => show('vendor')); await p.waitForTimeout(600);
+      for (const [id, v] of [['f_v_company', 'Acme Scientific Pvt Ltd'], ['f_v_name', 'Suresh'], ['f_v_phone', '9000000001'], ['f_v_pan', 'ABCDE1234F'], ['f_v_work_desc', 'Lab equipment supply'], ['f_v_amount', '50000']]) await p.fill('#' + id, v);
+      await p.evaluate(() => { for (const [id, v] of [['f_v_period_start', '2026-11-01'], ['f_v_period_end', '2027-10-31']]) { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); } });
+      await p.evaluate(() => saveVendor()); await p.waitForTimeout(2000);
+      const vendors = (await vapi('listVendors', { college: 'smgg' })).vendors || [];
+      step('a vendor is saved from the Vendor Form', vendors.some(v => /Acme Scientific Pvt/.test(v.companyName || v.company_name || '')), dialogs.slice(-1)[0] || '');
+
+      await p.evaluate(() => show('users')); await p.waitForTimeout(1200);
+      await p.fill('#LIVE_NEW_FULLNAME', 'Lakshmi'); await p.fill('#LIVE_NEW_USER', 'lakshmi'); await p.fill('#LIVE_NEW_PASS', 'Lakshmi-Pw-2026');
+      await p.evaluate(() => createUserLive()); await p.waitForTimeout(1500);
+      step('User Management creates a user', ((await vapi('listUsers')).users || []).some(u => u.username === 'lakshmi'));
+
+      await p.evaluate(() => show('vouchers')); await p.evaluate(id => delV(id), dv.id); await p.waitForTimeout(1500);
+      step('deleting a voucher asks first, then removes it', dialogs.some(d => /Delete this voucher/.test(d)) && (await vapi('listVouchers', { college: 'smgg' })).vouchers.length === all1.length - 1);
+
+      await p.evaluate(() => logout()); await p.waitForTimeout(1500);
+      step('Sign Out ends the session on the server', !!(await vapi('validateSession')).error);
+
+      await p.goto(A + '/accounts/'); await p.click('.cpc >> nth=0');
+      await p.fill('#LU', 'lakshmi'); await p.fill('#LP', 'Lakshmi-Pw-2026'); await p.click('#PANEL_LOGIN .lbtn'); await p.waitForTimeout(2500);
+      step('the new user signs in (and is asked to choose a password, as on Cloudflare)', (await vapi('validateSession')).user?.mustChangePassword === true);
+
       assert.deepEqual(errors, [], 'no script errors on the Accounts screens');
-      console.log('browser: the Accounts screens load and run without script errors');
+      console.log('browser: end to end, desk link → Accounts → vouchers, cash book, vendor, users, sign out: no script errors');
     } finally { await browser.close(); }
   }
   void logOf;
