@@ -108,6 +108,8 @@ ALTER TABLE canteen_inv_moves ADD COLUMN IF NOT EXISTS order_id TEXT;
 CREATE INDEX IF NOT EXISTS cinvm_o ON canteen_inv_moves(order_id) WHERE order_id IS NOT NULL;
 ALTER TABLE canteen_inv_moves DROP CONSTRAINT IF EXISTS canteen_inv_moves_kind_check;
 ALTER TABLE canteen_inv_moves ADD CONSTRAINT canteen_inv_moves_kind_check CHECK (kind IN ('in','use','waste','count','return'));
+-- running numbers (a day's tokens 't:<day>', the bill number 'bill'): taken in one atomic step, so a lunch rush never collides
+CREATE TABLE IF NOT EXISTS canteen_counters (tenant_id TEXT NOT NULL, k TEXT NOT NULL, last INT NOT NULL, PRIMARY KEY (tenant_id, k));
 `);
 
 export const STATUS = { placed: 'Waiting for payment', accepted: 'Being prepared', rejected: 'Rejected', ready: 'Ready to collect', out: 'Out for delivery', collected: 'Collected', cancelled: 'Cancelled' };
@@ -126,6 +128,12 @@ const stations = new Map(), STATION_MS = 25000;
 const stationOn = (tid, role) => Date.now() - (stations.get(tid + ':' + role) || 0) < STATION_MS;
 // a KOT asked for by hand goes to the kitchen printer, unless the campus prints KOTs at the counter
 const kotRole = (pr, tid) => pr.auto_kot ? 'kitchen' : pr.kot_at_counter ? 'counter' : stationOn(tid, 'kitchen') ? 'kitchen' : 'counter';
+// the next number of a series; the first one of a series starts after what the orders already have
+const nextNo = async (tid, k, seedSql, ...seed) => (await one(`INSERT INTO canteen_counters (tenant_id, k, last) VALUES (?, ?, (${seedSql}) + 1)
+  ON CONFLICT (tenant_id, k) DO UPDATE SET last = canteen_counters.last + 1 RETURNING last`, tid, k, ...seed)).last;
+export const nextToken = (tid, day) => nextNo(tid, 't:' + day, 'SELECT coalesce(max(token_no),0) FROM canteen_orders WHERE tenant_id=? AND day=?', tid, day);
+// a deadlock or serialization failure under a rush: try again (a few times) instead of failing the order
+const again = async fn => { for (let i = 0; ; i++) { try { return await fn(); } catch (e) { if (i >= 3 || !['40P01', '40001'].includes(e.code)) throw e; await new Promise(r => setTimeout(r, 20 + Math.random() * 80)); } } };
 // ---- inventory and kitchen in sync ----
 const r3 = n => Math.round(n * 1000) / 1000;
 // what an order takes from the store: per stock item, the recipe quantity times the plates
@@ -138,26 +146,26 @@ const needsOf = async (tid, items) => { const ids = [...new Set(items.map(i => S
 export const syncSoldOut = async tid => {
   const rows = await all('SELECT r.item_id, r.qty need, i.qty have FROM canteen_recipes r JOIN canteen_inv_items i ON i.id=r.inv_id AND i.active=1 WHERE r.tenant_id=?', tid);
   const short = [...new Set(rows.filter(r => r.have + 1e-9 < r.need).map(r => r.item_id))];
-  await run(`UPDATE canteen_items SET sold_out=1, sold_out_by='stock' WHERE tenant_id=? AND active=1 AND sold_out=0 AND id = ANY(?::text[])`, tid, short);
-  await run(`UPDATE canteen_items SET sold_out=0, sold_out_by=NULL WHERE tenant_id=? AND sold_out_by='stock' AND NOT (id = ANY(?::text[]))`, tid, short); };
+  await again(() => run(`UPDATE canteen_items SET sold_out=1, sold_out_by='stock' WHERE tenant_id=? AND active=1 AND sold_out=0 AND id = ANY(?::text[])`, tid, short));
+  await again(() => run(`UPDATE canteen_items SET sold_out=0, sold_out_by=NULL WHERE tenant_id=? AND sold_out_by='stock' AND NOT (id = ANY(?::text[]))`, tid, short)); };
 const moveIns = (tid, itemId, kind, qty, before, after, cost, note, who, orderId) => run(`INSERT INTO canteen_inv_moves (id, tenant_id, item_id, kind, qty, before_qty, after_qty, cost_paise, note, user_id, user_name, created_at, order_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   uid(), tid, itemId, kind, qty, before, after, cost, note, who?.id || null, who?.name || 'Kitchen', now(), orderId || null);
 // an order goes to the kitchen: its recipes leave the store (once; never below zero: a shortfall is noted for a count)
 export const stockOut = async (tid, o, who) => { try {
   const items = typeof o.items === 'string' ? JSON.parse(o.items) : o.items, need = await needsOf(tid, items); if (!need.size) return;
-  await tx(async () => { const c = await run('UPDATE canteen_orders SET stock_out=1 WHERE id=? AND coalesce(stock_out,0)=0', o.id); if (!c.changes) return;
-    for (const [inv, e] of need) { const it = await one('SELECT * FROM canteen_inv_items WHERE id=? AND tenant_id=? AND active=1 FOR UPDATE', inv, tid); if (!it) continue;
+  await again(() => tx(async () => { const c = await run('UPDATE canteen_orders SET stock_out=1 WHERE id=? AND coalesce(stock_out,0)=0', o.id); if (!c.changes) return;
+    for (const [inv, e] of [...need].sort((x, y) => x[0] < y[0] ? -1 : 1)) { /* always the same order of locks: two orders never wait on each other */ const it = await one('SELECT * FROM canteen_inv_items WHERE id=? AND tenant_id=? AND active=1 FOR UPDATE', inv, tid); if (!it) continue;
       const after = r3(Math.max(0, it.qty - e.qty)), took = r3(it.qty - after), short = r3(e.qty - took);
       await run('UPDATE canteen_inv_items SET qty=?, updated_at=? WHERE id=?', after, now(), it.id);
-      await moveIns(tid, it.id, 'use', took, it.qty, after, Math.round(took * it.cost_paise), `Order ${tokenLabel(o.token_no)} to the kitchen: ${e.for.join(', ')}${short > 0 ? ` · short by ${short} ${it.unit}: count this stock` : ''}`, who, o.id); } });
+      await moveIns(tid, it.id, 'use', took, it.qty, after, Math.round(took * it.cost_paise), `Order ${tokenLabel(o.token_no)} to the kitchen: ${e.for.join(', ')}${short > 0 ? ` · short by ${short} ${it.unit}: count this stock` : ''}`, who, o.id); } }));
   await syncSoldOut(tid); } catch (e) { console.error('canteen: stock out for order', o.id, e.message); } };
 // rejected before cooking started: what it took goes back (as taken, even if the recipe changed since)
 export const stockBack = async (tid, o, who) => { try {
-  await tx(async () => { const c = await run('UPDATE canteen_orders SET stock_out=2 WHERE id=? AND stock_out=1', o.id); if (!c.changes) return;
-    for (const m of await all(`SELECT item_id, sum(qty) q FROM canteen_inv_moves WHERE order_id=? AND kind='use' GROUP BY item_id`, o.id)) { if (!(m.q > 0)) continue;
+  await again(() => tx(async () => { const c = await run('UPDATE canteen_orders SET stock_out=2 WHERE id=? AND stock_out=1', o.id); if (!c.changes) return;
+    for (const m of await all(`SELECT item_id, sum(qty) q FROM canteen_inv_moves WHERE order_id=? AND kind='use' GROUP BY item_id ORDER BY item_id`, o.id)) { if (!(m.q > 0)) continue;
       const it = await one('SELECT * FROM canteen_inv_items WHERE id=? AND tenant_id=? FOR UPDATE', m.item_id, tid); if (!it) continue; const after = r3(it.qty + m.q);
       await run('UPDATE canteen_inv_items SET qty=?, updated_at=? WHERE id=?', after, now(), it.id);
-      await moveIns(tid, it.id, 'return', r3(m.q), it.qty, after, Math.round(m.q * it.cost_paise), `Put back: order ${tokenLabel(o.token_no)} rejected before cooking`, who, o.id); } });
+      await moveIns(tid, it.id, 'return', r3(m.q), it.qty, after, Math.round(m.q * it.cost_paise), `Put back: order ${tokenLabel(o.token_no)} rejected before cooking`, who, o.id); } }));
   await syncSoldOut(tid); } catch (e) { console.error('canteen: stock back for order', o.id, e.message); } };
 // plates each recipe item can still make from the store (items without a recipe are not listed)
 const portionsLeft = async tid => { const m = {};
@@ -472,8 +480,9 @@ export function canteen(d) {
   const expire = async tn => { const p = payOf(tn), cut = new Date(Date.now() - p.pay_window_min * 6e4).toISOString();
     await run(`UPDATE canteen_orders SET status='cancelled', closed_at=?, reject_reason='Not paid in time' WHERE tenant_id=? AND status='placed' AND coalesce(pay_status,'unpaid')='unpaid' AND created_at < ?`, now(), tn.id, cut); };
   // the next bill number for the canteen (a race on the unique index just takes the next one)
-  const giveBill = async (tid, id) => { for (let i = 0; i < 6; i++) { try {
-      const r = await one(`UPDATE canteen_orders SET bill_no=(SELECT coalesce(max(bill_no),0)+1 FROM canteen_orders WHERE tenant_id=?) WHERE id=? AND bill_no IS NULL RETURNING bill_no`, tid, id);
+  const giveBill = async (tid, id) => { const has = (await one('SELECT bill_no FROM canteen_orders WHERE id=?', id))?.bill_no; if (has != null) return has;
+    for (let i = 0; i < 6; i++) { try { const n = await nextNo(tid, 'bill', 'SELECT coalesce(max(bill_no),0) FROM canteen_orders WHERE tenant_id=?', tid);
+      const r = await one('UPDATE canteen_orders SET bill_no=? WHERE id=? AND bill_no IS NULL RETURNING bill_no', n, id);
       return r?.bill_no ?? (await one('SELECT bill_no FROM canteen_orders WHERE id=?', id)).bill_no; } catch (e) { if (e.code !== '23505') throw e; } } throw new HttpErr(503, 'BUSY', 'Busy, please try again'); };
   const withCashier = async rows => { const ids = [...new Set(rows.map(o => o.paid_by).filter(Boolean))], n = ids.length ? Object.fromEntries((await all('SELECT id, name FROM users WHERE id = ANY(?::text[])', ids)).map(u => [u.id, u.name])) : {};
     return rows.map(o => ({ ...o, cashier_name: n[o.paid_by] || null })); };
@@ -511,7 +520,7 @@ export function canteen(d) {
   P.post('/:slug/canteen/otp', wrap(async req => {
     const tn = await tenantBySlug(req.params.slug); if (!canteenLive(tn)) throw notFound();
     const email = str(req.body.email, 120).toLowerCase(); if (!EMAIL.test(email)) throw bad('Please enter a valid email address');
-    limit('cotp-ip:' + req.ip, 20); limit('cotp:' + tn.id + email, 5);
+    limit('cotp-ip:' + req.ip, 1500); limit('cotp:' + tn.id + email, 5); // a hostel or campus Wi-Fi shares one address: per address generous, per email strict
     const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
     await run('UPDATE canteen_otps SET used_at=? WHERE tenant_id=? AND email=? AND used_at IS NULL', now(), tn.id, email);
     await run('INSERT INTO canteen_otps (id, tenant_id, email, code_hash, expires_at, created_at) VALUES (?,?,?,?,?,?)', uid(), tn.id, email, otpHash(tn.id, email, code), new Date(Date.now() + OTP_MIN * 6e4).toISOString(), now());
@@ -522,7 +531,7 @@ export function canteen(d) {
   P.post('/:slug/canteen/verify', wrap(async req => {
     const tn = await tenantBySlug(req.params.slug); if (!canteenLive(tn)) throw notFound();
     const email = str(req.body.email, 120).toLowerCase(), code = str(req.body.code, 10);
-    limit('cver-ip:' + req.ip, 40);
+    limit('cver-ip:' + req.ip, 3000);
     const o = await one('SELECT * FROM canteen_otps WHERE tenant_id=? AND email=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1', tn.id, email);
     if (!o || o.expires_at < now()) throw bad('That code has expired. Please ask for a new one.');
     if (o.attempts >= 5) throw bad('Too many wrong tries. Please ask for a new code.');
@@ -586,7 +595,7 @@ export function canteen(d) {
     if (b.expect_paise != null && Number(b.expect_paise) !== total) throw new HttpErr(409, 'PRICE_CHANGED', `Prices changed while you were ordering. The total is now ${rupees(total)}. Please check your cart and order again.`);
     await run('UPDATE canteen_devices SET last_used_at=? WHERE token_hash=?', now(), dv.token_hash);
     for (let i = 0; i < 5; i++) { // the next token of the day; a race on the unique index just takes the next one
-      const n = ((await one('SELECT max(token_no) m FROM canteen_orders WHERE tenant_id=? AND day=?', tn.id, day)).m || 0) + 1;
+      const n = await nextToken(tn.id, day);
       const o = { id: uid(), tenant_id: tn.id, day, token_no: n, view_key: crypto.randomBytes(12).toString('base64url'), device_hash: dv.token_hash, email: dv.email, name,
         phone: str(b.phone, 20) || null, note: str(b.note, 200) || null, items: JSON.stringify(out), total_paise: total, status: 'placed', created_at: now(), pay_mode: mode, pay_status: 'unpaid', fulfil, has_booked: out.some(x => x.booked) ? 1 : 0, deliver_to: deliverTo, deliver_addr: addr ? JSON.stringify(addr) : null, delivery_fee_paise: fee };
       try {
@@ -1042,7 +1051,7 @@ export function canteen(d) {
       if (ref && await one('SELECT 1 FROM canteen_orders WHERE tenant_id=? AND upper(upi_ref)=upper(?)', tn.id, ref)) throw bad('That UPI reference is already used on another order'); }
     const day = dayOf(tn.timezone), t = now();
     for (let i = 0; i < 5; i++) {
-      const n = ((await one('SELECT max(token_no) m FROM canteen_orders WHERE tenant_id=? AND day=?', tn.id, day)).m || 0) + 1;
+      const n = await nextToken(tn.id, day);
       const o = { id: uid(), tenant_id: tn.id, day, token_no: n, view_key: crypto.randomBytes(12).toString('base64url'), device_hash: null, email: '', name: str(b.name, 80) || 'Walk-in',
         phone: str(b.phone, 20) || null, note: str(b.note, 200) || null, items: JSON.stringify(out), total_paise: total, status: 'accepted', created_at: t, accepted_at: t,
         pay_mode: mode, pay_status: 'paid', paid_at: t, paid_by: req.user.id, upi_ref: ref, fulfil: 'pickup', channel: 'counter', cash_tendered_paise: tendered, handled_by: req.user.id,
@@ -1160,18 +1169,17 @@ export function canteen(d) {
     const qty = num(b.qty, 'quantity'); if (kind !== 'count' && qty <= 0) throw bad('Enter a quantity above 0');
     const note = str(b.note, 200) || null; if (kind === 'waste' && !note) throw bad('Say why it was wasted');
     const cost = kind === 'in' && b.cost !== undefined && b.cost !== '' ? Math.round(num(b.cost, 'total cost') * 100) : 0;
-    for (let i = 0; i < 3; i++) { const it = await one('SELECT * FROM canteen_inv_items WHERE id=? AND tenant_id=? AND active=1', req.params.id, req.tenantId); if (!it) throw notFound();
+    // the stock row is locked while it changes, so the kitchen, the store and orders never overwrite each other
+    const id = await again(() => tx(async () => { const it = await one('SELECT * FROM canteen_inv_items WHERE id=? AND tenant_id=? AND active=1 FOR UPDATE', req.params.id, req.tenantId); if (!it) throw notFound();
       const after = Math.round((kind === 'count' ? qty : kind === 'in' ? it.qty + qty : it.qty - qty) * 1000) / 1000;
       if (after < 0) throw bad(`Only ${it.qty} ${it.unit} in stock: you can't take out ${qty}. Do a count if the stock is wrong.`);
       const unitCost = kind === 'in' && cost ? cost / qty : null; // the latest purchase price becomes the cost per unit
-      const done = await tx(async () => { const r = await run(`UPDATE canteen_inv_items SET qty=?, updated_at=?${unitCost != null ? ', cost_paise=?' : ''} WHERE id=? AND qty=?`, after, now(), ...(unitCost != null ? [unitCost] : []), it.id, it.qty);
-      if (!r.changes) return false; // someone changed it at the same moment: read again
+      await run(`UPDATE canteen_inv_items SET qty=?, updated_at=?${unitCost != null ? ', cost_paise=?' : ''} WHERE id=?`, after, now(), ...(unitCost != null ? [unitCost] : []), it.id);
       await run(`INSERT INTO canteen_inv_moves (id, tenant_id, item_id, kind, qty, before_qty, after_qty, cost_paise, note, user_id, user_name, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-        uid(), req.tenantId, it.id, kind, kind === 'count' ? Math.round((after - it.qty) * 1000) / 1000 : qty, it.qty, after, cost || (kind !== 'in' ? Math.round(Math.abs(after - it.qty) * it.cost_paise) : 0), note, req.user.id, req.user.name, now()); return true; });
-      if (!done) continue;
-      await syncSoldOut(req.tenantId);
-      return invRow(await one('SELECT * FROM canteen_inv_items WHERE id=?', it.id)); }
-    throw new HttpErr(409, 'BUSY', 'The stock just changed. Please try again.'); }));
+        uid(), req.tenantId, it.id, kind, kind === 'count' ? Math.round((after - it.qty) * 1000) / 1000 : qty, it.qty, after, cost || (kind !== 'in' ? Math.round(Math.abs(after - it.qty) * it.cost_paise) : 0), note, req.user.id, req.user.name, now());
+      return it.id; }));
+    await syncSoldOut(req.tenantId);
+    return invRow(await one('SELECT * FROM canteen_inv_items WHERE id=?', id)); }));
   S.delete('/canteen/inventory/:id', wrap(async req => { await needCan(req, 'inv_items'); const r = await run('UPDATE canteen_inv_items SET active=0, updated_at=? WHERE id=? AND tenant_id=?', now(), req.params.id, req.tenantId); if (!r.changes) throw notFound(); await syncSoldOut(req.tenantId); return { ok: true }; }));
   // purchases, use and waste over a period (inventory staff, managers and anyone with reports)
   S.get('/canteen/inventory/report', wrap(async req => { const a = await needCan(req, 'inv_reports', 'reports'), today = dayOf(a.tenant.timezone), back = { day: 0, week: 6, month: 29 }[req.query.range] ?? 6;
