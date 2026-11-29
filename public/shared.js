@@ -103,7 +103,7 @@ export const ADMIN_FEATURES = [
   ['sla', 'SLA & points', 'Working hours, time to close, escalation and Fair Score settings'],
   ['notices', 'Notices & policies', "Post for the whole campus and manage every team's notices and policies"],
   ['people', 'People', 'Add providers, change their teams, reset passwords, deactivate'],
-  ['email', 'Email', 'Delivery log, resend emails and the morning brief'],
+  ['email', 'Desk emails', "The desk's own automated emails: delivery log, resend, templates and the morning brief (not AI Mail)"],
   ['food', 'Food scores', 'Food dashboard and food settings'],
   ['audit', 'Audit log', 'Who changed what, and when'],
   ['mail', 'Mail desk', "Mail settings (mailboxes, officers, reply targets, templates) and every mailbox of the campus. Off: only the mailboxes they are an officer of"],

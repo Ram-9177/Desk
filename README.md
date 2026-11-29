@@ -156,7 +156,7 @@ Teams post notices for students (Notices in the staff menu): a title, a message,
 
 ## Same-day duplicate reports
 
-When several students report the same problem on the same day (same campus, service, room and dropdown answer), their reports join one ticket automatically; a typed "Other" answer joins only when it is nearly identical to an earlier one (filler words ignored, about 85% alike). Every student still gets their own ticket number and tracking link, and sees only their own notes. The provider sees one ticket listing every student with their number, complaint and photos. A provider can **Join** a ticket into another of the same service and room (any day) and **Split out** a student, who keeps their number; a student whose own ticket had been joined gets it back. Two emails go to students, **Handled with others** and **Handled separately** (both on the Email page), and each names only that student's own number. Whether duplicates join silently or ask first is still the super-admin setting on the Tenants page (silent / confirm).
+When several students report the same problem on the same day (same campus, service, room and dropdown answer), their reports join one ticket automatically; a typed "Other" answer joins only when it is nearly identical to an earlier one (filler words ignored, about 85% alike). Every student still gets their own ticket number and tracking link, and sees only their own notes. The provider sees one ticket listing every student with their number, complaint and photos. A provider can **Join** a ticket into another of the same service and room (any day) and **Split out** a student, who keeps their number; a student whose own ticket had been joined gets it back. Two emails go to students, **Handled with others** and **Handled separately** (both on the Desk emails page), and each names only that student's own number. Whether duplicates join silently or ask first is still the super-admin setting on the Tenants page (silent / confirm).
 ## Leads from the WhatsApp bot (tele-callers)
 
 Enquiries that come in on the campus WhatsApp bot land in **Leads** (staff menu). Tele-callers call each one back, write down how the call went and when to call next. Campus admins see the whole team. It is kept apart from the ticket desk, with its own tables (`leads.js`, `public/leads.js`).
@@ -237,11 +237,11 @@ A tele-caller sees only their own numbers. **Download leads (CSV)** gives one ro
 
 ## Replies to requesters
 
-Every public reply (a note, work started, on hold, resumed, closed, rejected, moved, reopened) is tidied on this server before the requester sees it (`polish.js`: only prepared corrections, a hand-written list of short forms and misspellings plus `typos.json`, everyday typing slips built by `npm run build-typos` from `tools/never-touch.txt` and the dev-only dictionary; no API, nothing leaves the machine; names, places, brands, anything in capitals, codes, passwords, emails and links stay as typed), shown to the provider in **Check before sending** with the exact email and how many people get it, and sent inside a Hi / note / Thank you template signed with the provider's name and team. Ready-made sentences per step are edited on the Email page (whole campus or one team). Brand lines (logo, Learn · Live · Grow, the ONE strip, the welcome message) are edited there too. (`npm run build-typos` needs the dev dependencies; the server does not.)
+Every public reply (a note, work started, on hold, resumed, closed, rejected, moved, reopened) is tidied on this server before the requester sees it (`polish.js`: only prepared corrections, a hand-written list of short forms and misspellings plus `typos.json`, everyday typing slips built by `npm run build-typos` from `tools/never-touch.txt` and the dev-only dictionary; no API, nothing leaves the machine; names, places, brands, anything in capitals, codes, passwords, emails and links stay as typed), shown to the provider in **Check before sending** with the exact email and how many people get it, and sent inside a Hi / note / Thank you template signed with the provider's name and team. Ready-made sentences per step are edited on the Desk emails page (whole campus or one team). Brand lines (logo, Learn · Live · Grow, the ONE strip, the welcome message) are edited there too. (`npm run build-typos` needs the dev dependencies; the server does not.)
 
 ## Morning brief and Fair Score
 
-- **Morning brief** (between 08:30 and 11:00 campus time, working days, once a day): campus admins get the whole campus's counts and open tickets; each provider gets their own team's. After a day off it counts "Since Saturday" instead of "Yesterday". "Send this campus's brief now" is on the Email page (campus admins: above their delivery log).
+- **Morning brief** (between 08:30 and 11:00 campus time, working days, once a day): campus admins get the whole campus's counts and open tickets; each provider gets their own team's. After a day off it counts "Since Saturday" instead of "Yesterday". "Send this campus's brief now" is on the Desk emails page (campus admins: above their delivery log).
 - **Fair Score** (SLA & points): providers are ranked against their own team's usual pace, on-time rate, reopens and load, so busy and quiet teams compare fairly. A ticket's work time starts when it reached the team that has it (moved in from another team or reopened: the time before is nobody's); evening work counts the minutes it took; a ticket someone raised and closed themselves is left out of Pace. Weights, the minimum number of tickets and the windows are set per campus.
 
 ## Emails, privacy and sign-in
@@ -250,7 +250,7 @@ Every public reply (a note, work started, on hold, resumed, closed, rejected, mo
 - **Opening a ticket**: the link in any email about it, or Track ticket with its number (each reporter's own number opens their own page of a shared ticket).
 - **Passwords in emails**: the stored copy of a sign-in email shows dots once the email has been handed over. A temporary password an admin issues works 14 days; "Forgot password?" gives one that works 1 hour.
 - **Sessions** end when the password is changed or reset or the account is switched off. Ten wrong passwords for one account stop that account for 15 minutes.
-- **Email links** use `PUBLIC_BASE_URL` (or the public address saved on the Email page). It is not guessed from visits: set it.
+- **Email links** use `PUBLIC_BASE_URL` (or the public address saved on the Desk emails page). It is not guessed from visits: set it.
 - Pages are served with a Content-Security-Policy (the app's own scripts only).
 - **Start-up**: after a reboot the server waits about a minute for Postgres instead of exiting (pm2 retries with growing pauses); a restart waits for the running minute job, so no email is lost.
 
@@ -301,7 +301,7 @@ On every start the server reads `provision/*.json` and adds anything missing, th
 
 - `provision/hyderabad.json` (in the repo): the St.Mary's University - Hyderabad campus and its 12 services.
 - `provision/budampadu.json`, `provision/chebrolu.json` (in the repo): the other two campuses (no services yet).
-- `provision/hyderabad.private.json` (**git-ignored**, the repo is public): staff from the nodal officer sheet, who serves which service, each service's escalation person, and the Power Automate email connection (used only if the server has none yet; the Email page stays in charge). Copy it to the server once:
+- `provision/hyderabad.private.json` (**git-ignored**, the repo is public): staff from the nodal officer sheet, who serves which service, each service's escalation person, and the Power Automate email connection (used only if the server has none yet; the Desk emails page stays in charge). Copy it to the server once:
 
 ```bash
 scp provision/hyderabad.private.json ubuntu@SERVER:~/one-desk/provision/
