@@ -11,6 +11,7 @@ import { food, foodService, feedbackIn, summarize, mealsFor, goodChipsOf } from 
 import { canteen } from './canteen.js';
 import { leads, dropCaller } from './leads.js';
 import { accounts, accountsDesk, accountsOn } from './accounts/index.js';
+import { accessOverview } from './access.js';
 import { kindOf, heicToJpeg, SHOWN, MIME, docKindOf, DOC_MIME, safeName, jpegClean } from './images.js';
 import { BRAND_DEFAULTS, brandOf, PROVIDER_GUIDE, getSettings, MAIL_EVENTS, loadSettings, mailConfig, eventOn, renderEmail, postToFlow, setSetting, renderTemplate, toText, eventByKey, VARS, sampleVars, unknownVars, templateFor, BLOCKS, forRequestor, maskSecret, HOW_IT_WORKS, cleanBase } from './mailer.js';
 import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './sla.js';
@@ -2518,6 +2519,8 @@ catch (e) { console.error('Mail desk NOT started (the desk runs without it):', e
 leads({ app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base });
 // Accounts in the desk: Settings → Accounts access (roles, permissions, colleges) and Open Accounts (accounts/desk.js)
 if (accountsOn()) accountsDesk({ S, wrap, may, bad, forbid, notFound, HttpErr, one, all, audit });
+// Settings → Roles & access: every app's roles, permissions and campus switches in one place (access.js)
+accessOverview({ S, wrap, may, bad, one, all, tenantRow, accountsOn });
 app.use('/api', S);
 
 app.use('/api', (_q, _r, next) => next(notFound()));

@@ -1319,4 +1319,12 @@ dialog.cn-odlg .cn-oh{padding-right:46px}
 .pill.acc-blue{background:#EFF8FF;color:#1570EF;border-color:#B2DDFF}.pill.acc-green{background:#ECFDF3;color:#067647;border-color:#ABEFC6}
 .pill.acc-violet{background:#F4F3FF;color:#5925DC;border-color:#D9D6FE}.pill.acc-slate{background:#F2F4F7;color:#344054;border-color:#E4E7EC}
 .accperm .small{white-space:nowrap}
+/* Settings → Roles & access */
+a.pill.accrole{text-decoration:none}a.pill.accrole:hover{filter:brightness(.96);outline:1px solid currentColor}
+.axgrid td,.axgrid th{white-space:nowrap}.axgrid td.who{position:sticky;left:0;background:var(--card);z-index:1;white-space:normal;min-width:180px}.axgrid th{background:#fafbfe}.axgrid th:first-child{position:sticky;left:0;z-index:2}
+.axgrid td.axoff{background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(16,24,40,.03) 6px 12px)}
+.axapps td.c{text-align:center;width:90px}
+.axsw{position:relative;display:inline-block;width:42px;height:24px}.axsw input{opacity:0;width:0;height:0;position:absolute}
+.axsw span{position:absolute;inset:0;border-radius:99px;background:#D0D5DD;transition:background .15s;cursor:pointer}.axsw span:before{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.2);transition:transform .15s}
+.axsw input:checked+span{background:var(--brand)}.axsw input:checked+span:before{transform:translateX(18px)}.axsw input:focus-visible+span{outline:3px solid var(--brand);outline-offset:2px}
 

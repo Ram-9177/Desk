@@ -250,6 +250,40 @@ try {
   assert.ok((await db.query("SELECT 1 FROM accounts.audit_logs WHERE action IN ('desk_access_given','desk_access_off')")).rowCount >= 2);
   console.log('access: RBAC roles and permissions, ABAC campus/college limits, Open Accounts, switch off and deactivation work');
 
+  // ---- Settings → Roles & access: every app's access in one place, read from the rules each app enforces ----
+  {
+    const cook = await mkUser(cheb, 'Suresh Cook', 'suresh@example.com', 'provider'), caller = await mkUser(cheb, 'Divya Caller', 'divya@example.com', 'provider');
+    await db.query("INSERT INTO public.canteen_managers (tenant_id, user_id, kind, created_at) VALUES ($1,$2,'kitchen',now()::text)", [cheb.id, cook.id]);
+    await db.query('UPDATE public.tenants SET leads_on=1 WHERE id=$1', [cheb.id]);
+    await db.query('INSERT INTO public.lead_callers (tenant_id, user_id, created_at) VALUES ($1,$2,now()::text)', [cheb.id, caller.id]);
+    await db.query(`UPDATE public.users SET perm_off='["audit"]' WHERE id=$1`, [ca.id]);
+    await put(saTok, p2.id, { on: true, role: 'user', permissions: ['create_voucher'], colleges: ['smwec'] }); // another campus: not on Chebrolu's list
+    await dapi('/users/' + p1.id, { method: 'PATCH', tok: saTok, body: { is_active: 1 } });
+    await put(saTok, p1.id, { on: true, role: 'admin', permissions: ['create_voucher', 'cash_book'], colleges: ['smgg'] });
+    const ov = (await dapi('/access/overview', { tok: saTok })).data, who = n => ov.people.find(p => p.name === n).cells;
+    assert.deepEqual(ov.columns.map(c => c.key), ['desk', 'canteen', 'food', 'leads', 'mail', 'accounts']);
+    assert.equal(who('Campus Admin').desk.label, 'Admin · 10 of 11'); assert.match(who('Campus Admin').desk.detail, /Audit log/);
+    assert.equal(who('Suresh Cook').canteen.label, 'Kitchen'); assert.equal(who('Suresh Cook').leads, null);
+    assert.equal(who('Divya Caller').leads.label, 'Tele-caller'); assert.equal(who('Divya Caller').canteen, null);
+    assert.equal(who('Priya Clerk').accounts.label, 'Admin'); assert.match(who('Priya Clerk').accounts.detail, /SMGG/);
+    assert.ok(!ov.people.some(p => p.name === 'Other Campus'), 'another campus\'s people are not listed');
+    assert.equal(ov.apps.find(a => a.key === 'accounts').why, 'Voucher system · this campus is SMGG');
+    assert.equal(ov.apps.find(a => a.key === 'leads').on, true); assert.equal(ov.apps.find(a => a.key === 'mail').on, false);
+    // the role matrix is the apps' own rules (the canteen's jobs, Accounts' roles)
+    const cm = ov.roles.find(r => r.app === 'canteen'), row = l => cm.rows.find(r => r[0].startsWith(l))[1];
+    assert.deepEqual(cm.cols, ['Manager', 'Counter', 'Kitchen', 'Owner', 'Store']); assert.deepEqual(row('Kitchen KOT screen'), [1, 0, 1, 0, 0]); assert.deepEqual(row('Counter POS'), [1, 1, 0, 0, 0]);
+    assert.equal(ov.roles.find(r => r.app === 'accounts').rows.length, 23);
+    // who may see it: admins with People; not a provider, not a campus admin with People turned off
+    assert.equal((await dapi('/access/overview', { tok: ca.tok })).status, 200);
+    assert.equal((await dapi('/access/overview', { tok: cook.tok })).status, 403);
+    await db.query(`UPDATE public.users SET perm_off='["people"]' WHERE id=$1`, [ca.id]);
+    assert.equal((await dapi('/access/overview', { tok: ca.tok })).status, 403);
+    await db.query('UPDATE public.users SET perm_off=NULL WHERE id=$1', [ca.id]);
+    // a campus admin's view is their own campus, whatever campus they ask for
+    assert.ok((await dapi('/access/overview', { tok: ca.tok, tenant: bud.id })).status === 403);
+    console.log('roles & access: people × apps, role matrices and campus apps match what each app enforces');
+  }
+
   // ---- end to end in a browser: the desk's Accounts link, then every main Accounts screen as a person uses it ----
   assert.equal((await fetch(A + '/api/accounts/on')).status, 200);
   let chromium = null; try { ({ chromium } = await import('playwright')); } catch { try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {} }
@@ -270,6 +304,7 @@ try {
       await db.query('UPDATE public.users SET must_change_pw=0 WHERE lower(email)=lower($1)', [DESK.email]);
       await p.goto(A + '/#/login'); await p.fill('input[name=email]', DESK.email); await p.fill('input[name=password]', DESK.password); await p.keyboard.press('Enter');
       await p.waitForSelector('.snrail a[href="#/c/accounts"]', { timeout: 15000 });
+      await p.selectOption('#tsw', { label: cheb.code }); await p.waitForTimeout(500); // the campus the checks below look at
       step('desk: sign in → Accounts in the side rail', true);
       // Settings → Accounts access: the role matrix, the campuses, the people; the super admin gives themselves Head
       await p.goto(A + '/#/c/acc-access'); await p.waitForSelector('table.accmx', { timeout: 15000 });
@@ -286,6 +321,16 @@ try {
       const [tab] = await Promise.all([ctx.waitForEvent('page'), p.click('#accOpen')]);
       await tab.waitForSelector('#APP', { state: 'visible', timeout: 15000 });
       step('Open Accounts opens the voucher system already signed in', !(await tab.isVisible('#CP')) && !(await tab.isVisible('#LS')));
+      // Settings → Roles & access: the three tabs, every app's matrix, and a campus switch both ways
+      await p.goto(A + '/#/c/access'); await p.waitForSelector('.axgrid', { timeout: 15000 });
+      step('Roles & access: People × apps lists each person\'s role in every app', /Tele-caller/.test(await p.textContent('.axgrid')) && /Kitchen/.test(await p.textContent('.axgrid')));
+      await p.click('[data-tab=roles]');
+      for (const app of ['desk', 'canteen', 'leads', 'food', 'mail', 'accounts']) { await p.click(`[data-app=${app}]`); await p.waitForSelector('table.accmx'); }
+      step('Roles & access: a role matrix for each app', true);
+      await p.click('[data-tab=apps]'); await p.click('[data-sw=notices] + span'); await p.waitForTimeout(1200);
+      const offNow = (await db.query('SELECT features_off FROM public.tenants WHERE id=$1', [cheb.id])).rows[0].features_off;
+      await p.waitForSelector('[data-sw=notices]', { state: 'attached' }); await p.click('[data-sw=notices] + span'); await p.waitForTimeout(1200);
+      step('Roles & access: a campus app switched off and on again', /notices/.test(offNow || '') && !/notices/.test((await db.query('SELECT features_off FROM public.tenants WHERE id=$1', [cheb.id])).rows[0].features_off || ''));
       await tab.close();
       await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('smv_')) localStorage.removeItem(k); }); // the rest signs in with an Accounts login, as before
 

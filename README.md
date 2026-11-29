@@ -6,6 +6,7 @@ Service desk for the St. Mary's Group campuses. Requestors raise and track ticke
 - **Service providers**: ticket cards, hold / resume / close / reject / transfer with notes, SLA clock on working hours (09:00–17:00, Mon–Sat by default), hold reasons with their own limits, points.
 - **Admins**: campuses, services with form types and question builder, people (add, reset password, deactivate), SLA & points, attention list, reports, audit log.
 - **Tele-callers (Leads)**: enquiries from the campus WhatsApp bot (and old ones from a CSV export) on a To call list. Call, WhatsApp, log how it went and the next call; reports per tele-caller. See [Leads from the WhatsApp bot](#leads-from-the-whatsapp-bot-tele-callers).
+- **Roles & access** (Settings): every app's roles, permissions and campus switches on one page. See [docs/access.md](docs/access.md).
 - **Accounts** (optional, off until `ACCOUNTS_ON=1`): the St. Mary's Voucher System (vouchers, on-account, cash book, vendor ledger) at `/accounts/`, unchanged, on this server's Postgres. See [docs/accounts.md](docs/accounts.md).
 - **Email**: sent through a Power Automate HTTP flow from the Digital Services mailbox, with an editable template for each step (progress tracker, ticket details, the latest updates as one joined timeline).
 

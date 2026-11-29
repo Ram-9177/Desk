@@ -648,7 +648,7 @@ async function shell(active, render, title) {
   // a campus admin sees only the features the super admin left on for them (People → Edit → Features); providers keep their screens
   const f = k => admin && canUse(u, k), mine = k => !admin || canUse(u, k);
   const all = [['c', 'Home', 'home'], ['c/new', 'New ticket', 'plus'], S.foodOk && ['c/food', 'Food scores', 'utensils'], S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'], S.mailOk && ['c/mail', 'AI Mail', 'mail'], S.leadsOk && ['c/leads', 'Leads', 'phone'], S.accounts?.on && (admin || S.accounts.access) && ['c/accounts', 'Accounts', 'cash'], f('attention') && ['c/attention', 'Attention', 'bell'], mine('reports') && ['c/reports', 'Reports', 'chart'], mine('notices') && (campusOn(tenantObj(), 'notices') || campusOn(tenantObj(), 'policies')) && ['c/notices', campusOn(tenantObj(), 'notices') ? 'Notices' : 'Policies', 'notice'], f('services') && ['c/services', 'Services', 'grid'],
-    f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], S.accounts?.on && f('accounts') && ['c/acc-access', 'Accounts access', 'shield'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants', 'building']].filter(Boolean);
+    f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], f('people') && ['c/access', 'Roles & access', 'shield'], S.accounts?.on && f('accounts') && ['c/acc-access', 'Accounts access', 'shield'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants', 'building']].filter(Boolean);
   if (S.canteenOnly || S.leadsOnly) { const only = [S.canteenOnly && ['c/canteen', 'Canteen', 'utensils'], S.leadsOk && S.leadsOnly && ['c/leads', 'Leads', 'phone']].filter(Boolean); all.splice(0, all.length, ...only);
     if (![...only.map(n => n[0]), 'c/me'].includes(active) || title === 'Ticket') return location.replace('#/' + only[0][0]); } // canteen staff and tele-callers with no ticket team: that is their desk
   // a screen typed into the address bar that this role does not have (Tenants for a campus admin, People for a provider) goes Home instead of showing a half-page
@@ -673,7 +673,7 @@ async function shell(active, render, title) {
     <nav class="bnav" aria-label="Primary" ${S.canteenOnly || S.leadsOnly ? 'hidden' : ''}>${bn('c', 'Home', 'home')}
       <a href="${bellHref}" ${bellAttr} ${active === 'c/attention' ? 'class="on" aria-current="page"' : ''}>${I('bell', 22)}<span>Attention</span><i class="ndot" hidden></i></a>
       <a href="#/c/new" class="newt" aria-label="New ticket">${I('plus', 24)}</a>
-      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices', 'c/accounts', 'c/acc-access'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
+      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices', 'c/accounts', 'c/acc-access', 'c/access'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
   app.querySelectorAll('[data-overdue]').forEach(a => a.onclick = () => { if (S.bell?.overdue === 0) sessionStorage.removeItem('qf'); else sessionStorage.setItem('qf', JSON.stringify({ status: 'overdue' })); if (location.hash === '#/c') route(); });
   if ($('#navmb')) { const mb = $('#navmb'), mm = $('#navmm'), shut = () => { mm.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
     mb.onclick = e => { e.stopPropagation(); mm.hidden = !mm.hidden; mb.setAttribute('aria-expanded', String(!mm.hidden)); if (!mm.hidden) mm.querySelector('a')?.focus(); };
@@ -696,7 +696,7 @@ async function shell(active, render, title) {
 // Phones keep the top bar and the bottom tab bar. The rail lists the same screens as the header (`all`); set-up screens
 // sit under Settings. The sub sidebar shows Home's and Settings' pages, or a section's own page buttons ([data-subnav] in the
 // page, e.g. the Canteen's Orders · Kitchen · Menu · Inventory): the same buttons, pressed for you, so every page works as before.
-const SETTINGS_PAGES = ['c/services', 'c/sla', 'c/email', 'c/users', 'c/acc-access', 'c/audit', 'c/tenants'];
+const SETTINGS_PAGES = ['c/services', 'c/sla', 'c/email', 'c/users', 'c/access', 'c/acc-access', 'c/audit', 'c/tenants'];
 const HOME_PAGES = [['c', 'My tickets', 'ticket'], ['c/new', 'New ticket', 'plus'], ['c/me', 'Profile', 'user']];
 const RAIL_LABEL = { 'c/food': 'Food', 'c/sla': 'SLA', 'c/services': 'Services' };
 const SUB_ICONS = [[/order/i, 'list'], [/kitchen|kot/i, 'utensils'], [/counter|pos/i, 'cash'], [/inventor|stock/i, 'grid'], [/menu/i, 'book'], [/report|score|insight/i, 'chart'],
@@ -730,7 +730,7 @@ function syncSubnav() {
   sub.querySelectorAll('[data-sub]').forEach(x => x.onclick = () => { const r = document.querySelectorAll('#main [data-subnav] > button, #main [data-subnav] > a')[+x.dataset.sub]; r?.click(); });
 }
 // The red dot on the bell: something needs attention (admins: the Attention lists; providers: overdue tickets). Checked at most once a minute.
-const NEED_FEATURE = { 'c/attention': 'attention', 'c/reports': 'reports', 'c/services': 'services', 'c/sla': 'sla', 'c/notices': 'notices', 'c/users': 'people', 'c/email': 'email', 'c/food': 'food', 'c/audit': 'audit', 'c/acc-access': 'accounts' };
+const NEED_FEATURE = { 'c/attention': 'attention', 'c/reports': 'reports', 'c/services': 'services', 'c/sla': 'sla', 'c/notices': 'notices', 'c/users': 'people', 'c/email': 'email', 'c/food': 'food', 'c/audit': 'audit', 'c/acc-access': 'accounts', 'c/access': 'people' };
 const noAccess = k => main => { main.innerHTML = `<div class="card empty" style="text-align:center;padding:36px 20px"><div style="display:flex;justify-content:center">${tile('shield', 22)}</div><h2 style="margin:12px 0 6px">${esc(ADMIN_FEATURES.find(x => x[0] === k)[1])} is turned off for you</h2>
   <p class="muted">The super admin decides which features each campus admin can use. Ask them if you need this one.</p><a class="btn" href="#/c">Back to Home</a></div>`; };
 async function bellDot(admin) {
@@ -1447,6 +1447,52 @@ async function reports(main, { sa }) {
     sessionStorage.setItem('rfrom', f); sessionStorage.setItem('rto', t); reports(main, { sa }); };
 }
 
+// Settings → Roles & access: every app's permissions in one place (access.js). People × apps (each person's role in each
+// app, and where it is set), each app's role matrix (RBAC), and the apps of this campus (ABAC: on or off, and what they need).
+async function accessPage(main) {
+  const d = await api('/access/overview'), st = JSON.parse(sessionStorage.getItem('axs') || '{"tab":"people","app":"desk","q":""}');
+  const save = () => sessionStorage.setItem('axs', JSON.stringify(st));
+  const pill = (c, empty = '–') => c ? `<a class="pill accrole acc-${c.tone || 'slate'}" href="${c.link || '#'}" title="${esc(c.detail || '')}">${esc(c.label)}</a>` : `<span class="accno">${empty}</span>`;
+  const tick = v => v === 1 ? `<span class="accyes">${I('check', 16)}</span>` : v === 'each' ? `<span class="accyes" title="Unless turned off for that admin">${I('check', 16)}<sup>*</sup></span>` : '<span class="accno" aria-label="no">–</span>';
+  const draw = () => {
+    const tabs = `<div class="tabs" role="tablist">${[['people', 'People × apps'], ['roles', 'Role matrix'], ['apps', 'Campus apps']].map(([k, l]) => `<button type="button" class="tab ${st.tab === k ? 'on' : ''}" role="tab" aria-selected="${st.tab === k}" data-tab="${k}">${l}</button>`).join('')}</div>`;
+    let body = '';
+    if (st.tab === 'people') {
+      const q = st.q.toLowerCase(), list = d.people.filter(p => !q || `${p.name} ${p.email}`.toLowerCase().includes(q));
+      body = `<p class="muted small">What each person of ${esc(d.campus.name)} can do in every app. Click a role to change it where it is set. Hover for details.</p>
+        <input type="search" id="axq" placeholder="Search people" value="${esc(st.q)}" aria-label="Search people" style="max-width:320px;margin-bottom:10px">
+        <div class="tblwrap axgrid"><table><tr><th>Person</th>${d.columns.map(c => `<th>${esc(c.name)}${c.on ? '' : ' <span class="muted small">(off)</span>'}</th>`).join('')}</tr>
+        ${list.map(p => `<tr ${p.is_active ? '' : 'class="muted"'}><td class="who"><b>${esc(p.name)}</b><div class="muted small">${esc(p.email)}${p.is_active ? '' : ' · inactive'}</div></td>
+          ${d.columns.map(c => `<td ${c.on ? '' : 'class="axoff"'}>${pill(p.cells[c.key])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${d.columns.length + 1}" class="muted">No one matches.</td></tr>`}</table></div>`;
+    } else if (st.tab === 'roles') {
+      const r = d.roles.find(x => x.app === st.app) || d.roles[0];
+      const groups = [...new Set(r.rows.map(x => typeof x[2] === 'string' && !ADMIN_FEATURES.some(f => f[0] === x[2]) ? x[2] : ''))];
+      body = `<div class="chips" style="margin-bottom:12px">${d.roles.map(x => `<button type="button" class="tab ${x.app === r.app ? 'on' : ''}" data-app="${x.app}">${esc(x.name)}</button>`).join('')}</div>
+        ${r.note ? `<p class="muted small">${esc(r.note)}</p>` : ''}
+        <div class="tblwrap"><table class="accmx"><tr><th>Can</th>${r.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
+        ${groups.map(g => `${g ? `<tr class="grp"><td colspan="${r.cols.length + 1}">${esc(g)}</td></tr>` : ''}${r.rows.filter(x => (typeof x[2] === 'string' && !ADMIN_FEATURES.some(f => f[0] === x[2]) ? x[2] : '') === g)
+          .map(([l, v]) => `<tr><td>${esc(l)}</td>${v.map(x => `<td class="c">${tick(x)}</td>`).join('')}</tr>`).join('')}`).join('')}</table></div>
+        ${r.rows.some(x => x[1].includes('each')) ? '<p class="muted small">* Unless the super admin turned it off for that campus admin.</p>' : ''}`;
+    } else {
+      body = `<p class="muted small">Which apps ${esc(d.campus.name)} has, and what each needs. ${d.superAdmin ? 'Switch the campus-wide ones here (the same as Tenants → Features).' : 'The super admin switches the campus-wide ones.'}</p>
+        <div class="tblwrap"><table class="axapps">${d.apps.map(a => `<tr><td><b>${esc(a.name)}</b><div class="muted small">${esc(a.why || '')}</div></td>
+          <td class="c">${a.switch && d.superAdmin ? `<label class="axsw"><input type="checkbox" data-sw="${a.switch}" ${a.on ? 'checked' : ''} aria-label="${esc(a.name)} on for this campus"><span></span></label>`
+            : `<span class="pill accrole acc-${a.on ? 'green' : 'slate'}">${a.on ? 'On' : 'Off'}</span>`}</td>
+          <td class="c">${a.link ? `<a href="${a.link}" class="small">Set up</a>` : ''}</td></tr>`).join('')}</table></div>`;
+    }
+    main.innerHTML = `<p class="muted" style="margin-top:0">Who can do what (roles and permissions) and where (campus, teams, mailboxes, colleges), for every app of the desk.</p>${tabs}${body}`;
+    main.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { st.tab = b.dataset.tab; save(); draw(); });
+    main.querySelectorAll('[data-app]').forEach(b => b.onclick = () => { st.app = b.dataset.app; save(); draw(); });
+    const q = $('#axq'); if (q) q.oninput = () => { st.q = q.value; save(); const at = q.selectionStart; draw(); const n = $('#axq'); n.focus(); n.setSelectionRange(at, at); };
+    main.querySelectorAll('[data-sw]').forEach(x => x.onchange = async () => {
+      const tn = d.campus, k = x.dataset.sw, opt = CAMPUS_FEATURES.find(f => f[0] === k)?.[3];
+      const off = campusOff(tn).filter(f => !CAMPUS_FEATURES.find(c => c[0] === f)?.[3]), on = CAMPUS_FEATURES.filter(f => f[3] && campusOn(tn, f[0])).map(f => f[0]);
+      const nOff = opt ? off : x.checked ? off.filter(f => f !== k) : [...off, k], nOn = opt ? (x.checked ? [...on, k] : on.filter(f => f !== k)) : on;
+      try { await api('/tenants/' + tn.id, { method: 'PATCH', body: { features_off: nOff, features_on: nOn } }); toast(`${x.checked ? 'On' : 'Off'} for ${tn.name}`);
+        S.me = null; S.canteenFor = S.mailFor = null; route(); } catch (e) { x.checked = !x.checked; toast(e.message); } });
+  };
+  draw();
+}
 // Accounts: the St. Mary's voucher system, served by this server at /accounts/ (docs/accounts.md). A person given Accounts
 // access (Settings → Accounts access) opens it signed in: the desk asks for a fresh Accounts session and hands it to the page,
 // which picks it up as after its own sign-in.
@@ -2225,7 +2271,7 @@ async function route() {
     if (seg[0] === 'install' || seg[0] === 'settings') return installPage();
     if (seg[0] === 'c') {
       const page = seg.slice(0, 2).join('/');
-      const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage, 'c/accounts': accountsPage, 'c/acc-access': accountsAccess };
+      const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage, 'c/accounts': accountsPage, 'c/acc-access': accountsAccess, 'c/access': accessPage };
       if (page === 'c/inventory') { sessionStorage.setItem('canteen-go', 'inventory'); return location.replace('#/c/canteen'); } // the canteen's Inventory tab
       if (seg[1] === 't') { // a link from an email carries the ticket's campus (?c=): a super admin is switched to it, so the ticket opens
         if (q.get('c') && q.get('c') !== S.tenant) { S.tenant = q.get('c'); localStorage.setItem('tid', S.tenant); }

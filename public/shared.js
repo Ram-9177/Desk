@@ -121,7 +121,6 @@ export const CAMPUS_FEATURES = [
   ['canteen', 'Canteen (food)', 'Rate a meal, report a food problem, and Food scores for the kitchen team'],
   ['notices', 'Notice board', 'Team and campus notices on the campus page, and the pop-up before raising a ticket'],
   ['policies', 'Policies', "Each team's policies on its form, and sharing them in replies"],
-  ['accounts', 'Accounts access', 'Give their campus\'s people a role and permissions in Accounts (the voucher system), when Accounts is on'],
   ['mail', 'Mail desk', 'Shared mailboxes (reach@, hr@ …) — connect Microsoft 365 in Mail → Settings after turning on', true],
 ];
 export const CAMPUS_OPT_IN = CAMPUS_FEATURES.filter(f => f[3]).map(f => f[0]); // off until turned on

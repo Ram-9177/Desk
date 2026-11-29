@@ -22,16 +22,24 @@ const DEFAULT_COLLEGES = [ // the voucher system's own (colleges.js); added here
 const nowIso = () => new Date().toISOString();
 const csv = v => String(v || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
 
+// a desk campus → its Accounts college: the one the super admin chose, else the one whose place is in the campus's name
+const PLACE = { smgg: ['chebrolu', 'guntur'] };
+const guess = (t, cols) => { const s = `${t.name} ${t.code} ${t.slug || ''}`.toLowerCase();
+  return cols.find(c => [String(c.location || '').toLowerCase(), ...(PLACE[c.code] || [])].some(w => w && s.includes(w)))?.code || null; };
+// the same answer for other screens (Settings → Roles & access)
+export async function campusCollegeOf(t) {
+  const set = (await query('SELECT college FROM desk_campus_college WHERE tenant_id=$1', [t.id])).rows[0]?.college;
+  if (set) return { college: set, chosen: true };
+  const cols = (await query("SELECT code, location FROM colleges WHERE status='active'")).rows;
+  return { college: guess(t, cols.length ? cols : DEFAULT_COLLEGES.map(([code, , location]) => ({ code, location }))), chosen: false };
+}
+
 export function accountsDesk({ S, wrap, may, bad, forbid, notFound, HttpErr, one, all, audit }) {
   const colleges = async () => {
     for (const [code, name, location] of DEFAULT_COLLEGES)
       await query("INSERT INTO colleges (code,name,location,logo_url,status,created_by,created_at,updated_at) VALUES ($1,$2,$3,'','active','system',$4,$4) ON CONFLICT DO NOTHING", [code, name, location, nowIso()]);
     return (await query('SELECT code, name, location, status FROM colleges ORDER BY name')).rows;
   };
-  // a desk campus → its Accounts college: the one the super admin chose, else the one whose place is in the campus's name
-  const PLACE = { smgg: ['chebrolu', 'guntur'] };
-  const guess = (t, cols) => { const s = `${t.name} ${t.code} ${t.slug || ''}`.toLowerCase();
-    return cols.find(c => [String(c.location || '').toLowerCase(), ...(PLACE[c.code] || [])].some(w => w && s.includes(w)))?.code || null; };
   const campusMap = async (tenants, cols) => {
     const set = Object.fromEntries((await query('SELECT tenant_id, college FROM desk_campus_college')).rows.map(r => [r.tenant_id, r.college]));
     return Object.fromEntries(tenants.map(t => [t.id, set[t.id] ? { college: set[t.id], chosen: true } : { college: guess(t, cols), chosen: false }]));
