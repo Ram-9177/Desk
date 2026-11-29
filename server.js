@@ -13,7 +13,7 @@ import { leads, dropCaller } from './leads.js';
 import { kindOf, heicToJpeg, SHOWN, MIME, docKindOf, DOC_MIME, safeName, jpegClean } from './images.js';
 import { BRAND_DEFAULTS, brandOf, PROVIDER_GUIDE, getSettings, MAIL_EVENTS, loadSettings, mailConfig, eventOn, renderEmail, postToFlow, setSetting, renderTemplate, toText, eventByKey, VARS, sampleVars, unknownVars, templateFor, BLOCKS, forRequestor, maskSecret, HOW_IT_WORKS, cleanBase } from './mailer.js';
 import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './sla.js';
-import { CAMPUS_FEATURES, isFood, campusOn, ADMIN_FEATURES, ADMIN_FEATURE_KEYS, featuresOff, canUse, assertTransition, PRIORITIES, DEFAULT_HOURS, REQUESTOR_TYPES, DAILY_LIMITS, MAX_FILES, isOtherAnswer, CHANNELS, FIELD_TYPES, STATUS_WORDS, ACTIVE, FORM_TYPES, fieldsOf, hasLocation, hasStudent, isGeneral, MEALS, MEAL_NAMES, isEmail } from './public/shared.js';
+import { CAMPUS_FEATURES, CAMPUS_OPT_IN, isFood, campusOn, ADMIN_FEATURES, ADMIN_FEATURE_KEYS, featuresOff, canUse, assertTransition, PRIORITIES, DEFAULT_HOURS, REQUESTOR_TYPES, DAILY_LIMITS, MAX_FILES, isOtherAnswer, CHANNELS, FIELD_TYPES, STATUS_WORDS, ACTIVE, FORM_TYPES, fieldsOf, hasLocation, hasStudent, isGeneral, MEALS, MEAL_NAMES, isEmail } from './public/shared.js';
 
 const PORT = process.env.PORT || 4300;
 const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
@@ -1195,10 +1195,17 @@ S.patch('/tenants/:id', role('super_admin'), wrap(async req => {
   if (b.timezone !== undefined && b.timezone !== null && !tzOk(b.timezone)) throw bad('Unknown time zone. Use a name like Asia/Kolkata.');
   await run('UPDATE tenants SET name=?, timezone=?, show_provider_contact=?, reopen_window_days=?, is_active=? WHERE id=?',
     b.name ?? t.name, b.timezone ?? t.timezone, b.show_provider_contact ?? t.show_provider_contact, b.reopen_window_days ?? t.reopen_window_days, b.is_active ?? t.is_active, t.id);
-  if (b.features_off !== undefined) { // switch parts of the app off for this whole campus
-    const off = [...new Set((Array.isArray(b.features_off) ? b.features_off : []).map(String))];
-    if (off.some(k => !CAMPUS_FEATURES.some(f => f[0] === k))) throw bad('Unknown feature');
-    await run('UPDATE tenants SET features_off=? WHERE id=?', off.length ? JSON.stringify(off) : null, t.id);
+  if (b.features_off !== undefined || b.features_on !== undefined) { // switch parts of the app on or off for this whole campus
+    const list = v => [...new Set((Array.isArray(v) ? v : []).map(String))];
+    const off = list(b.features_off), on = list(b.features_on);
+    if ([...off, ...on].some(k => !CAMPUS_FEATURES.some(f => f[0] === k))) throw bad('Unknown feature');
+    // most features are on unless in features_off; the ones off until turned on (Mail desk) are on only when in features_on,
+    // so features_off: [] ("all back on") never turns the Mail desk on by accident; naming it in features_off turns it off
+    if (b.features_off !== undefined) { const keep = off.filter(k => !CAMPUS_OPT_IN.includes(k));
+      await run('UPDATE tenants SET features_off=? WHERE id=?', keep.length ? JSON.stringify(keep) : null, t.id); }
+    let was = []; try { was = JSON.parse(t.features_on || '[]'); } catch { /* none */ }
+    const nowOn = (b.features_on !== undefined ? on : was).filter(k => CAMPUS_OPT_IN.includes(k) && !off.includes(k));
+    await run('UPDATE tenants SET features_on=? WHERE id=?', nowOn.length ? JSON.stringify(nowOn) : null, t.id);
   }
   await audit({ user: req.user, tenantId: t.id }, 'tenant.update', 'tenant', t.id, b); return await one('SELECT * FROM tenants WHERE id=?', t.id);
 }));
@@ -2496,9 +2503,11 @@ food({ adminMay, app, P, S, wrap, bad, notFound, HttpErr, limit, tenantBySlug, c
 canteen({ app, P, S, wrap, bad, notFound, HttpErr, limit, tenantBySlug, tenantRow, base, SECRET,
   sendMail: async (tenant_id, to, key, subject, html, text) => { for (const r of [...new Set(to)]) { const id = uid();
     await insert('notifications', { id, tenant_id, recipient: r, template_key: key, subject, body: text, html, text_body: text, status: 'queued', created_at: now() }); queue.push(id); } } });
-// Mail desk: the shared mailboxes (reach@, hr@ …) beside the ticket desk (mail.js). Only loaded when MAIL_ENABLED=true; off, nothing of it runs.
+// Mail desk: the shared mailboxes (reach@, hr@ …) beside the ticket desk (mail.js). Loaded by default; each campus has it off until a
+// super admin turns it on (Tenants → Features → Mail desk). MAIL_ENABLED=false (or 0/no/off) is the emergency off: the file is never loaded.
 // Fenced off: if the mail desk cannot start (a database or file problem), it says why and the desk starts without it.
-if (/^(1|true|yes|on)$/i.test(process.env.MAIL_ENABLED || '')) try { await (await import('./mail.js')).mail({ app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base, SECRET, createTicket,
+if (/^(0|false|no|off)$/i.test(String(process.env.MAIL_ENABLED || '').trim())) console.log('Mail desk off (MAIL_ENABLED=false)');
+else try { await (await import('./mail.js')).mail({ app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base, SECRET, createTicket,
   sendMail: async (tenant_id, to, key, subject, html, text) => { for (const r of [...new Set(to)]) { const id = uid();
     await insert('notifications', { id, tenant_id, recipient: r, template_key: key, subject, body: text, html, text_body: text, status: 'queued', created_at: now() }); queue.push(id); } } }); }
 catch (e) { console.error('Mail desk NOT started (the desk runs without it):', e.message); }

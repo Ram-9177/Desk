@@ -1,9 +1,11 @@
 // Mail desk (#/c/mail): the shared mailboxes (reach@, apply@, hr@ …) handled inside ONE Desk, beside the ticket desk.
-// Loaded only when MAIL_ENABLED=true (server.js imports this file then, and never otherwise).
+// Loaded by default; MAIL_ENABLED=false is the emergency off (server.js then never imports this file).
+// Each campus has it off until a super admin turns it on (Tenants → Features → Mail desk): off, that campus's /maildesk
+// routes answer 404 (/maildesk/me: no role) and the background rounds skip its mailboxes.
 //
 // Kept apart from the desk, so the desk never notices:
 //  • Every mail table lives in its own Postgres schema "mail". No desk table is altered; desk tables are only referenced.
-//    Rollback: MAIL_ENABLED=false (this file is not even loaded), then if wanted: DROP SCHEMA mail CASCADE.
+//    Rollback: Mail desk off per campus, or MAIL_ENABLED=false for all (this file is not even loaded), then if wanted: DROP SCHEMA mail CASCADE.
 //  • A mail is its own work item, a mail thread (MAIL-1001), handled by the mailbox's nodal officers. A desk ticket is made
 //    only when an officer presses Forward to service, through the desk's own createTicket (channel "mail"), so the desk
 //    flow, its status mails and its reports stay exactly as they are.
@@ -19,6 +21,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as L from './mail-logic.js';
+import { campusOn } from './public/shared.js';
+
+// a campus has the Mail desk on (Tenants → Features), for queries joining that campus as "n"
+const MAIL_ON = `coalesce(n.features_on, '[]')::jsonb @> '["mail"]'::jsonb AND NOT coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb`;
 
 const SCHEMA = `
 CREATE SCHEMA IF NOT EXISTS mail;
@@ -277,7 +283,7 @@ export async function mail(d) {
   const slaEvent = (thread_id, kind, notified = [], detail = {}) => insert('mail.sla_events', { id: uid(), thread_id, kind, notified_user_ids: JSON.stringify(notified), detail: JSON.stringify(detail), at: now() });
   async function slaTick() {
     const rows = await all(`SELECT t.*, c.tenant_id, c.address, c.office_hours, c.display_name FROM mail.threads t JOIN mail.channels c ON c.id=t.channel_id
-      JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1
+      JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1 AND ${MAIL_ON}
       WHERE c.mode='live' AND t.status IN ('open','in_progress','hold') AND t.first_responded_at IS NULL AND t.sla_policy_id IS NOT NULL
         AND coalesce(t.sla_state,'on_track') IN ('on_track','warning','escalated') ORDER BY t.first_response_due_at LIMIT 2000`);
     const pol = new Map(), ts = now();
@@ -489,7 +495,7 @@ export async function mail(d) {
     if (sending) return; sending = true;
     try {
       const due = await tx(async () => {
-        const rows = await all(`SELECT o.* FROM mail.outbound_emails o JOIN mail.channels c ON c.id=o.channel_id
+        const rows = await all(`SELECT o.* FROM mail.outbound_emails o JOIN mail.channels c ON c.id=o.channel_id JOIN tenants n ON n.id=c.tenant_id AND ${MAIL_ON}
           WHERE o.state='queued' AND o.send_after<=? AND c.mode='live' ORDER BY o.send_after LIMIT 10 FOR UPDATE OF o SKIP LOCKED`, now());
         if (rows.length) await run("UPDATE mail.outbound_emails SET state='sending', started_at=? WHERE id = ANY(?::text[])", now(), rows.map(r => r.id));
         return rows;
@@ -572,7 +578,7 @@ export async function mail(d) {
     if (j.kind === 'plugin') return deliver(json(j.payload, {}));
     const p = json(j.payload, {}), ch = p.channel_id && await one('SELECT * FROM mail.channels WHERE id=?', p.channel_id);
     if (!ch || ch.mode === 'off') return;
-    if (!(await tenantRow(ch.tenant_id))?.is_active) return; // a campus switched off: its mailboxes rest too
+    const tn = await tenantRow(ch.tenant_id); if (!tn?.is_active || !campusOn(tn, 'mail')) return; // a campus switched off, or its Mail desk off: its mailboxes rest too
     if (j.kind === 'ingest') return ingest(ch, p.message_id);
     if (j.kind === 'catchup') return catchup(ch);
     if (j.kind === 'hr') return applicant(ch, p);
@@ -620,7 +626,7 @@ export async function mail(d) {
     try {
       await recover(15 * 60e3);
       await backupDue().catch(e => console.error('mail backup check', e.message));
-      for (const ch of await all("SELECT c.* FROM mail.channels c JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1 WHERE c.mode IN ('shadow','live')")) {
+      for (const ch of await all(`SELECT c.* FROM mail.channels c JOIN tenants n ON n.id=c.tenant_id AND n.is_active=1 AND ${MAIL_ON} WHERE c.mode IN ('shadow','live')`)) {
         if (!ch.sub_expires_at || Date.parse(ch.sub_expires_at) < Date.now() + 864e5) await subscribe(ch);
         if (graphReady()) await enqueue('catchup', { channel_id: ch.id }, `catchup:${ch.id}`);
       }
@@ -640,13 +646,26 @@ export async function mail(d) {
     try {
       for (const n of Array.isArray(req.body?.value) ? req.body.value.slice(0, 200) : []) {
         if (!clientState || clientState !== (n.clientState || '')) { console.warn('mail webhook: clientState does not match, ignored'); continue; }
-        const ch = await one("SELECT id FROM mail.channels WHERE graph_sub_id=? AND mode IN ('shadow','live')", String(n.subscriptionId || ''));
+        // a campus with the Mail desk off: ignored (when it is turned on again, the catch-up round reads what came meanwhile)
+        const ch = await one(`SELECT c.id FROM mail.channels c JOIN tenants n ON n.id=c.tenant_id AND ${MAIL_ON} WHERE c.graph_sub_id=? AND c.mode IN ('shadow','live')`, String(n.subscriptionId || ''));
         const mid = n.resourceData?.id || /messages\/([^/]+)$/i.exec(n.resource || '')?.[1];
         if (ch && mid) await enqueue('ingest', { channel_id: ch.id, message_id: mid }, `ingest:${mid}`);
       }
       setImmediate(work);
     } catch (e) { console.error('mail webhook', e.message); }
   });
+
+  /* ================= Mail desk on or off for the campus (Tenants → Features) ================= */
+  // Off: every /maildesk route of that campus is 404 and /maildesk/me has no role (so no Mail tab). Read on each request,
+  // so turning it on or off takes effect at once. The super admin's pages for all campuses (Microsoft 365 and OneDrive,
+  // AI providers and budget, apps, backups, the pause switch) keep working whichever campus is picked.
+  const ALL_CAMPUSES = /^\/(connections|integrations|ai-budget|apps|backup|switches)(\/|$)/;
+  S.use('/maildesk', (req, res, next) => { (async () => {
+    if (req.tenantId && campusOn(await tenantRow(req.tenantId), 'mail')) return next();
+    if (req.user?.role === 'super_admin' && ALL_CAMPUSES.test(req.path)) return next();
+    if (req.method === 'GET' && req.path === '/me') return res.json({ data: { role: null, off: true } });
+    next(notFound());
+  })().catch(next); });
 
   /* ================= API: what I see ================= */
   S.get('/maildesk/me', wrap(async req => {
@@ -1497,5 +1516,5 @@ export async function mail(d) {
   void storePut; // used by the HR resumes step next
 
   await loadMs(); await recover(0); // one process: anything left running or sending is from before this start
-  console.log('Mail desk on (MAIL_ENABLED=true)' + (graphReady() ? ` · Microsoft 365 connected (${ms.source === 'env' ? '.env' : 'Mail → Settings'})` : ': Microsoft 365 not connected yet (Mail → Settings → Connections)'));
+  console.log('Mail desk on (each campus: Tenants → Features → Mail desk)' + (graphReady() ? ` · Microsoft 365 connected (${ms.source === 'env' ? '.env' : 'Mail → Settings'})` : ': Microsoft 365 not connected yet (Mail → Settings → Connections)'));
 }

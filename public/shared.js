@@ -112,11 +112,17 @@ export const ADMIN_FEATURE_KEYS = ADMIN_FEATURES.map(f => f[0]);
 export const featuresOff = u => { if (u?.role !== 'tenant_admin') return []; try { const x = JSON.parse(u.perm_off || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
 export const canUse = (u, key) => u?.role === 'super_admin' || (u?.role === 'tenant_admin' && !featuresOff(u).includes(key));
 
-// Parts of the app a campus can switch off entirely (super admin → Tenants → Features). None off = all on.
+// Parts of the app a campus can switch on or off entirely (super admin → Tenants → Features).
+// [key, name, hint, off until turned on]. Most are on unless listed in features_off; one marked "off until turned on"
+// (the Mail desk) is off for every campus, old and new, until the super admin turns it on (then it is listed in features_on).
 export const CAMPUS_FEATURES = [
   ['canteen', 'Canteen (food)', 'Rate a meal, report a food problem, and Food scores for the kitchen team'],
   ['notices', 'Notice board', 'Team and campus notices on the campus page, and the pop-up before raising a ticket'],
   ['policies', 'Policies', "Each team's policies on its form, and sharing them in replies"],
+  ['mail', 'Mail desk', 'Shared mailboxes (reach@, hr@ …) — connect Microsoft 365 in Mail → Settings after turning on', true],
 ];
-export const campusOff = tn => { try { const x = JSON.parse(tn?.features_off || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
+export const CAMPUS_OPT_IN = CAMPUS_FEATURES.filter(f => f[3]).map(f => f[0]); // off until turned on
+const jsonList = v => { try { const x = JSON.parse(v || '[]'); return Array.isArray(x) ? x.map(String) : []; } catch { return []; } };
+export const campusOff = tn => { const off = jsonList(tn?.features_off), on = jsonList(tn?.features_on);
+  return [...new Set([...off, ...CAMPUS_OPT_IN.filter(k => !on.includes(k))])]; };
 export const campusOn = (tn, key) => !campusOff(tn).includes(key);

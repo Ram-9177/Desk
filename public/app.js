@@ -4,7 +4,7 @@ import { initLeads, leadsPage } from './leads.js';
 import { installBtnHtml, iosHintHtml, mountGuide, stickyInstall, canInstall } from './install.js';
 
 const $ = s => document.querySelector(s), app = $('#app');
-// Mail desk screens: loaded only for people with a mail role, and only when the server has the mail desk on (MAIL_ENABLED)
+// Mail desk screens: loaded only for people with a mail role, and only when the campus has the Mail desk on (Tenants → Features)
 let mailMod = null;
 const mailJs = () => mailMod ||= import('./mail.js').then(m => { m.initMail({ api, esc, toast, I, dlg, pill, avatar, emptyState, shortDate, cardHeading, customFields, typeFields, collectForm, isGeneral }); return m; }).catch(e => { mailMod = null; throw e; }); // a failed load is tried again next time, never cached
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1429,12 +1429,13 @@ async function tenants(main) {
   main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const off = b.dataset.a === '0', nm = list.find(x => x.id === b.dataset.t)?.name || 'this campus';
     dlg(`<h2>${off ? 'Deactivate' : 'Activate'} ${esc(nm)}?</h2><p class="muted">${off ? 'Its portal closes: nobody can raise or track a ticket there, and its staff cannot work tickets, until you activate it again. Nothing is deleted.' : 'Its portal opens again and its staff can work tickets.'}</p>`,
       async () => { await api('/tenants/' + b.dataset.t, { method: 'PATCH', body: { is_active: Number(b.dataset.a) } }); toast(off ? 'Campus deactivated' : 'Campus activated'); tenants(main); }, off ? 'Deactivate' : 'Activate'); });
-  // switch whole parts of the app on or off for one campus (Canteen, Notice board, Policies)
+  // switch whole parts of the app on or off for one campus (Canteen, Notice board, Policies, Mail desk: off until turned on)
   main.querySelectorAll('[data-feat]').forEach(b => b.onclick = () => { const t = list.find(x => x.id === b.dataset.feat), off = campusOff(t);
-    dlg(`<h2>Features · ${esc(t.name)}</h2><p class="muted small" style="margin-top:0">Switch off what this campus doesn't use. It disappears for requesters, staff and admins of this campus; nothing is deleted, and switching it back on brings everything back.</p>
+    dlg(`<h2>Features · ${esc(t.name)}</h2><p class="muted small" style="margin-top:0">Switch on what this campus uses and off what it doesn't. Switched off, it disappears for requesters, staff and admins of this campus; nothing is deleted, and switching it back on brings everything back.</p>
       ${CAMPUS_FEATURES.map(([k, l, d]) => `<label class="cfrow"><span><b>${esc(l)}</b><small>${esc(d)}</small></span><input type="checkbox" class="tgl" name="cf" value="${k}" ${off.includes(k) ? '' : 'checked'} role="switch"></label>`).join('')}`,
-      async f => { await api('/tenants/' + t.id, { method: 'PATCH', body: { features_off: [...f.querySelectorAll('[name=cf]')].filter(x => !x.checked).map(x => x.value) } });
-        toast('Saved for ' + t.name); S.me = null; S.foodFor = null; await route(); }); });
+      async f => { const cf = [...f.querySelectorAll('[name=cf]')];
+        await api('/tenants/' + t.id, { method: 'PATCH', body: { features_off: cf.filter(x => !x.checked).map(x => x.value), features_on: cf.filter(x => x.checked).map(x => x.value) } });
+        toast('Saved for ' + t.name); S.me = null; S.foodFor = S.canteenFor = S.mailFor = null; await route(); }); }); // the Mail tab and the others are asked for again
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

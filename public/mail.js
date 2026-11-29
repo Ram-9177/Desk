@@ -1,5 +1,5 @@
-// Mail desk screens (#/c/mail…): the shared mailboxes handled inside ONE Desk. Shown only when the server has the
-// mail desk on (MAIL_ENABLED=true) and the person has a mail role; otherwise nothing here is ever drawn.
+// Mail desk screens (#/c/mail…): the shared mailboxes handled inside ONE Desk. Shown only when the campus has the
+// Mail desk on (Tenants → Features) and the person has a mail role; otherwise nothing here is ever drawn.
 //   #/c/mail              mail list by lane (Important, Needs reply, Review, Auto, Noise) with SLA chips
 //   #/c/mail/t/1001       one thread (MAIL-1001): the messages, reply box (sent from the mailbox), notes, status, Forward to service
 //   #/c/mail/confirm      auto-replies waiting for a click

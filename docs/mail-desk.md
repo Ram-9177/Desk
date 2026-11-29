@@ -1,7 +1,7 @@
 # Mail desk: connection steps and API
 
 The mail desk handles a campus's shared mailboxes (admissions@, exams@, fees@, hostel@, hr@ …) inside ONE Desk.
-It is off unless `MAIL_ENABLED=true`.
+It is switched on per campus from the app: super admin → **Tenants → Features → Mail desk**. Every campus, old and new, has it off until a super admin turns it on; the change takes effect at once, with no restart. `MAIL_ENABLED=false` in `.env` is the emergency off for the whole server (the mail code is then not even loaded).
 
 - [Part 1: Connection steps](#part-1-connection-steps), once, about 30 minutes
 - [Part 2: API](#part-2-api)
@@ -10,11 +10,12 @@ It is off unless `MAIL_ENABLED=true`.
 
 | Where it touches the desk | What keeps the desk safe |
 |---|---|
-| `server.js`: one fenced block loads `mail.js` | With `MAIL_ENABLED` off, the file is never loaded. If it fails to start, the log says `Mail desk NOT started (the desk runs without it)` and the desk starts normally. |
+| `server.js`: one fenced block loads `mail.js` | Loaded by default. With `MAIL_ENABLED=false` (or `0`, `no`, `off`), the file is never loaded. If it fails to start, the log says `Mail desk NOT started (the desk runs without it)` and the desk starts normally. |
 | Database | Everything is in its own schema `mail`. No desk table is changed, which the tests check column by column. Desk rows are referenced only with `ON DELETE SET NULL/CASCADE`, so deleting desk data is never blocked. |
 | Forward to service | Calls the desk's own `createTicket` (channel `mail`), the same path as the staff New ticket form. The desk's rules, numbers, mails and reports apply unchanged. Forwarding twice gives the same ticket. |
 | Desk Home | `app.js` asks `/api/maildesk/my-work` and adds the rows to the same table. If the mail desk is off or fails, the Home is exactly as before. |
-| Header **Mail** item | Shown only when `/api/maildesk/me` gives the person a role. |
+| Header **Mail** item | Shown only when `/api/maildesk/me` gives the person a role, which needs the campus's **Mail desk** switch on. |
+| Campus switch (Tenants → Features → **Mail desk**) | Off (the default): that campus's `/api/maildesk/…` routes answer 404, `/api/maildesk/me` answers `{ role: null }`, and the background rounds (reading mail, Graph notifications, sending, reply-target reminders, subscription renewal and catch-up) skip its mailboxes. Nothing is deleted. Turned on, the catch-up round reads what arrived meanwhile. The super admin's pages for all campuses (connections, AI providers and budget, apps, backups) work whichever campus is picked. |
 | Alerts (reminders, escalations) | Go through the desk's own email queue, like canteen and food mails. |
 | Background work | Runs inside the one desk process, from a Postgres job table, on its own timers. Every timer catches its own errors, so a Microsoft, AI or app failure never stops the server. Jobs left mid-way by a restart are taken up again, and a reply is never sent twice. |
 | Connected apps | Calls go out from the job loop, with a 15 s limit and retries. A slow or broken app cannot hold up mail or the desk. |
@@ -84,12 +85,17 @@ Test-ApplicationAccessPolicy -Identity someone.personal@smru.edu.in -AppId <Appl
 - The policy can take up to an hour to apply.
 - If OneDrive is used, the OneDrive account (e.g. hr@) must be a real user account with a licence that includes OneDrive. It must also have signed in once, so its OneDrive exists.
 
-### 4. Server: switch the mail desk on
+### 4. Switch the mail desk on for the campus (ONE Desk, super admin)
 
-Add to `.env` on the server:
+1. Open **ONE Desk → Tenants**, press **Features** on the campus.
+2. Turn on **Mail desk** (*Shared mailboxes (reach@, hr@ …) — connect Microsoft 365 in Mail → Settings after turning on*) and press **Save**.
+3. **Mail** now shows in the header for the super admin and the campus admins of that campus.
+
+Nothing is needed in `.env` for this. Only set `MAIL_ENABLED=false` there to switch the mail desk off for the whole server in an emergency.
+
+Recommended in `.env` on the server (once):
 
 ```bash
-MAIL_ENABLED=true
 INTEGRATIONS_KEY=<64 hex characters>
 ```
 
@@ -106,7 +112,7 @@ pm2 restart one-desk
 pm2 logs one-desk --lines 20
 ```
 
-The log should say `Mail desk on (MAIL_ENABLED=true): Microsoft 365 not connected yet`.
+The log should say `Mail desk on (each campus: Tenants → Features → Mail desk): Microsoft 365 not connected yet`.
 
 **Notifications:** Microsoft sends new-mail notices to `https://stmarys-desk.supercxo.ai/api/inbound/graph`.
 - It must be reachable from the internet over **HTTPS**. The existing nginx already passes `/api` to ONE Desk, so nothing changes there.
@@ -295,7 +301,8 @@ Go live one mailbox at a time.
 | A reply says "may or may not have gone" | Microsoft did not confirm the send. Look in the mailbox's Sent Items before sending again. |
 | The saved secret cannot be opened (in the log) | `INTEGRATIONS_KEY` changed. Enter the Microsoft secret and AI keys again. |
 
-**Switch it off:** set `MAIL_ENABLED=false` and run `pm2 restart one-desk`. The desk runs as before.
+**Switch it off for a campus:** Tenants → Features → turn off **Mail desk**. At once, with no restart: the Mail tab goes, and its mailboxes rest.
+**Emergency off for the whole server:** set `MAIL_ENABLED=false` and run `pm2 restart one-desk`. The desk runs as before.
 **Remove the data too:** `psql onedesk -c 'DROP SCHEMA mail CASCADE'`. Desk tickets made by Forward stay.
 
 ---
@@ -307,6 +314,8 @@ The mail desk API lives under `https://<site>/api/maildesk/…`. It uses the sam
 **Sign-in:** call `POST /api/auth/login` with `{ "email", "password" }`. It returns `{ "data": { "token" } }`. Send `Authorization: Bearer <token>` on every call.
 
 **Campus:** a super admin picks the campus with the header `x-tenant-id: <campus id>`. Other staff are always on their own campus.
+
+**Switching it on for a campus (super admin):** `PATCH /api/tenants/<campus id>` with `{ "features_on": ["mail"] }`. Off again: `{ "features_off": ["mail"] }` (or `features_on` without `"mail"`). `features_off: []` ("everything back on") leaves the Mail desk as it was.
 
 **Answers:**
 - Success: `{ "data": … }`.
@@ -327,7 +336,7 @@ The mail desk API lives under `https://<site>/api/maildesk/…`. It uses the sam
 
 | Method and path | Who | Body / query | Returns |
 |---|---|---|---|
-| `GET /maildesk/me` | anyone signed in | | `{ role: 'admin'\|'manager'\|'officer'\|null, setup, admin, open, confirm, channels: [{ id, address, display_name, mode, my_roles, member }] }` |
+| `GET /maildesk/me` | anyone signed in | | Campus with the Mail desk off: `{ role: null, off: true }`. Otherwise `{ role: 'admin'\|'manager'\|'officer'\|null, setup, admin, open, confirm, channels: [{ id, address, display_name, mode, my_roles, member }] }` |
 | `GET /maildesk/my-work` | officers | | Rows for the desk Home, in the desk's row shape: `[{ kind: 'mail', id, ref, title, requester, where, status, lane, sla, due_at, responded, updated_at, my_role, link }]` |
 | `GET /maildesk/threads` | members | `?status=active\|open\|in_progress\|hold\|closed\|rejected\|forwarded\|all` `&lane=important\|needs_reply\|review\|auto\|noise` `&channel=<id>` `&q=<words or number>` `&mine=1` | `{ threads: [{ ref, subject, requester_email, requester_name, lane, status, sla_state, first_response_due_at, address, preview, n_in, … }], counts: { lane: n } }` |
 | `GET /maildesk/threads/:ref` | members | | `{ thread, channel, messages: [{ dir: 'in'\|'out', … }], notes, events, desk, suggested_service, templates, others, can: { work, forward, reply } }` |
