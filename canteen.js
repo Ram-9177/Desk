@@ -60,6 +60,8 @@ ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS deal_pct INT DEFAULT 0;
 ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS image_key TEXT;
 -- a person's own permissions (JSON list of features); NULL = their job's defaults
 ALTER TABLE canteen_managers ADD COLUMN IF NOT EXISTS perms TEXT;
+-- other jobs the same person also works (JSON list, e.g. ["inventory"]); NULL = only their main job (kind)
+ALTER TABLE canteen_managers ADD COLUMN IF NOT EXISTS also TEXT;
 -- inventory: raw stock (rice, oil, milk, gas …) with every change kept
 CREATE TABLE IF NOT EXISTS canteen_inv_items (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL, unit TEXT NOT NULL, category TEXT,
   qty DOUBLE PRECISION NOT NULL DEFAULT 0, min_qty DOUBLE PRECISION NOT NULL DEFAULT 0, cost_paise INT NOT NULL DEFAULT 0, active INT DEFAULT 1, created_at TEXT, updated_at TEXT);
@@ -133,7 +135,17 @@ const OLD = { pos: ['pos', 'print_bill'], orders: ['orders', 'pay', 'reject', 'r
 // stored as {"v":2,"f":[...]}; a plain list is the old form
 const permList = s => { try { const p = JSON.parse(s || 'null'); if (Array.isArray(p)) return [...new Set(p.flatMap(f => OLD[f] || []))];
   if (p && Array.isArray(p.f)) return p.f.filter(f => FKEYS.includes(f)); } catch { /* default */ } return null; };
-const permsOf = row => { if (!row) return []; return permList(row.perms) || JOBS[row.kind || 'manager'] || []; };
+const JOBK = Object.keys(JOBS), sameSet = (a, b) => [...a].sort().join() === [...b].sort().join();
+// the extra jobs a person works besides their main one
+const alsoOf = row => { try { const l = JSON.parse(row?.also || 'null'); return Array.isArray(l) ? [...new Set(l.filter(j => JOBK.includes(j) && j !== (row.kind || 'manager')))] : []; } catch { return []; } };
+const jobsOf = row => row ? [row.kind || 'manager', ...alsoOf(row)] : [];
+// a person's default features: everything any of their jobs gives
+const defaultsOf = jobs => FKEYS.filter(f => jobs.some(j => (JOBS[j] || []).includes(f)));
+const permsOf = row => { if (!row) return []; return permList(row.perms) || defaultsOf(jobsOf(row)); };
+// the roles a person can switch between, read from the features they have (so custom ticks count too)
+const rolesOf = can => { const inv = FWITH('inv_').filter(f => can[f]);
+  return [(can.pos || can.orders) && 'counter', can.kitchen && 'kitchen', inv.length && !(can.reports && inv.every(f => f === 'inv_reports')) && 'inventory', can.reports && 'owner',
+    [...FWITH('menu_'), ...FWITH('settings_')].some(f => can[f]) && 'manager'].filter(Boolean); };
 const MAX_KITCHEN = 10, MAX_MANAGERS = 2, MAX_LINES = 30, MAX_QTY = 20, MAX_OPEN_PER_DEVICE = 3, OTP_MIN = 10, DEVICE_DAYS = 180;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -254,10 +266,10 @@ export function canteen(d) {
   async function access(req) {
     const u = req.user, tid = req.tenantId; if (!tid) return { tenant: null, setup: u.role === 'super_admin', can: {} };
     const tn = await tenantRow(tid), on = canteenLive(tn), admin = u.role !== 'provider'; // campus and super admins can do everything
-    const row = u.role === 'provider' ? await one('SELECT kind, perms FROM canteen_managers WHERE tenant_id=? AND user_id=?', tid, u.id) : null, job = row ? row.kind || 'manager' : null;
+    const row = u.role === 'provider' ? await one('SELECT kind, perms, also FROM canteen_managers WHERE tenant_id=? AND user_id=?', tid, u.id) : null, job = row ? row.kind || 'manager' : null;
     const list = admin ? FKEYS : permsOf(row), can = Object.fromEntries(FKEYS.map(f => [f, on && list.includes(f)]));
     const any = p => FKEYS.some(f => f.startsWith(p) && can[f]);
-    return { tenant: tn, setup: u.role === 'super_admin', can, job, admin, manage: any('menu_'), manager: job === 'manager', kitchen: can.kitchen, counter: can.pos || can.orders,
+    return { tenant: tn, setup: u.role === 'super_admin', can, job, also: alsoOf(row), roles: rolesOf(can), admin, manage: any('menu_'), manager: job === 'manager', kitchen: can.kitchen, counter: can.pos || can.orders,
       reports: can.reports, rename: any('settings_'), inventory: any('inv_'), req_admin: u.role === 'tenant_admin' && on, cook: job === 'kitchen', cashier: job === 'counter', owner: job === 'owner' && on, storekeeper: job === 'inventory' && on };
   }
   // the route needs one of these features
@@ -477,7 +489,7 @@ export function canteen(d) {
   S.get('/canteen/access', wrap(async req => { const a = await access(req);
     // canteen-only staff (a canteen job, no ticket team) open straight on the canteen; anyone in a desk team still sees their team's tickets
     const desk = req.user.role !== 'provider' || !a.job || !!(await one('SELECT 1 FROM service_members WHERE user_id=? LIMIT 1', req.user.id));
-    return { desk, can: a.can || {}, job: a.job || null, setup: a.setup, manage: !!a.manage, manager: !!a.manager, kitchen: !!a.kitchen, cook: !!a.cook, counter: !!a.counter, cashier: !!a.cashier, owner: !!a.owner, storekeeper: !!a.storekeeper,
+    return { desk, can: a.can || {}, job: a.job || null, also: a.also || [], roles: a.roles || [], setup: a.setup, manage: !!a.manage, manager: !!a.manager, kitchen: !!a.kitchen, cook: !!a.cook, counter: !!a.counter, cashier: !!a.cashier, owner: !!a.owner, storekeeper: !!a.storekeeper,
       reports: !!a.reports, inventory: !!a.inventory, rename: !!a.rename, on: canteenLive(a.tenant), open: a.tenant ? isOpen(a.tenant) : false, name: a.tenant ? canteenName(a.tenant) : null }; }));
   // super admin: switch on for the campus, pick 1–2 desk providers as managers
   S.get('/canteen/setup', wrap(async req => {
@@ -488,7 +500,8 @@ export function canteen(d) {
       owner: (await all(`SELECT user_id FROM canteen_managers WHERE tenant_id=? AND kind='owner'`, req.tenantId)).map(r => r.user_id),
       counter: (await all(`SELECT user_id FROM canteen_managers WHERE tenant_id=? AND kind='counter'`, req.tenantId)).map(r => r.user_id), max_kitchen: MAX_KITCHEN,
       inventory: (await all(`SELECT user_id FROM canteen_managers WHERE tenant_id=? AND kind='inventory'`, req.tenantId)).map(r => r.user_id),
-      perms: Object.fromEntries((await all('SELECT user_id, kind, perms FROM canteen_managers WHERE tenant_id=?', req.tenantId)).map(r => [r.user_id, permsOf(r)])),
+      perms: Object.fromEntries((await all('SELECT user_id, kind, perms, also FROM canteen_managers WHERE tenant_id=?', req.tenantId)).map(r => [r.user_id, permsOf(r)])),
+      also: Object.fromEntries((await all('SELECT user_id, kind, also FROM canteen_managers WHERE tenant_id=? AND also IS NOT NULL', req.tenantId)).map(r => [r.user_id, alsoOf(r)]).filter(([, l]) => l.length)),
       custom: (await all('SELECT user_id FROM canteen_managers WHERE tenant_id=? AND perms IS NOT NULL', req.tenantId)).map(r => r.user_id), features: FEATURES, jobs: JOBS,
       providers: await all(`SELECT id, name, email FROM users WHERE tenant_id=? AND role='provider' AND is_active=1 ORDER BY name`, req.tenantId), max: MAX_MANAGERS };
   }));
@@ -510,9 +523,14 @@ export function canteen(d) {
       if (live) throw bad(`${live} order${live === 1 ? ' is' : 's are'} still in progress (waiting for payment, in the kitchen or on the way). Finish or reject ${live === 1 ? 'it' : 'them'} first, then switch the canteen off.`); }
     const kinds = ['manager', ...(kit ? ['kitchen'] : []), ...(ctr ? ['counter'] : []), ...(own ? ['owner'] : []), ...(inv ? ['inventory'] : [])];
     // a person's own permissions: sent as { userId: [features] }, null = back to the job's defaults; not sent = kept (when the job stays the same)
-    const before = Object.fromEntries((await all('SELECT user_id, kind, perms FROM canteen_managers WHERE tenant_id=?', req.tenantId)).map(r => [r.user_id, r]));
+    const before = Object.fromEntries((await all('SELECT user_id, kind, perms, also FROM canteen_managers WHERE tenant_id=?', req.tenantId)).map(r => [r.user_id, r]));
     const sent = req.body.perms && typeof req.body.perms === 'object' ? req.body.perms : {};
-    const permsFor = (id, kind) => { if (Object.hasOwn(sent, id)) { const l = Array.isArray(sent[id]) ? [...new Set(sent[id].filter(f => FKEYS.includes(f)))] : null;
+    // other jobs a person also works: sent as { userId: [jobs] }; not sent = kept (when the main job stays the same)
+    const alsoSent = req.body.also && typeof req.body.also === 'object' && !Array.isArray(req.body.also) ? req.body.also : {};
+    for (const l of Object.values(alsoSent)) { if (l !== null && !Array.isArray(l)) throw bad('Send the other jobs as a list');
+      const bad1 = (l || []).find(j => !JOBK.includes(j)); if (bad1 !== undefined) throw bad(`Unknown canteen job: ${String(bad1).slice(0, 30)}. Pick from ${JOBK.join(', ')}`); }
+    const alsoFor = (id, kind) => Object.hasOwn(alsoSent, id) ? [...new Set((alsoSent[id] || []).filter(j => j !== kind))] : before[id] && (before[id].kind || 'manager') === kind ? alsoOf(before[id]) : [];
+    const permsFor = (id, kind, also = []) => { if (Object.hasOwn(sent, id)) { const l = Array.isArray(sent[id]) ? [...new Set(sent[id].filter(f => FKEYS.includes(f)))] : null;
         if (!l) return null; if (!l.length) throw bad('Give each person at least one feature, or remove their canteen job');
         // every feature must have a screen to use it on
         const has = (...f) => f.some(x => l.includes(x)), menuTab = l.some(f => MENU_ANY.includes(f));
@@ -524,19 +542,28 @@ export function canteen(d) {
         if (has('openclose') && !has('orders', 'pos')) throw bad('Open / close is on the Orders and Counter screens: give one of them too');
         if (has('stock') && !has('pos', 'kitchen', 'menu_items')) throw bad('Sold out is marked on the Counter, Kitchen or Menu screens: give Counter, Kitchen or Menu items too');
         if (has('reports_csv') && !has('reports')) throw bad('The orders CSV is on the Reports screen: give Reports too');
-        return [...l].sort().join() === [...JOBS[kind]].sort().join() ? null : JSON.stringify({ v: 2, f: l }); }
-      return before[id] && (before[id].kind || 'manager') === kind ? before[id].perms : null; };
-    const rowsIn = [[ids, 'manager'], [kit || [], 'kitchen'], [ctr || [], 'counter'], [own || [], 'owner'], [inv || [], 'inventory']].flatMap(([l, k]) => l.map(id => [id, k, permsFor(id, k)])); // checked before anything is changed
-    const fullSets = rowsIn.filter(([, k, pp]) => k === 'manager' || (pp && FKEYS.every(f => permList(pp).includes(f)))).length; // anyone with every feature counts as a manager
+        return sameSet(l, defaultsOf([kind, ...also])) ? null : JSON.stringify({ v: 2, f: l }); }
+      // a new main job or other jobs: back to the defaults of the jobs they now have
+      return before[id] && (before[id].kind || 'manager') === kind && sameSet(alsoOf(before[id]), also) ? before[id].perms : null; };
+    const rowsIn = [[ids, 'manager'], [kit || [], 'kitchen'], [ctr || [], 'counter'], [own || [], 'owner'], [inv || [], 'inventory']].flatMap(([l, k]) => l.map(id => { const al = alsoFor(id, k); return [id, k, permsFor(id, k, al), al]; })); // checked before anything is changed
+    // people whose job list was not sent keep their job; their other jobs (and features) can still change
+    const kept = Object.values(before).filter(r => !kinds.includes(r.kind || 'manager') && !all3.includes(r.user_id)).map(r => {
+      const k = r.kind || 'manager', touch = Object.hasOwn(alsoSent, r.user_id) || Object.hasOwn(sent, r.user_id), al = alsoFor(r.user_id, k); return [r.user_id, k, touch ? permsFor(r.user_id, k, al) : r.perms, al, touch]; });
+    const hasJob = new Set([...rowsIn, ...kept].map(r => r[0]));
+    for (const [id, l] of Object.entries(alsoSent)) if ((l || []).length && !hasJob.has(id)) throw bad('Give a person a main canteen job before other jobs they also work');
+    // anyone who works as a manager, or has every feature, counts as a manager
+    const fullSets = [...rowsIn, ...kept].filter(([, k, pp, al]) => k === 'manager' || al.includes('manager') || FKEYS.every(f => (permList(pp) || defaultsOf([k, ...al])).includes(f))).length;
     if (fullSets > MAX_MANAGERS) throw bad(`At most ${MAX_MANAGERS} people can have every canteen feature (managers)`);
     await tx(async () => { // all or nothing
     await run('UPDATE tenants SET canteen_on=?, canteen_name=? WHERE id=?', on ? 1 : 0, str(req.body.name, 60) || null, req.tenantId);
     if (!on) await run('UPDATE tenants SET canteen_open_day=NULL WHERE id=?', req.tenantId); // switched off: closed too
     await run(`DELETE FROM canteen_managers WHERE tenant_id=? AND coalesce(kind,'manager') = ANY(?::text[])`, req.tenantId, kinds);
     await run('DELETE FROM canteen_managers WHERE tenant_id=? AND user_id = ANY(?::text[])', req.tenantId, all3); // one job each: a new job replaces the old
-    for (const [l, k] of [[ids, 'manager'], [kit || [], 'kitchen'], [ctr || [], 'counter'], [own || [], 'owner'], [inv || [], 'inventory']]) for (const id of l) await run('INSERT INTO canteen_managers (tenant_id, user_id, created_at, kind, perms) VALUES (?,?,?,?,?)', req.tenantId, id, now(), k, rowsIn.find(r => r[0] === id)[2]);
+    const alsoTxt = l => l.length ? JSON.stringify(l) : null;
+    for (const [id, k, pp, al] of rowsIn) await run('INSERT INTO canteen_managers (tenant_id, user_id, created_at, kind, perms, also) VALUES (?,?,?,?,?,?)', req.tenantId, id, now(), k, pp, alsoTxt(al));
+    for (const [id, , pp, al, touch] of kept) if (touch) await run('UPDATE canteen_managers SET perms=?, also=? WHERE tenant_id=? AND user_id=?', pp, alsoTxt(al), req.tenantId, id);
     });
-    return { on, managers: ids, kitchen: kit, counter: ctr, owner: own, inventory: inv };
+    return { on, managers: ids, kitchen: kit, counter: ctr, owner: own, inventory: inv, also: Object.fromEntries([...rowsIn, ...kept].filter(r => r[3].length).map(r => [r[0], r[3]])) };
   }));
 
   // rename: the super admin, the canteen managers and the campus admin (not other providers)

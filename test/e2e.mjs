@@ -2724,6 +2724,36 @@ try {
   check('an old saved setting ["pos","orders"] opens up to the fine features it covered', ['pos', 'print_bill', 'orders', 'pay', 'reject', 'ready', 'handover'].every(f => oldP[f] === true) && !oldP.openclose && !oldP.stock && !oldP.reports
     && (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data.perms['u-cashier'].slice().sort().join() === 'handover,orders,pay,pos,print_bill,ready,reject');
   await run(`UPDATE canteen_managers SET perms=NULL WHERE user_id='u-cashier'`);
+  // ---- several roles per person: a main job, plus the jobs they also work ----
+  await run(`INSERT INTO users (id, tenant_id, name, email, role, password_hash, is_active, must_change_pw) SELECT 'u-chef', tenant_id, 'Mira Chef', 'mira@example.com', 'provider', password_hash, 1, 0 FROM users WHERE email='pavan@example.com'`);
+  T.mira = await login('mira@example.com', 'Pavan2026ok');
+  const cb2 = { ...cbase, kitchen: [kid, 'u-chef'] };
+  await fails('another job must be a real one', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { 'u-chef': ['inventory', 'chef'] } } }, 400, 'Unknown canteen job');
+  check('…and nothing was saved', !(await q("SELECT 1 FROM canteen_managers WHERE user_id='u-chef'")).length);
+  await fails('other jobs need a main job first', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, also: { 'u-chef': ['inventory'] } } }, 400, 'main canteen job');
+  await ok('super admin makes Mira Kitchen, also Inventory', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { 'u-chef': ['inventory', 'kitchen'] } } });
+  const ma = (await api('/canteen/access', { token: T.mira })).data;
+  check('…her roles are Kitchen and Inventory, from what she can do', ma.roles.join() === 'kitchen,inventory' && ma.also.join() === 'inventory' && ma.job === 'kitchen' && ma.can.kitchen && ma.can.inv_use && ma.can.inv_in && !ma.can.pos && !ma.can.orders && ma.desk === false, JSON.stringify(ma.roles));
+  const ms = (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data;
+  check('…Set up lists her other job (her main job left out) and the combined defaults, not custom', ms.also['u-chef'].join() === 'inventory' && ms.kitchen.includes('u-chef') && !ms.custom.includes('u-chef') && ['kitchen', 'stock', 'ready', 'inv_view', 'inv_in', 'inv_use', 'inv_count', 'inv_items', 'inv_categories', 'inv_reports'].every(f => ms.perms['u-chef'].includes(f)));
+  await ok('…she records 2 kg of rice used', `/canteen/inventory/${rice.id}/move`, { token: T.mira, method: 'POST', body: { kind: 'use', qty: '2' } });
+  const mk = await ok('(a counter sale for the kitchen)', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }] } });
+  await ok('…and starts its KOT', `/canteen/kitchen/${mk.id}/start`, { token: T.mira, method: 'POST' });
+  await api(`/canteen/orders/${mk.id}/ready`, { token: T.mira, method: 'POST' }); await api(`/canteen/orders/${mk.id}/collected`, { token: T.kavya, method: 'POST' });
+  await fails('…but cannot sell', '/canteen/pos', { token: T.mira, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }] } }, 403);
+  await ok('a save that does not mention her other jobs keeps them', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: cb2 });
+  check('…still Kitchen + Inventory', (await api('/canteen/access', { token: T.mira })).data.roles.join() === 'kitchen,inventory');
+  await ok('the manager also works the counter', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { [pid]: ['counter'] } } });
+  check('…still one manager: the 2-manager rule is fine', (await api('/canteen/access', { token: T.pavan })).data.also.join() === 'counter');
+  await fails('a third person who also works as manager is refused', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { 'u-chef': ['inventory', 'manager'], [kid]: ['manager'] } } }, 400, 'every canteen feature');
+  await ok('(the manager back to manager only)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { [pid]: [] } } });
+  await ok('custom features for Mira…', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, perms: { 'u-chef': ['kitchen', 'ready', 'inv_view'] } } });
+  check('…are custom', (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data.custom.includes('u-chef'));
+  await ok('removing her other job', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { 'u-chef': [] } } });
+  const mb2 = (await api('/canteen/access', { token: T.mira })).data;
+  check('…takes the inventory away, and her features go back to the kitchen defaults', !mb2.can.inv_view && !mb2.can.inv_use && mb2.can.kitchen && mb2.can.stock && mb2.roles.join() === 'kitchen' && !mb2.also.length && !(await api('/canteen/setup', { token: T.sa, tenant: A2 })).data.custom.includes('u-chef'));
+  await fails('…the inventory is refused now', '/canteen/inventory', { token: T.mira }, 403);
+  await ok('(Mira: Kitchen, also Inventory, for the screens)', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cb2, also: { 'u-chef': ['inventory'] } } });
 
   sec('Canteen: menu upload');
   {
@@ -3184,7 +3214,7 @@ try {
   }
 
   // ======================= H. UI smoke test =======================
-  await uiSmoke({ pavan: T.pavan, asha: T.asha, sa: T.sa, lata: T.lata, kavya: T.kavya, owner: T.owner, store: T.store, ravi: T.ravi }, { t1: ids.t1, alpha: ids.alpha, beta: ids.beta, joinerNo: ids.joinerNo, sharedId: ids.sharedId, closedId: ids.closedId, joinedId: ids.joinedId, device: dev.device, tea: tea.id });
+  await uiSmoke({ pavan: T.pavan, asha: T.asha, sa: T.sa, lata: T.lata, kavya: T.kavya, owner: T.owner, store: T.store, mira: T.mira, ravi: T.ravi }, { t1: ids.t1, alpha: ids.alpha, beta: ids.beta, joinerNo: ids.joinerNo, sharedId: ids.sharedId, closedId: ids.closedId, joinedId: ids.joinedId, device: dev.device, tea: tea.id });
 } catch (e) {
   failed++; failures.push(`${section}: test crashed — ${e.stack || e}`); console.error('\nTest crashed:', e);
 } finally {
@@ -3546,6 +3576,28 @@ async function uiSmoke(tok, id) {
       return ['Counter', 'Orders', 'Kitchen', 'Menu', 'Settings', 'Reports', 'Inventory'].every(h => heads.includes(h)) && on && off && /custom · \\d+ of 27/.test(sum) && back === "the job's defaults"`));
     await visit('kitchen staff land straight on the KOT screen', '/c/canteen', tok.lata, '.cn-kh');
     check('…with no other canteen tabs', await js(`return !document.querySelector('[data-t=orders]') && !document.querySelector('[data-t=menu]')`));
+    check('…and no role switcher for a one-role person', await js(`return !document.querySelector('.cn-roles, [data-role]')`));
+    await visit('Kitchen + Inventory: a role switcher', '/c/canteen', tok.mira, '.cn-roles [data-role]');
+    check('…with exactly Kitchen and Inventory, Kitchen first and pressed, its KOT screen shown', await js(`const b = [...document.querySelectorAll('[data-role]')]; return b.map(x => x.dataset.role).join() === 'kitchen,inventory' && b[0].getAttribute('aria-pressed') === 'true' && b[0].offsetHeight >= 44 && !!document.querySelector('.cn-kh')`));
+    check('…Inventory shows the inventory and hides the kitchen', true === await js(`document.querySelector('[data-role=inventory]').click(); for (let i = 0; i < 30 && !document.querySelector('.cn-inv, .cn-invg, .card.empty'); i++) await new Promise(r => setTimeout(r, 200));
+      return !!document.querySelector('.cn-inv, .card.empty') && !document.querySelector('.cn-kh') && document.querySelector('[data-role=inventory]').getAttribute('aria-pressed') === 'true'`));
+    await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/canteen` });
+    let keep = false; for (let i = 0; i < 40 && !keep; i++) { await sleep(250); keep = await js(`return !!document.querySelector('.cn-inv') && !document.querySelector('.cn-kh') && document.querySelector('[data-role=inventory]')?.getAttribute('aria-pressed') === 'true'`).catch(() => false); }
+    check('…a reload keeps Inventory', keep && !errors.length, errors.join(' | ').slice(0, 200));
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 800, deviceScaleFactor: 1, mobile: true });
+    check('…the switcher fits a phone (no sideways scroll)', await js(`await new Promise(r => setTimeout(r, 300)); return document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('.cn-roles').getBoundingClientRect().right <= window.innerWidth`));
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await visit('counter staff: no role switcher', '/c/canteen', tok.kavya, '[data-t=counter]');
+    check('…none', await js(`return !document.querySelector('.cn-roles')`));
+    await visit('super admin: Set up shows "Also works as"', '/c/canteen', tok.sa, '[data-t]');
+    check('…ticks under a person\'s job (Inventory ticked for Mira, her own job hidden), Kitchen + Inventory in her line; ticking resets her features', true === await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 30 && !document.querySelector('#stq'); i++) await new Promise(r => setTimeout(r, 200));
+      const row = document.querySelector('[data-row=u-chef]'), al = row.querySelector('.cn-also'), inv = al.querySelector('[data-also=inventory]'), kit = al.querySelector('[data-also=kitchen]');
+      const ok1 = !al.hidden && inv.checked && kit.closest('label').hidden && al.querySelectorAll('[data-also]').length === 5 && row.querySelector('[data-rsum]').textContent === 'Kitchen + Inventory';
+      inv.checked = false; inv.dispatchEvent(new Event('change')); const off = !row.querySelector('[data-f=inv_use]').checked && row.querySelector('[data-f=kitchen]').checked && row.querySelector('[data-rsum]').textContent === '';
+      inv.checked = true; inv.dispatchEvent(new Event('change')); const on = row.querySelector('[data-f=inv_use]').checked && row.querySelector('[data-fsum]').textContent === "the job's defaults";
+      document.querySelector('[data-sf=inventory]').click(); const filt = !row.hidden; document.querySelector('[data-sf=""]').click();
+      const none = [...document.querySelectorAll('[data-row]')].find(r => !r.querySelector('[name=job]').value);
+      return ok1 && off && on && filt && (!none || none.querySelector('.cn-also').hidden)`));
     check('the Kitchen (KOT) tab opens for the manager', await js(`document.querySelector('[data-t=kitchen]').click(); for (let i = 0; i < 20 && !document.querySelector('.cn-kh'); i++) await new Promise(r => setTimeout(r, 200)); const ok = !!document.querySelector('.cn-kh'); document.querySelector('[data-t=orders]')?.click(); return ok`));
     // menu upload in the real dialog: choose the sample → columns guessed → preview → Import (last of the canteen screens: it adds 29 items to Alpha). `true ===`: a script that throws comes back as {}
     await visit('canteen desk for the menu upload', '/c/canteen', tok.pavan, '[data-t=menu]');

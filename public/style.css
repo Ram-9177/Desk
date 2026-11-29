@@ -1177,3 +1177,10 @@ dialog.ld-dlg{max-width:620px}.ld-dh{display:flex;gap:10px;align-items:flex-star
 .stars span{color:#98a2b3}.stars label:hover~label span{color:#98a2b3!important}
 /* a form that is being sent shows it */
 form[data-sending] button.primary,form[data-sending] button.dark,form[data-sending] button.danger{opacity:.65;cursor:progress}
+/* canteen: "Also works as" ticks under a person's job, and the role switcher above the tabs */
+.cn-also{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;border:0;margin:0 0 6px;padding:0}.cn-also legend{float:left;margin-right:6px;padding:0}.cn-also .chk{margin:0;font-size:13px;min-height:32px;display:inline-flex;align-items:center;gap:6px}.cn-also[hidden],.cn-also [hidden]{display:none}
+.cn-rsum{color:var(--brand);font-weight:600}.cn-rsum:empty{display:none}
+.cn-roles{display:flex;flex-wrap:wrap;gap:4px;padding:4px;margin:0 0 10px;background:var(--card);border:1px solid var(--line);border-radius:12px;max-width:100%}
+.cn-role{flex:1 1 auto;min-height:44px;min-width:44px;padding:0 14px;border:0;border-radius:9px;background:none;color:var(--text-2,var(--muted));font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.cn-role:hover{background:#F2F4F7}.cn-role.on{background:var(--brand);color:#fff}.cn-role:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+@media(max-width:480px){.cn-role{flex:1 1 40%}}
