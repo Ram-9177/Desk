@@ -1192,3 +1192,26 @@ form[data-sending] button.primary,form[data-sending] button.dark,form[data-sendi
 .iu-tab td{padding:6px 8px;border-bottom:1px solid var(--divider,#EEF0F3);vertical-align:top;overflow-wrap:anywhere}.iu-tab td:first-child{white-space:nowrap;color:var(--muted)}
 .iu-a{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--bg);white-space:nowrap}.iu-add .iu-a{background:var(--brand-2);color:var(--brand)}.iu-update .iu-a{background:var(--hold-2)}.iu-refused .iu-a{background:var(--warn-2);color:var(--warn)}
 @media (max-width:520px){.iu-tab thead{display:none}.iu-tab tr{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px;padding:6px 8px;border-bottom:1px solid var(--line)}.iu-tab td{padding:0;border:0}.iu-tab td:last-child{grid-column:1/-1;color:var(--text-2)}}
+
+/* ---------- Desktop side navigation (app.js sideNav): icon rail + sub sidebar; phones keep the top bar and bottom tab bar ---------- */
+.snrail,.subnav{display:none}
+@media (min-width:768px){
+  body.console.sn #app{display:grid;grid-template-columns:84px auto minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100vh}
+  body.console.sn .snrail{grid-column:1;grid-row:1/3;display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 6px;position:sticky;top:0;height:100vh;box-sizing:border-box;overflow-y:auto;background:var(--surface);border-right:1px solid var(--border);z-index:21;scrollbar-width:none}
+  .snrail-logo{margin-bottom:10px}.snrail-div{width:40px;height:1px;background:var(--border);margin:6px 0}
+  .snrail a:not(.snrail-logo){width:72px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 2px;border-radius:14px;color:var(--text-3);font-size:11.5px;font-weight:500;text-align:center;line-height:1.2}
+  .snrail a:not(.snrail-logo):hover{background:var(--hover);color:var(--text)}.snrail a.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .snrail a span{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.console.sn .subnav{display:block;grid-column:2;grid-row:1/3;width:236px;box-sizing:border-box;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--surface);border-right:1px solid var(--border);padding:16px 12px;z-index:21}
+  body.console.sn.nosub .subnav{display:none}
+  .sn-h{display:flex;align-items:center;gap:10px;padding:4px 6px 14px}.sn-h b{display:block;font-size:15px}.sn-h small{display:block;font-size:12px;color:var(--text-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
+  .sn-list{display:flex;flex-direction:column;gap:2px}
+  .sn-i{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:12px;background:none;color:var(--text-2);font:inherit;font-size:14px;font-weight:500;text-align:left;cursor:pointer;min-height:0}
+  .sn-i:hover{background:var(--hover);color:var(--text)}.sn-i.on{background:var(--accent-soft);color:var(--accent);font-weight:600}.sn-i span{flex:1;min-width:0}
+  .sn-b{font-style:normal;font-size:11.5px;font-weight:700;background:#FEF0C7;color:#B54708;border-radius:999px;padding:1px 8px}
+  body.console.sn header.top,body.console.sn .cwrap{grid-column:3;min-width:0}body.console.sn .cwrap{width:100%;box-sizing:border-box}
+  body.console.sn .top .brandlink,body.console.sn .top nav,body.console.sn .top .navmore{display:none}
+  body.console.sn .top-in{justify-content:flex-end;min-height:58px}
+}
+@media (min-width:768px) and (max-width:1099px){body.console.sn .subnav{display:none}}
+@media (min-width:1100px){body.console.sn:not(.nosub) #main [data-subnav]{display:none}}

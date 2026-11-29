@@ -55,7 +55,7 @@ export async function mailPage(main, seg, q) {
   if (seg[0] === 'settings') return me.setup ? settings(main, me) : list(main, me, q);
   return list(main, me, q);
 }
-const subnav = (me, on) => `<div class="tabs mt-tabs" style="margin-bottom:12px"><a class="tab ${on === 'list' ? 'on' : ''}" href="#/c/mail">Mail</a>
+const subnav = (me, on) => `<div class="tabs mt-tabs" data-subnav style="margin-bottom:12px"><a class="tab ${on === 'list' ? 'on' : ''}" href="#/c/mail">Mail</a>
   <a class="tab ${on === 'confirm' ? 'on' : ''}" href="#/c/mail/confirm"><span>Confirm auto-replies</span>${me.confirm ? `<span class="cnt">${me.confirm}</span>` : ''}</a>
   ${me.hr ? `<a class="tab ${on === 'hr' ? 'on' : ''}" href="#/c/mail/hr">HR candidates</a>` : ''}
   ${me.setup ? `<a class="tab ${on === 'settings' ? 'on' : ''}" href="#/c/mail/settings">Settings</a>` : ''}</div>`;

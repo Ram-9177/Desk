@@ -106,6 +106,7 @@ export const ADMIN_FEATURES = [
   ['email', 'Email', 'Delivery log, resend emails and the morning brief'],
   ['food', 'Food scores', 'Food dashboard and food settings'],
   ['audit', 'Audit log', 'Who changed what, and when'],
+  ['mail', 'Mail desk', "Mail settings (mailboxes, officers, reply targets, templates) and every mailbox of the campus. Off: only the mailboxes they are an officer of"],
 ];
 export const ADMIN_FEATURE_KEYS = ADMIN_FEATURES.map(f => f[0]);
 // features turned off for this user (only ever for campus admins)

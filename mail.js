@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as L from './mail-logic.js';
-import { campusOn } from './public/shared.js';
+import { campusOn, canUse } from './public/shared.js'; // the desk's own switches: Tenants → Features (per campus) and People → Features (per campus admin)
 
 // a campus has the Mail desk on (Tenants → Features), for queries joining that campus as "n"
 const MAIL_ON = `coalesce(n.features_on, '[]')::jsonb @> '["mail"]'::jsonb AND NOT coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb`;
@@ -225,14 +225,17 @@ export async function mail(d) {
   async function access(req) {
     const u = req.user, tid = req.tenantId, extra = await one('SELECT role FROM mail.user_roles WHERE user_id=?', u.id);
     const admin = u.role === 'super_admin' || extra?.role === 'admin';
-    const manager = admin || u.role === 'tenant_admin' || extra?.role === 'manager';
+    // Mail switched off for this campus (Tenants → Features): nobody sees its mail, not even the super admin; every mail call answers 404
+    if (tid && !campusOn(await tenantRow(tid), 'mail')) return { admin, manager: false, setup: false, chans: [], ids: [], role: null, campusOff: true };
+    // a campus admin with Mail turned off (People → Features) is no mail manager: they see only the mailboxes they are an officer of
+    const manager = admin || (u.role === 'tenant_admin' && canUse(u, 'mail')) || extra?.role === 'manager';
     const chans = tid ? await all(`SELECT c.*,
         (SELECT string_agg(DISTINCT o.role, ',') FROM mail.mailbox_officers o WHERE o.channel_id=c.id AND (o.user_id=? OR o.backup_user_id=?)) my_roles,
         (SELECT m.role FROM mail.channel_members m WHERE m.channel_id=c.id AND m.user_id=?) member
       FROM mail.channels c WHERE c.tenant_id=? ORDER BY c.address`, u.id, u.id, u.id, tid) : [];
     // officers and members see only their own mailboxes, and only once they are live (shadow = sorting is being checked)
     const visible = manager ? chans : chans.filter(c => (c.my_roles || c.member) && c.mode === 'live');
-    const setup = admin || u.role === 'tenant_admin'; // mailbox settings for the campus (Microsoft and AI keys: admins only)
+    const setup = admin || (u.role === 'tenant_admin' && canUse(u, 'mail')); // mailbox settings for the campus (Microsoft and AI keys: admins only)
     return { admin, manager, setup, chans: visible, ids: visible.map(c => c.id), role: admin ? 'admin' : manager ? 'manager' : visible.length ? 'officer' : null };
   }
   const canWork = (a, ch) => a.manager || !!ch.my_roles || ['replier', 'hr'].includes(ch.member);

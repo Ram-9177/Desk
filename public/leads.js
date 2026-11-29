@@ -129,7 +129,7 @@ export async function leadsPage(main, { admin }) {
   let tab = tabs.some(t => t[0] === ls.get('leads-tab')) ? ls.get('leads-tab') : tabs[0]?.[0];
   if (!tab) { main.innerHTML = '<div class="card empty"><span class="et">Leads are not set up for you</span><span>A campus admin switches Leads on and picks the tele-callers.</span></div>'; return; }
   let callers = null; const callerList = async () => callers ??= acc.admin ? (s => s.providers.filter(p => s.callers.includes(p.id)))(await api('/leads/setup')) : [];
-  const head = () => `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}${k === 'tocall' && acc.due ? ` <span class="cnt">${acc.due}</span>` : ''}</button>`).join('')}</div>`;
+  const head = () => `<div class="tabs" data-subnav>${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}${k === 'tocall' && acc.due ? ` <span class="cnt">${acc.due}</span>` : ''}</button>`).join('')}</div>`;
   const wire = () => main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; ls.set('leads-tab', tab); clearInterval(timer); draw(); });
   const draw = async () => { try { await ({ tocall, all: allLeads, report, setup })[tab](); } catch (e) { main.innerHTML = head() + `<p class="err">${esc(e.message)}</p>`; wire(); } };
   await draw();

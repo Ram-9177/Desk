@@ -323,7 +323,7 @@ export async function canteenPage(main, { sa }) {
   let tab = tabs.some(t => t[0] === st) ? st : tabs[0]?.[0];
   if (!tab) { main.innerHTML = '<div class="card empty"><span class="et">Canteen is not set up for you</span><span>The super admin switches the canteen on and gives each person their canteen job and features.</span></div>'; return; }
   const roleBar = () => !role ? '' : `<div class="cn-roles" role="group" aria-label="Work as">${myRoles.filter(r => roleTabs[r].length).map(r => `<button type="button" class="cn-role ${r === role ? 'on' : ''}" data-role="${r}" aria-pressed="${r === role}">${ROLE[r][0]}</button>`).join('')}</div>`;
-  const head = () => roleBar() + (tabs.length < 2 ? '' : `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`);
+  const head = () => roleBar() + (tabs.length < 2 ? '' : `<div class="tabs" data-subnav>${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`);
   const wire = () => { main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tab = b.dataset.t; ls.set(role ? 'canteen-tab-role-' + role : tabKey, tab); clearInterval(timer); draw(); });
     const rb = [...main.querySelectorAll('[data-role]')];
     rb.forEach((b, k) => { b.onclick = () => { if (b.dataset.role === role) return; role = b.dataset.role; ls.set(roleKey, role); tabs = roleTabs[role]; tab = tabs[0][0]; ls.set('canteen-tab-role-' + role, tab); clearInterval(timer); draw().then(() => main.querySelector(`[data-role="${role}"]`)?.focus()); };

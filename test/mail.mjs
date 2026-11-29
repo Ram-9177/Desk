@@ -696,6 +696,21 @@ try {
   check('…the mail that came meanwhile is read (catch-up round)', await waitFor(async () => (await q('SELECT 1 FROM mail.inbound_emails WHERE provider_message_id=?', mOff)).length === 1, 15000));
   check('…the waiting reply is sent', await waitFor(async () => (await q('SELECT state FROM mail.outbound_emails WHERE id=?', qOff))[0].state === 'sent'));
   check('…and the Mail tab is back for the officer', (await api('/maildesk/me', { token: n1.token })).data?.role === 'officer');
+  // the desk's own switches: Mail in Tenants → Features (per campus) and in People → Features (per campus admin)
+  await ok('super admin turns Mail off for the campus admin Cara (People → Features)', `/users/${cadmin.id}`, { ...A, method: 'PATCH', body: { features_off: ['mail'] } });
+  check('…Cara has no mail role and no mail settings now', (await api('/maildesk/me', { token: cadmin.token })).data?.role === null && (await api('/maildesk/settings', { token: cadmin.token })).status === 403
+    && (await api(`/maildesk/threads/${t1.ref}`, { token: cadmin.token })).status === 404);
+  check('…the officers work as before', (await api('/maildesk/me', { token: n2.token })).data?.role === 'officer');
+  await ok('Mail back on for Cara', `/users/${cadmin.id}`, { ...A, method: 'PATCH', body: { features_off: [] } });
+  check('…she manages mail again', (await api('/maildesk/me', { token: cadmin.token })).data?.role === 'manager');
+  await ok('super admin switches Mail off for the whole campus (Tenants → Features)', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_off: ['mail'] } });
+  check('…nobody sees its mail, not even the super admin; every mail call is 404', (await api('/maildesk/me', A)).data?.role === null && (await api('/maildesk/me', { token: n2.token })).data?.role === null
+    && (await api('/maildesk/my-work', { token: n2.token })).status === 404 && (await api(`/maildesk/threads/${t1.ref}`, { token: n2.token })).status === 404);
+  const moff = mkMsg({ from: 'off@gmail.com', subject: 'While Mail is off', conv: 'conv-FEATOFF' }); await notifyGraph('sub-1', moff); await sleep(1500);
+  check('…its mailboxes read no mail while off', (await q('SELECT 1 FROM mail.inbound_emails WHERE provider_message_id=?', moff)).length === 0);
+  await ok('Mail back on for the campus', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_off: [], features_on: ['mail'] } });
+  check('…the mail that came meanwhile is read', await waitFor(async () => (await q('SELECT 1 FROM mail.inbound_emails WHERE provider_message_id=?', moff)).length === 1, 15000));
+  check('…and everyone has their mail again', (await api('/maildesk/me', { token: n2.token })).data?.role === 'officer' && (await api('/maildesk/me', A)).data?.role === 'admin');
 
   // a campus switched off: its mailboxes rest (no reading, no reminders)
   await run_('UPDATE tenants SET is_active=0 WHERE id=?', camp.id);
