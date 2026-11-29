@@ -1051,7 +1051,9 @@ function actionSheet(title, rows) {
 }
 
 async function newTicket(main) {
-  const services = (await api('/services')).filter(s => s.is_active);
+  // teams that take tickets: active, and (a sub-team) under an active main team
+  const every = await api('/services'), services = every.filter(s => s.is_active && (!s.parent_id || every.find(p => p.id === s.parent_id)?.is_active));
+  const idem = crypto.randomUUID?.() || String(Date.now()) + Math.random(); // the same form sent twice (a slow line, a second tap) makes one ticket
   if (!services.length) { main.innerHTML = `<div class="empty card">${I('grid', 40)}<p><b>No services on this campus yet.</b></p>
     <p class="muted">A ticket always belongs to a service. ${S.me.user.role === 'provider' ? 'Ask your admin to add one.' : '<a href="#/c/services">Add a service</a> first, then come back here.'}</p></div>`; return; }
   main.innerHTML = `<form id="f" class="card" style="max-width:720px">
@@ -1072,7 +1074,7 @@ async function newTicket(main) {
   drawCf(); $('#svc').onchange = drawCf;
   $('#f').channel.onchange = e => { const internal = e.target.value === 'internal'; $('#who').style.display = internal ? 'none' : ''; $('#f').email.required = !internal; };
   $('#f').onsubmit = async e => { e.preventDefault();
-    try { const t = await api('/tickets', { method: 'POST', body: { ...formVals(e.target), form_data: collectForm(e.target, svcOf()), files: await readFiles(document.querySelectorAll('.f-nt')) } });
+    try { const t = await api('/tickets', { method: 'POST', body: { ...formVals(e.target), form_data: collectForm(e.target, svcOf()), idempotency_key: idem, files: await readFiles(document.querySelectorAll('.f-nt')) } });
       toast('Created ' + t.ticket_no); location.hash = '#/c/t/' + t.id; } catch (er) { toast(er.message); } };
 }
 
@@ -1295,7 +1297,7 @@ async function users(main, { sa }) {
 }
 
 function setOwnPassword() {
-  document.body.className = 'console';
+  document.body.className = 'console'; botFor(null); // until the password is chosen nothing else of the desk is open, the help chat included
   app.innerHTML = `<div class="wrap hero" style="max-width:440px;padding-top:48px"><img class="logo" src="logo.png" alt="St. Mary's Rehabilitation University">
     <h1>Set your <span>new password</span></h1><p class="muted">Hi ${esc(S.me.user.name.split(' ')[0])}, you signed in with a temporary password. Choose your own to continue.</p>
     <form id="f" class="card"><label style="margin-top:0">Temporary password <small>(from the email we sent you)</small></label><input name="current" type="password" required autofocus autocomplete="current-password">
@@ -1862,7 +1864,7 @@ async function noticesAdmin(main) {
       <div class="ntlist">${by[st.tab].map(n => `<div class="card ntadm ${n.important ? 'imp' : ''}">${n.important ? '<span class="ntag imp">Important</span> ' : ''}<span class="ntag">${esc(n.team)}</span>
         <h3>${esc(n.title)}</h3>${n.state === 'off' ? `<div class="ntoff">${I('calert', 15)} The ${esc(n.team)} team is deactivated, so requestors do not see this ${pol ? 'policy' : 'notice'}. Activate the team on the Services page to show it again.</div>` : ''}
         <div class="muted small">${{ all: 'Everyone', student: 'Students', faculty: 'Faculty', staff: 'Staff', parent: 'Parents', visitor: 'Visitors' }[n.audience] || 'Everyone'} · ${pol ? `updated ${shortDate(n.updated_at || n.created_at)}` : `from ${shortDate(n.starts_at || n.published_at || n.created_at)} · ${n.ends_at ? `until ${shortDate(n.ends_at)}` : 'no end date'}`}${n.files ? ` · 📎 ${n.files} file${n.files === 1 ? '' : 's'}` : ''}</div>
-        <div class="muted small" style="margin-top:4px">${pol ? `👁 Opened ${n.views} · 💬 shared in ${n.shared || 0} repl${n.shared === 1 ? 'y' : 'ies'}` : `👁 Seen ${n.views} · <b style="color:var(--ok)">${n.answered} found their answer</b> · ${n.raised} raised a ticket anyway · 💬 shared in ${n.shared || 0} repl${n.shared === 1 ? 'y' : 'ies'}`} · last change by ${esc(n.updated_by_name || n.created_by_name || '')}</div>
+        <div class="muted small" style="margin-top:4px">${pol ? `👁 Opened ${n.views} · 💬 shared in ${n.shared || 0} repl${n.shared === 1 ? 'y' : 'ies'}` : `👁 Seen ${n.views} · <b style="color:#067647">${n.answered} found their answer</b> · ${n.raised} raised a ticket anyway · 💬 shared in ${n.shared || 0} repl${n.shared === 1 ? 'y' : 'ies'}`} · last change by ${esc(n.updated_by_name || n.created_by_name || '')}</div>
         <div class="ntacts"><button class="btn" data-ed="${n.id}">${I('pencil', 15)} Edit</button>
           ${n.state === 'draft' ? `<button class="btn primary" data-pub="${n.id}">Publish</button>` : n.state === 'live' || n.state === 'off' ? `<button class="btn" data-end="${n.id}">${pol ? 'Withdraw' : 'End now'}</button>`
             : n.state === 'scheduled' ? `<button class="btn" data-undo="${n.id}">Move to drafts</button>` : `<button class="btn" data-again="${n.id}">Show again</button>`}
@@ -2072,8 +2074,11 @@ document.addEventListener('keydown', e => { if (e.key !== 'Escape') return;
 const nameFields = root => {
   root.querySelectorAll('label:not([for])').forEach(l => { if (l.querySelector('input, select, textarea')) return;
     let n = l.nextElementSibling; while (n && n.matches('small, .muted, .hint')) n = n.nextElementSibling;
-    const f = n && (n.matches('input, select, textarea') ? n : n.matches('.row, .search, div') ? n.querySelector('input:not([type=hidden]), select, textarea') : null);
-    if (!f || f.getAttribute('aria-label') || f.labels?.length) return;
+    // the field right after the label, or the only field inside the box right after it. A caption above a group of choices
+    // (radios, tick boxes, several fields) is not tied to any one of them: tapping it must not pick the first choice.
+    const inBox = n && !n.matches('input, select, textarea') ? n.querySelectorAll('input:not([type=hidden]), select, textarea') : [];
+    const f = n && (n.matches('input, select, textarea') ? n : inBox.length === 1 ? inBox[0] : null);
+    if (!f || /^(radio|checkbox)$/.test(f.type || '') || f.getAttribute('aria-label') || f.labels?.length) return;
     if (!f.id) f.id = 'fld' + (nameFields.n = (nameFields.n || 0) + 1); l.htmlFor = f.id; });
   root.querySelectorAll('a.iconbtn:not([aria-label])').forEach(a => a.setAttribute('aria-label', 'Back'));
   root.querySelectorAll('dialog:not([aria-label]):not([aria-labelledby])').forEach(d => { const h = d.querySelector('h2, h1'); if (h) { if (!h.id) h.id = 'dlgh' + (nameFields.n = (nameFields.n || 0) + 1); d.setAttribute('aria-labelledby', h.id); } });

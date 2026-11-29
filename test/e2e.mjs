@@ -1814,6 +1814,17 @@ try {
   check('done reminders leave the list', (await api('/reminders', { token: T.pavan })).data.due.length === 0);
   }
 
+  sec('Start-up and staff New ticket (18 Nov audit)');
+  { const idx = (await q("SELECT indexname FROM pg_indexes WHERE indexname IN ('t_closed_by','att_ticket','att_key','nf_notice','ntf_ticket','ntf_queue')")).map(r => r.indexname);
+  check('indexes for the look-ups that used to read whole tables (closed tickets, a ticket\'s files, a notice\'s files, the email queue)', idx.length === 6, idx.join(','));
+  const body = { channel: 'walk_in', service_id: ids.elec, name: 'Twice Sent', email: 'twice@example.com', subject: 'Sent twice on a slow line', idempotency_key: 'staff-idem-1',
+    form_data: { loc_block: 'Main block', loc_floor: 'Ground floor', loc_room: 'Lobby', issue: 'Light' } };
+  const a1 = await ok('staff New ticket sent once', '/tickets', { token: T.pavan, method: 'POST', body });
+  const a2 = await ok('…and the same form again (a second tap)', '/tickets', { token: T.pavan, method: 'POST', body });
+  check('the same form sent twice makes one ticket', a1?.id && a1.id === a2?.id && (await q("SELECT count(*)::int n FROM tickets WHERE idempotency_key='staff-idem-1'"))[0].n === 1);
+  check('the start-up lock on the tables is let go once they are up to date (a helper script is never kept waiting)', (await q("SELECT count(*)::int n FROM pg_locks WHERE locktype='advisory' AND objid=746100"))[0].n === 0);
+  }
+
   sec('Food: rate a meal (feedback) or report a problem (ticket)');
   { // its own block
   await stop(); await start({ FOOD_REPORT_KEY: 'food-report-key-0123456789' });
