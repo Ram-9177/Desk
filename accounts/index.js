@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { DB, createSchema } from './d1.js';
 import { onRequest as voucherApi } from './voucher.js';
 import { onRequest as collegesApi } from './colleges.js';
+import { deskStillActive } from './desk.js';
+export { accountsDesk } from './desk.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const accountsOn = () => /^(1|on|true|yes)$/i.test(String(process.env.ACCOUNTS_ON || '').trim());
@@ -27,6 +29,10 @@ const SKIP = new Set(['host', 'content-length', 'connection', 'transfer-encoding
 const env = () => ({ DB, ADMIN1_INITIAL_PASSWORD: process.env.ACCOUNTS_ADMIN1_PASSWORD || '' });
 const asFunction = handler => async (req, res, next) => {
   try {
+    // a desk person switched off on the desk: their Accounts session ends here, as Accounts says for an expired one
+    let tok = ''; try { tok = JSON.parse(req.body?.toString() || '{}').token || ''; } catch {}
+    if (!tok) tok = decodeURIComponent((String(req.headers.cookie || '').match(/(?:^|;\s*)SMV_SESSION=([^;]+)/) || [])[1] || '');
+    if (!(await deskStillActive(tok))) return res.status(401).json({ error: 'Session expired. Login again.', status: 401 });
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (v != null && !SKIP.has(k)) headers.set(k, Array.isArray(v) ? v.join(', ') : String(v));
     headers.set('cf-connecting-ip', req.ip || ''); // the client's address as nginx gave it (never a header the client typed)

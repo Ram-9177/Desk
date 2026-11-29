@@ -83,8 +83,15 @@ CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT 
 CREATE INDEX IF NOT EXISTS idx_vouchers_college_updated ON vouchers (college, updated_at);
 CREATE TABLE IF NOT EXISTS colleges (code TEXT PRIMARY KEY, name TEXT NOT NULL, location TEXT, logo_url TEXT,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')), created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+-- ONE Desk: an Accounts login given to a desk person from Settings → Accounts access (they open Accounts without a second password)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS desk_user_id TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS users_desk_user ON users (desk_user_id) WHERE desk_user_id IS NOT NULL;
+-- ONE Desk: which Accounts college each desk campus is (a campus admin gives access to that college only)
+CREATE TABLE IF NOT EXISTS desk_campus_college (tenant_id TEXT PRIMARY KEY, college TEXT NOT NULL, updated_by TEXT, updated_at TEXT);
 `);
   } finally { await c.query('SELECT pg_advisory_unlock(746101)').catch(() => {}); c.release(); }
 }
 
 export const closeAccountsDb = () => pool.end();
+// for the desk's own screens (accounts/desk.js): plain $1 … SQL on the accounts schema
+export const query = (sql, args = []) => pool.query(sql, args);

@@ -1301,3 +1301,8 @@ dialog.cn-odlg .cn-oh{padding-right:46px}
 .cn-upiapps .btn{white-space:nowrap;padding-inline:8px}
 .cn-pay>b svg{color:#D97706}.cn-pay.ok>b svg{color:#16A34A}dialog.cn-odlg .cn-oc{border-left:0}
 .cn-upiapps{display:flex;flex-wrap:wrap}.cn-upiapps .btn{flex:1 1 0}.cn-upiapps .btn:first-child{flex-basis:100%}
+/* Settings → Accounts access: the role matrix and the access dialog */
+.accmx td.c,.accmx th:not(:first-child){text-align:center}.accmx tr.grp td{background:var(--brand-2);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.accroles{display:grid;gap:6px}.accperms{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.accperms fieldset{border:1px solid var(--line);border-radius:10px;padding:6px 10px;margin:0}
+.accperms legend{font-size:12px;font-weight:700;color:var(--muted);padding:0 4px}.accperms .chk{display:flex;gap:6px;align-items:center;margin:4px 0;font-size:13px}
+

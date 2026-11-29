@@ -173,6 +173,83 @@ try {
   assert.equal(desk.headers.get('x-frame-options'), 'DENY'); assert.match(desk.headers.get('content-security-policy'), /script-src 'self';/);
   console.log('on: the voucher system\'s API checks pass over HTTP on PostgreSQL; pages served; the desk\'s headers unchanged');
 
+  // ---- Settings → Accounts access: RBAC (roles, permissions) and ABAC (who may give what, where) ----
+  const dapi = async (path, { method = 'GET', body, tok, tenant } = {}) => {
+    if (!tenant && tok && tok === dapi.saTok) tenant = dapi.campus; // the desk app always sends the super admin's chosen campus
+    const r = await fetch(A + '/api' + path, { method, headers: { 'content-type': 'application/json', ...(tok ? { authorization: 'Bearer ' + tok } : {}), ...(tenant ? { 'x-tenant-id': tenant } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({})); return { status: r.status, data: j.data, error: j.error?.message };
+  };
+  const deskLogin = async (email, pw) => (await dapi('/auth/login', { method: 'POST', body: { email, password: pw } })).data?.token;
+  await db.query('UPDATE public.users SET must_change_pw=0 WHERE lower(email)=lower($1)', [DESK.email]);
+  const saTok = await deskLogin(DESK.email, DESK.password); assert.ok(saTok, 'desk super admin signs in');
+  const tenants = (await dapi('/me', { tok: saTok })).data.tenants, cheb = tenants.find(t => /chebrolu/i.test(t.name + t.code)), bud = tenants.find(t => /budampadu/i.test(t.name + t.code));
+  const mkUser = async (tenant, name, email, role) => { const r = await dapi('/users', { method: 'POST', tok: saTok, tenant: tenant.id, body: { name, email, role } }); assert.equal(r.status, 200, r.error);
+    await db.query('UPDATE public.users SET must_change_pw=0 WHERE id=$1', [r.data.id]); return { id: r.data.id, tok: await deskLogin(email, r.data.temp_password) }; };
+  dapi.saTok = saTok; dapi.campus = cheb.id;
+  const ca = await mkUser(cheb, 'Campus Admin', 'ca@example.com', 'tenant_admin'), p1 = await mkUser(cheb, 'Priya Clerk', 'priya@example.com', 'provider'), p2 = await mkUser(bud, 'Other Campus', 'other@example.com', 'provider');
+  const put = (who, id, body) => dapi('/accounts/access/' + id, { method: 'PUT', tok: who, body });
+
+  const saView = (await dapi('/accounts/access', { tok: saTok, tenant: cheb.id })).data;
+  assert.deepEqual(saView.roles.map(r => r.key), ['user', 'admin', 'head']); assert.equal(saView.permissions.length, 23);
+  assert.equal(saView.campuses.find(c => c.id === cheb.id).college, 'smgg', 'Chebrolu is matched to SMGG'); assert.equal(saView.campuses.find(c => c.id === bud.id).college, 'smwec');
+  const caView = (await dapi('/accounts/access', { tok: ca.tok })).data;
+  assert.deepEqual(caView.limits.colleges, ['smgg'], 'a campus admin gives their own college only');
+  assert.ok(!caView.limits.roles.includes('head') && !caView.limits.permissions.includes('manage_colleges'));
+  assert.ok(caView.people.every(p => p.tenant_id === cheb.id), 'a campus admin sees their own campus only');
+  assert.equal(caView.people.find(p => p.id === ca.id).canEdit, false, 'not their own access');
+
+  assert.equal((await put(ca.tok, p1.id, { on: true, role: 'user', permissions: ['create_voucher', 'print_voucher', 'cash_book'], colleges: ['smgg'] })).status, 200);
+  assert.equal((await put(ca.tok, p1.id, { on: true, role: 'head', colleges: ['smgg'] })).status, 403, 'Head: super admin only');
+  assert.equal((await put(ca.tok, p1.id, { on: true, role: 'admin', permissions: ['manage_colleges'], colleges: ['smgg'] })).status, 403, 'Administration permissions: super admin only');
+  assert.equal((await put(ca.tok, p1.id, { on: true, role: 'user', permissions: [], colleges: ['smwec'] })).status, 403, 'another college');
+  assert.equal((await put(ca.tok, p2.id, { on: true, role: 'user', permissions: [], colleges: ['smgg'] })).status, 403, 'another campus');
+  assert.equal((await put(ca.tok, ca.id, { on: true, role: 'admin', permissions: [], colleges: ['smgg'] })).status, 403, 'themselves');
+  assert.equal((await put(p1.tok, p1.id, { on: true, role: 'admin', permissions: [], colleges: ['smgg'] })).status, 403, 'a provider gives nothing');
+  // turned off for this campus admin (People → Features): no access screen at all
+  await db.query(`UPDATE public.users SET perm_off='["accounts"]' WHERE id=$1`, [ca.id]);
+  assert.equal((await dapi('/accounts/access', { tok: ca.tok })).status, 403);
+  await db.query('UPDATE public.users SET perm_off=NULL WHERE id=$1', [ca.id]);
+
+  // the person opens Accounts from the desk: signed in with exactly that role, those permissions and that college
+  const me = (await dapi('/accounts/me', { tok: p1.tok })).data.access;
+  assert.equal(me.role, 'user'); assert.deepEqual(me.colleges, ['smgg']); assert.deepEqual(me.permissions, ['create_voucher', 'view_own_vouchers', 'print_voucher', 'cash_book']);
+  const sso = (await dapi('/accounts/sso', { method: 'POST', tok: p1.tok })).data;
+  assert.equal(sso.user.username, 'priya@example.com'); assert.equal(sso.user.collegeAccess, 'smgg'); assert.equal(sso.user.fullName, 'Priya Clerk');
+  token = sso.token;
+  await V('syncData', { college: 'smgg' }); await V('syncData', { college: 'smwec' }, 403); // Accounts itself keeps them to their college
+  const pv = await V('saveVoucher', { voucher: { college: 'smgg', type: 'debit', dateISO: '2026-11-03', head: 'Stationery', paidTo: 'Shop', towards: 'Pens', amount: 90 } });
+  await V('deleteVoucher', { id: pv.id }, 403); // no delete_voucher
+  await V('listUsers', {}, 403);
+  token = '';
+  assert.equal((await V('login', { username: 'priya@example.com', password: 'anything-at-all' }, 401)).error, 'Invalid username or password'); // no password of its own
+  assert.equal((await dapi('/accounts/sso', { method: 'POST', tok: p2.tok })).status, 403, 'no access, no Accounts');
+
+  // a campus admin cannot change someone who holds more than they can give
+  { const r = await put(saTok, p1.id, { on: true, role: 'admin', permissions: ['view_audit', 'create_voucher'], colleges: ['smgg', 'smwec'] }); assert.equal(r.status, 200, r.error); }
+  assert.equal((await put(ca.tok, p1.id, { on: false })).status, 403);
+  assert.equal((await put(saTok, p1.id, { on: true, role: 'user', permissions: ['create_voucher'], colleges: ['smgg'] })).status, 200);
+  token = sso.token; await V('validateSession', {}, 401); token = ''; // access changed: open it again
+  // switched off: blocked in Accounts and signed out
+  const sso2 = (await dapi('/accounts/sso', { method: 'POST', tok: p1.tok })).data;
+  assert.equal((await put(ca.tok, p1.id, { on: false })).status, 200);
+  token = sso2.token; await V('validateSession', {}, 401); token = '';
+  assert.equal((await dapi('/accounts/sso', { method: 'POST', tok: p1.tok })).status, 403);
+  // deactivated on the desk: their open Accounts session ends at once
+  assert.equal((await put(ca.tok, p1.id, { on: true, role: 'user', permissions: ['create_voucher'], colleges: ['smgg'] })).status, 200);
+  const sso3 = (await dapi('/accounts/sso', { method: 'POST', tok: p1.tok })).data;
+  token = sso3.token; await V('validateSession');
+  assert.equal((await dapi('/users/' + p1.id, { method: 'PATCH', tok: ca.tok, body: { is_active: 0 } })).status, 200);
+  await V('validateSession', {}, 401); token = '';
+  // the super admin maps a campus to a college; a campus admin cannot
+  assert.equal((await dapi('/accounts/campus-college', { method: 'PUT', tok: ca.tok, body: { tenant_id: cheb.id, college: 'smwec' } })).status, 403);
+  assert.equal((await dapi('/accounts/campus-college', { method: 'PUT', tok: saTok, body: { tenant_id: cheb.id, college: 'smhyd' } })).status, 200);
+  assert.deepEqual((await dapi('/accounts/access', { tok: ca.tok })).data.limits.colleges, ['smhyd']);
+  await dapi('/accounts/campus-college', { method: 'PUT', tok: saTok, body: { tenant_id: cheb.id, college: 'smgg' } });
+  // both logs
+  assert.ok((await db.query("SELECT 1 FROM public.audit_logs WHERE action='accounts_access'")).rowCount >= 3);
+  assert.ok((await db.query("SELECT 1 FROM accounts.audit_logs WHERE action IN ('desk_access_given','desk_access_off')")).rowCount >= 2);
+  console.log('access: RBAC roles and permissions, ABAC campus/college limits, Open Accounts, switch off and deactivation work');
+
   // ---- end to end in a browser: the desk's Accounts link, then every main Accounts screen as a person uses it ----
   assert.equal((await fetch(A + '/api/accounts/on')).status, 200);
   let chromium = null; try { ({ chromium } = await import('playwright')); } catch { try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {} }
@@ -193,10 +270,24 @@ try {
       await db.query('UPDATE public.users SET must_change_pw=0 WHERE lower(email)=lower($1)', [DESK.email]);
       await p.goto(A + '/#/login'); await p.fill('input[name=email]', DESK.email); await p.fill('input[name=password]', DESK.password); await p.keyboard.press('Enter');
       await p.waitForSelector('.snrail a[href="#/c/accounts"]', { timeout: 15000 });
-      await p.click('.snrail a[href="#/c/accounts"]'); await p.waitForSelector('#accOpen');
-      const [tab] = await Promise.all([ctx.waitForEvent('page'), p.click('#accOpen')]); await tab.waitForLoadState();
-      assert.match(await tab.title(), /Voucher System/); await tab.close();
-      step('desk: sign in → Accounts in the side rail → Open Accounts opens the voucher system in a new tab', true);
+      step('desk: sign in → Accounts in the side rail', true);
+      // Settings → Accounts access: the role matrix, the campuses, the people; the super admin gives themselves Head
+      await p.goto(A + '/#/c/acc-access'); await p.waitForSelector('table.accmx', { timeout: 15000 });
+      step('Settings → Accounts access shows the role matrix (23 permissions × User / Admin / Head)', (await p.$$('table.accmx tr:not(.grp)')).length === 24);
+      const saId = (await db.query('SELECT id FROM public.users WHERE lower(email)=lower($1)', [DESK.email])).rows[0].id;
+      await p.click(`[data-acc="${saId}"]`);
+      await p.check('dialog input[name=role][value=head]');
+      step('Head ticks every permission and college', await p.$$eval('dialog [name=perm], dialog [name=col]', b => b.every(x => x.checked && x.disabled)));
+      await p.click('dialog button[value=ok]'); await p.waitForSelector('dialog', { state: 'detached' });
+      await p.waitForTimeout(800);
+      step('saved: the people list shows Head', /Head/.test(await p.textContent('#main')));
+      // Open Accounts: a new tab, already signed in (no college picker, no password)
+      await p.goto(A + '/#/c/accounts'); await p.reload(); await p.waitForSelector('#accOpen', { timeout: 15000 });
+      const [tab] = await Promise.all([ctx.waitForEvent('page'), p.click('#accOpen')]);
+      await tab.waitForSelector('#APP', { state: 'visible', timeout: 15000 });
+      step('Open Accounts opens the voucher system already signed in', !(await tab.isVisible('#CP')) && !(await tab.isVisible('#LS')));
+      await tab.close();
+      await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('smv_')) localStorage.removeItem(k); }); // the rest signs in with an Accounts login, as before
 
       // Accounts: college → sign in
       await p.goto(A + '/accounts/'); await p.click('.cpc >> nth=0');

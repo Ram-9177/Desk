@@ -25,8 +25,51 @@ ledger, Excel export, printing, its own users and colleges) also runs inside ONE
 
 ## In the desk
 
-When it is on, super admins and campus admins see **Accounts** in the desk's side rail (on phones, under More). It opens a page
-with **Open Accounts**, which opens the voucher system in a new tab. Accounts keeps its own sign-in. While Accounts is off, the link does not show.
+When Accounts is on, these people see **Accounts** in the desk's side rail (on phones, under More):
+
+- super admins and campus admins;
+- anyone who has been given Accounts access.
+
+The Accounts page shows your access and an **Open Accounts** button. It opens the voucher system in a new tab, already signed in:
+no college picker and no second password. Accounts' own logins (SuperAdmin, admin2 …) keep working as before.
+
+### Settings → Accounts access (roles, permissions, colleges)
+
+One page in the desk's Settings controls who can use Accounts:
+
+- **People:** everyone on the campus. Click **Give access** or **Edit** to choose:
+  - **Can use Accounts**: on or off;
+  - **Role**: User, Admin or Head;
+  - **Colleges**: which ones they may use;
+  - **Permissions**: the 23 permissions, ticked one by one.
+
+  **Role defaults** puts back the role's starting set. Head always has every permission and every college.
+- **Roles:** the role matrix, showing each permission against User, Admin and Head. The names and defaults are the voucher system's own (`accounts/rbac.js`).
+- **Campuses and colleges:** which Accounts college each desk campus is. The super admin sets it. It starts with a suggestion from the campus name:
+  Chebrolu → SMGG, Budampadu → STMW, Hyderabad → SMHYD.
+
+**Who may give what (role-based and attribute-based rules):**
+
+| | Super admin | Campus admin |
+|---|---|---|
+| Whose access | anyone, including campus admins and themselves | the providers of their own campus; not themselves, other admins or other campuses |
+| Roles | User, Admin, Head | User, Admin |
+| Permissions | all 23 | all except Administration (Create Admin, Manage Permissions, Manage Colleges, Change Admin Key, View Audit) |
+| Colleges | any | their campus's college only |
+| Someone holding more than they can give | yes | no: only the super admin can change them |
+
+The super admin can turn this page off for a campus admin in People → Edit → Features → **Accounts access**.
+
+Accounts enforces the role, permissions and colleges itself, on every request, exactly as for its own users. A person given access
+from the desk can still be managed from Accounts' own User Management.
+
+**Switching access off:**
+
+- **Switched off on this page:** the person is blocked in Accounts and signed out at once. Their vouchers and history stay.
+- **Deactivated on the desk** (People): their open Accounts session ends at once.
+- **Role, permissions or colleges changed:** they are signed out of Accounts, and the next Open Accounts uses the new access.
+
+Each change is written to the desk's Audit log (`accounts_access`) and to Accounts' own audit (`desk_access_given / changed / off`).
 
 ## Turn it on
 
@@ -71,6 +114,13 @@ To remove the data too: `psql onedesk -c 'DROP SCHEMA accounts CASCADE'`.
   cookie, college access, debit and on-account vouchers, sync, heads and blocks, colleges, audit, reserved names, privilege checks, cross-origin
   requests, login throttling and vendor files.
 - **Off and on:** while off, nothing is there and the desk shows no link. While on, the desk's headers are unchanged.
-- **End to end in Chrome** (Playwright): sign in to the desk → Accounts in the side rail → Open Accounts → choose the college → SuperAdmin signs in →
+- **Accounts access:** the role-based and attribute-based rules above are checked one by one:
+  - what a campus admin may and may not give (Head, Administration permissions, other colleges, other campuses, themselves, someone holding more);
+  - Open Accounts signs in with exactly the role, permissions and college given, and Accounts refuses the rest;
+  - there is no password login for these people;
+  - switching off, changing access and deactivating sign them out at once;
+  - the campus → college mapping;
+  - both audit logs.
+- **End to end in Chrome** (Playwright): sign in to the desk → Accounts in the side rail → Settings → Accounts access (role matrix; give Head) → Open Accounts (already signed in) → choose the college → SuperAdmin signs in →
   an On-Account and a Debit voucher saved from the forms (amount in words, numbering, receiver phone) → All Vouchers → edit → Cash Book →
   Vendor Form → User Management creates a user → delete (asks first) → Sign Out ends the session → the new user signs in → no script errors.

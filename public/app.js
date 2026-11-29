@@ -643,12 +643,12 @@ async function shell(active, render, title) {
   if (S.canteenFor !== S.tenant) { S.canteenFor = S.tenant; const c = S.tenant ? await api('/canteen/access').catch(() => ({})) : {}; S.canteenOk = !!(c.manage || c.setup || c.kitchen || c.counter || c.owner || c.inventory || c.reports || c.rename || Object.values(c.can || {}).some(Boolean)); S.canteenOnly = S.canteenOk && c.desk === false; } // canteen managers, admins of a campus with the canteen on, super admins
   if (S.mailFor !== S.tenant) { S.mailFor = S.tenant; const m = S.tenant ? await api('/maildesk/me').catch(() => ({})) : {}; S.mailOk = !!m?.role || !!(m?.off && m?.can_turn_on); S.mailOffHere = !!m?.off; S.mailOpen = m?.open || 0; } // mail desk: nodal officers, mail managers, admins (only when it is on)
   if (S.leadsFor !== S.tenant) { S.leadsFor = S.tenant; const c = S.tenant ? await api('/leads/access').catch(() => ({})) : {}; S.leadsOk = !!(c.use || c.admin); S.leadsOn = !!c.on; S.leadsOnly = !!(c.use && c.caller && c.desk === false); } // tele-callers; admins (to set it up)
-  if (S.accountsOn == null) S.accountsOn = admin && await fetch('/api/accounts/on').then(r => r.ok, () => false); // Accounts (the voucher system): only when the server has it on
+  if (S.accounts === undefined) S.accounts = await api('/accounts/me', { quiet: true }).catch(() => null); // Accounts (the voucher system): { on, access } when the server has it on
   // every screen a person may open; the header shows `nav`, the phone's More sheet the ones not on the tab bar
   // a campus admin sees only the features the super admin left on for them (People → Edit → Features); providers keep their screens
   const f = k => admin && canUse(u, k), mine = k => !admin || canUse(u, k);
-  const all = [['c', 'Home', 'home'], ['c/new', 'New ticket', 'plus'], S.foodOk && ['c/food', 'Food scores', 'utensils'], S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'], S.mailOk && ['c/mail', 'AI Mail', 'mail'], S.leadsOk && ['c/leads', 'Leads', 'phone'], admin && S.accountsOn && ['c/accounts', 'Accounts', 'cash'], f('attention') && ['c/attention', 'Attention', 'bell'], mine('reports') && ['c/reports', 'Reports', 'chart'], mine('notices') && (campusOn(tenantObj(), 'notices') || campusOn(tenantObj(), 'policies')) && ['c/notices', campusOn(tenantObj(), 'notices') ? 'Notices' : 'Policies', 'notice'], f('services') && ['c/services', 'Services', 'grid'],
-    f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants', 'building']].filter(Boolean);
+  const all = [['c', 'Home', 'home'], ['c/new', 'New ticket', 'plus'], S.foodOk && ['c/food', 'Food scores', 'utensils'], S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'], S.mailOk && ['c/mail', 'AI Mail', 'mail'], S.leadsOk && ['c/leads', 'Leads', 'phone'], S.accounts?.on && (admin || S.accounts.access) && ['c/accounts', 'Accounts', 'cash'], f('attention') && ['c/attention', 'Attention', 'bell'], mine('reports') && ['c/reports', 'Reports', 'chart'], mine('notices') && (campusOn(tenantObj(), 'notices') || campusOn(tenantObj(), 'policies')) && ['c/notices', campusOn(tenantObj(), 'notices') ? 'Notices' : 'Policies', 'notice'], f('services') && ['c/services', 'Services', 'grid'],
+    f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], S.accounts?.on && f('accounts') && ['c/acc-access', 'Accounts access', 'shield'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants', 'building']].filter(Boolean);
   if (S.canteenOnly || S.leadsOnly) { const only = [S.canteenOnly && ['c/canteen', 'Canteen', 'utensils'], S.leadsOk && S.leadsOnly && ['c/leads', 'Leads', 'phone']].filter(Boolean); all.splice(0, all.length, ...only);
     if (![...only.map(n => n[0]), 'c/me'].includes(active) || title === 'Ticket') return location.replace('#/' + only[0][0]); } // canteen staff and tele-callers with no ticket team: that is their desk
   // a screen typed into the address bar that this role does not have (Tenants for a campus admin, People for a provider) goes Home instead of showing a half-page
@@ -673,7 +673,7 @@ async function shell(active, render, title) {
     <nav class="bnav" aria-label="Primary" ${S.canteenOnly || S.leadsOnly ? 'hidden' : ''}>${bn('c', 'Home', 'home')}
       <a href="${bellHref}" ${bellAttr} ${active === 'c/attention' ? 'class="on" aria-current="page"' : ''}>${I('bell', 22)}<span>Attention</span><i class="ndot" hidden></i></a>
       <a href="#/c/new" class="newt" aria-label="New ticket">${I('plus', 24)}</a>
-      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices', 'c/accounts'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
+      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices', 'c/accounts', 'c/acc-access'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
   app.querySelectorAll('[data-overdue]').forEach(a => a.onclick = () => { if (S.bell?.overdue === 0) sessionStorage.removeItem('qf'); else sessionStorage.setItem('qf', JSON.stringify({ status: 'overdue' })); if (location.hash === '#/c') route(); });
   if ($('#navmb')) { const mb = $('#navmb'), mm = $('#navmm'), shut = () => { mm.hidden = true; mb.setAttribute('aria-expanded', 'false'); };
     mb.onclick = e => { e.stopPropagation(); mm.hidden = !mm.hidden; mb.setAttribute('aria-expanded', String(!mm.hidden)); if (!mm.hidden) mm.querySelector('a')?.focus(); };
@@ -696,7 +696,7 @@ async function shell(active, render, title) {
 // Phones keep the top bar and the bottom tab bar. The rail lists the same screens as the header (`all`); set-up screens
 // sit under Settings. The sub sidebar shows Home's and Settings' pages, or a section's own page buttons ([data-subnav] in the
 // page, e.g. the Canteen's Orders · Kitchen · Menu · Inventory): the same buttons, pressed for you, so every page works as before.
-const SETTINGS_PAGES = ['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants'];
+const SETTINGS_PAGES = ['c/services', 'c/sla', 'c/email', 'c/users', 'c/acc-access', 'c/audit', 'c/tenants'];
 const HOME_PAGES = [['c', 'My tickets', 'ticket'], ['c/new', 'New ticket', 'plus'], ['c/me', 'Profile', 'user']];
 const RAIL_LABEL = { 'c/food': 'Food', 'c/sla': 'SLA', 'c/services': 'Services' };
 const SUB_ICONS = [[/order/i, 'list'], [/kitchen|kot/i, 'utensils'], [/counter|pos/i, 'cash'], [/inventor|stock/i, 'grid'], [/menu/i, 'book'], [/report|score|insight/i, 'chart'],
@@ -730,7 +730,7 @@ function syncSubnav() {
   sub.querySelectorAll('[data-sub]').forEach(x => x.onclick = () => { const r = document.querySelectorAll('#main [data-subnav] > button, #main [data-subnav] > a')[+x.dataset.sub]; r?.click(); });
 }
 // The red dot on the bell: something needs attention (admins: the Attention lists; providers: overdue tickets). Checked at most once a minute.
-const NEED_FEATURE = { 'c/attention': 'attention', 'c/reports': 'reports', 'c/services': 'services', 'c/sla': 'sla', 'c/notices': 'notices', 'c/users': 'people', 'c/email': 'email', 'c/food': 'food', 'c/audit': 'audit' };
+const NEED_FEATURE = { 'c/attention': 'attention', 'c/reports': 'reports', 'c/services': 'services', 'c/sla': 'sla', 'c/notices': 'notices', 'c/users': 'people', 'c/email': 'email', 'c/food': 'food', 'c/audit': 'audit', 'c/acc-access': 'accounts' };
 const noAccess = k => main => { main.innerHTML = `<div class="card empty" style="text-align:center;padding:36px 20px"><div style="display:flex;justify-content:center">${tile('shield', 22)}</div><h2 style="margin:12px 0 6px">${esc(ADMIN_FEATURES.find(x => x[0] === k)[1])} is turned off for you</h2>
   <p class="muted">The super admin decides which features each campus admin can use. Ask them if you need this one.</p><a class="btn" href="#/c">Back to Home</a></div>`; };
 async function bellDot(admin) {
@@ -1447,11 +1447,80 @@ async function reports(main, { sa }) {
     sessionStorage.setItem('rfrom', f); sessionStorage.setItem('rto', t); reports(main, { sa }); };
 }
 
-// Accounts: the St. Mary's voucher system, served by this server at /accounts/ with its own sign-in (docs/accounts.md)
+// Accounts: the St. Mary's voucher system, served by this server at /accounts/ (docs/accounts.md). A person given Accounts
+// access (Settings → Accounts access) opens it signed in: the desk asks for a fresh Accounts session and hands it to the page,
+// which picks it up as after its own sign-in.
+const ROLE_WORD = { user: 'User', admin: 'Admin', head: 'Head' };
+async function openAccounts(btn) {
+  const w = window.open('', '_blank'); // opened at the click, so no pop-up blocker stops it; pointed at Accounts once signed in
+  btn.disabled = true;
+  try {
+    const r = await api('/accounts/sso', { method: 'POST', quiet: true });
+    ['smv_sess_user', 'smv_sess_college', 'smv_sess_home', 'smv_sess_page'].forEach(k => { localStorage.removeItem(k); sessionStorage.removeItem(k); }); // not someone else's last screen
+    localStorage.setItem('smv_token', r.token); localStorage.setItem('smv_auth_user', JSON.stringify(r.user));
+    if (w) w.location = '/accounts/'; else location.href = '/accounts/';
+  } catch (e) { w?.close(); toast(e.message); } finally { btn.disabled = false; }
+}
 async function accountsPage(main) {
+  const a = S.accounts?.access;
   main.innerHTML = `<section class="card"><p style="margin-top:0">The St. Mary's Voucher System: debit, credit and on-account vouchers, cash book, vendor form and vendor ledger, Excel export and printing.</p>
-    <p class="muted small">It opens in a new tab and has its own sign-in (SuperAdmin, admin2 …), separate from ONE Desk.</p>
-    <a class="btn primary big" id="accOpen" href="/accounts/" target="_blank" rel="noopener">Open Accounts</a></section>`;
+    ${a ? `<p class="small">Your access: <b>${esc(ROLE_WORD[a.role] || a.role)}</b> · ${a.colleges.map(c => `<span class="pill p-low">${esc(c.toUpperCase())}</span>`).join(' ')} · ${a.permissions.length} permissions</p>
+      <button type="button" class="btn primary big" id="accOpen">Open Accounts</button>
+      <p class="muted small">Opens in a new tab, already signed in. <a href="/accounts/" target="_blank" rel="noopener">Sign in with an Accounts login instead</a></p>`
+    : `<p class="muted small">You have no Accounts access from the desk yet${f_('accounts') ? ' (give it in Settings → <a href="#/c/acc-access">Accounts access</a>)' : '. Ask your admin'}. You can still sign in with an Accounts login (SuperAdmin, admin2 …).</p>
+      <a class="btn primary big" id="accLogin" href="/accounts/" target="_blank" rel="noopener">Open Accounts</a>`}</section>`;
+  if (a) $('#accOpen').onclick = e => openAccounts(e.currentTarget);
+}
+const f_ = k => S.me && S.me.user.role !== 'provider' && canUse(S.me.user, k);
+
+// Settings → Accounts access: who may use Accounts, as what (RBAC: role + permissions) and where (ABAC: colleges; and what
+// this admin may give at all: the super admin everything, a campus admin their campus's providers and college only)
+async function accountsAccess(main) {
+  const d = await api('/accounts/access'), lim = d.limits;
+  const groups = [...new Set(d.permissions.map(p => p[2]))], plabel = Object.fromEntries(d.permissions.map(p => [p[0], p[1]]));
+  const role = k => d.roles.find(r => r.key === k);
+  const colName = c => d.colleges.find(x => x.code === c)?.name || c.toUpperCase();
+  const matrix = `<div class="tblwrap"><table class="accmx"><tr><th>Permission</th>${d.roles.map(r => `<th title="${esc(r.hint)}">${esc(r.label)}</th>`).join('')}</tr>
+    ${groups.map(g => `<tr class="grp"><td colspan="${d.roles.length + 1}">${esc(g)}</td></tr>${d.permissions.filter(p => p[2] === g).map(([k, l]) =>
+      `<tr><td>${esc(l)}${lim.permissions.includes(k) ? '' : ' <span class="muted small">(super admin gives)</span>'}</td>${d.roles.map(r => `<td class="c">${r.defaults.includes(k) ? I('check', 16) : '<span class="muted">·</span>'}</td>`).join('')}</tr>`).join('')}`).join('')}
+    <tr class="grp"><td>Colleges</td>${d.roles.map(r => `<td class="c small">${r.everyCollege ? 'All' : 'Chosen'}</td>`).join('')}</tr></table></div>`;
+  const campuses = `<div class="tblwrap"><table><tr><th>Desk campus</th><th>Accounts college</th></tr>${d.campuses.map(c => `<tr><td>${esc(c.name)}</td><td>${d.superAdmin
+    ? `<select data-camp="${c.id}" aria-label="Accounts college of ${esc(c.name)}"><option value="">None</option>${d.colleges.map(x => `<option value="${x.code}" ${x.code === c.college ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${c.chosen || !c.college ? '' : ' <span class="muted small">suggested</span>'}`
+    : esc(c.college ? colName(c.college) : 'Not matched yet (ask the super admin)')}</td></tr>`).join('')}</table></div>`;
+  const deskRole = r => ({ super_admin: 'Super admin', tenant_admin: 'Admin', provider: 'Provider' })[r] || r;
+  const people = `<div class="tblwrap"><table><tr><th>Person</th><th>Desk</th><th>Accounts role</th><th>Colleges</th><th>Permissions</th><th></th></tr>
+    ${d.people.map(p => { const a = p.access, on = a?.status === 'active';
+      return `<tr ${p.is_active ? '' : 'class="muted"'}><td><b>${esc(p.name)}</b><div class="muted small">${esc(p.email)}</div></td><td class="small">${esc(deskRole(p.role))}${p.is_active ? '' : ' · inactive'}</td>
+        <td>${on ? `<span class="pill p-medium">${esc(ROLE_WORD[a.role] || a.role)}</span>` : '<span class="muted small">No access</span>'}</td>
+        <td class="small">${on ? a.colleges.map(c => esc(c.toUpperCase())).join(', ') : ''}</td><td class="small">${on ? `${a.permissions.length} of ${d.permissions.length}` : ''}</td>
+        <td>${p.canEdit && p.is_active ? `<button type="button" class="btn sm" data-acc="${p.id}">${on ? 'Edit' : 'Give access'}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="6" class="muted">No people on this campus yet.</td></tr>`}</table></div>`;
+  main.innerHTML = `<p class="muted" style="margin-top:0">Who can use Accounts (the voucher system), with which role and permissions, and in which colleges. People given access open Accounts from the desk, already signed in. ${d.superAdmin ? '' : `You can give access to this campus's providers, for <b>${esc(lim.colleges.map(colName).join(', ') || 'no college yet')}</b>.`}</p>
+    <h2>People</h2>${people}<h2>Roles</h2><p class="muted small">What each role has to begin with. Each person's permissions can be ticked one by one.</p>${matrix}
+    <h2>Campuses and colleges</h2><p class="muted small">${d.superAdmin ? 'Which Accounts college each desk campus is. A campus admin gives access to that college only.' : 'Set by the super admin.'}</p>${campuses}`;
+  main.querySelectorAll('[data-camp]').forEach(sel => sel.onchange = async () => { try { await api('/accounts/campus-college', { method: 'PUT', body: { tenant_id: sel.dataset.camp, college: sel.value } }); toast('Saved'); accountsAccess(main); } catch (e) { toast(e.message); } });
+  main.querySelectorAll('[data-acc]').forEach(b => b.onclick = () => accessDialog(d, d.people.find(p => p.id === b.dataset.acc), () => accountsAccess(main)));
+}
+function accessDialog(d, p, done) {
+  const lim = d.limits, a = p.access?.status === 'active' ? p.access : null;
+  const own = d.campuses.find(c => c.id === p.tenant_id)?.college, first = lim.colleges.includes(own) ? own : lim.colleges[0]; // new: their own campus's college
+  const start = a || { role: 'user', permissions: d.roles[0].defaults, colleges: first ? [first] : [], college: first };
+  const groups = [...new Set(d.permissions.map(x => x[2]))];
+  const dl = dlg(`<h2>Accounts access · ${esc(p.name)}</h2>
+    <label class="chk"><input type="checkbox" name="on" ${a || !p.access ? 'checked' : ''}> Can use Accounts</label>
+    <div id="accBody"><label>Role</label><div class="accroles">${d.roles.map(r => `<label class="featrow"><input type="radio" name="role" value="${r.key}" ${start.role === r.key ? 'checked' : ''} ${lim.roles.includes(r.key) ? '' : 'disabled'}><span><b>${esc(r.label)}</b><small>${esc(r.hint)}${lim.roles.includes(r.key) ? '' : ' · super admin gives'}</small></span></label>`).join('')}</div>
+    <label>Colleges</label><div class="chips">${d.colleges.filter(c => c.status === 'active').map(c => `<label class="chk"><input type="checkbox" name="col" value="${c.code}" ${start.colleges.includes(c.code) ? 'checked' : ''} ${lim.colleges.includes(c.code) ? '' : 'disabled'}> ${esc(c.name)}</label>`).join('')}</div>
+    <label>Permissions <button type="button" class="btn sm" id="accDef">Role defaults</button></label>
+    <div class="accperms">${groups.map(g => `<fieldset><legend>${esc(g)}</legend>${d.permissions.filter(x => x[2] === g).map(([k, l]) => `<label class="chk"><input type="checkbox" name="perm" value="${k}" ${start.permissions.includes(k) ? 'checked' : ''} ${lim.permissions.includes(k) ? '' : 'disabled'}> ${esc(l)}</label>`).join('')}</fieldset>`).join('')}</div></div>`,
+  async f => {
+    const on = f.on.checked, roleV = f.querySelector('[name=role]:checked')?.value;
+    const body = on ? { on, role: roleV, permissions: [...f.querySelectorAll('[name=perm]:checked')].map(x => x.value), colleges: [...f.querySelectorAll('[name=col]:checked')].map(x => x.value), college: a?.college } : { on: false };
+    await api('/accounts/access/' + p.id, { method: 'PUT', body }); toast(on ? 'Accounts access saved' : 'Accounts access switched off'); done();
+  });
+  const f = dl.querySelector('form'), body = f.querySelector('#accBody');
+  const sync = () => { body.hidden = !f.on.checked; const head = f.querySelector('[name=role]:checked')?.value === 'head';
+    f.querySelectorAll('[name=perm], [name=col]').forEach(x => { if (head) x.checked = true; x.disabled = head || !(x.name === 'perm' ? lim.permissions : lim.colleges).includes(x.value); }); };
+  const defaults = () => { const r = d.roles.find(x => x.key === f.querySelector('[name=role]:checked')?.value); if (r) f.querySelectorAll('[name=perm]').forEach(x => { if (!x.disabled) x.checked = r.defaults.includes(x.value); }); sync(); };
+  f.on.onchange = sync; f.querySelectorAll('[name=role]').forEach(r => r.onchange = defaults); f.querySelector('#accDef').onclick = defaults; sync();
 }
 async function auditPage(main) {
   const rows = await api('/audit');
@@ -2151,7 +2220,7 @@ async function route() {
     if (seg[0] === 'install' || seg[0] === 'settings') return installPage();
     if (seg[0] === 'c') {
       const page = seg.slice(0, 2).join('/');
-      const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage, 'c/accounts': accountsPage };
+      const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage, 'c/accounts': accountsPage, 'c/acc-access': accountsAccess };
       if (page === 'c/inventory') { sessionStorage.setItem('canteen-go', 'inventory'); return location.replace('#/c/canteen'); } // the canteen's Inventory tab
       if (seg[1] === 't') { // a link from an email carries the ticket's campus (?c=): a super admin is switched to it, so the ticket opens
         if (q.get('c') && q.get('c') !== S.tenant) { S.tenant = q.get('c'); localStorage.setItem('tid', S.tenant); }
