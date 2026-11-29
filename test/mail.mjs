@@ -202,8 +202,9 @@ const deskShape = async () => JSON.stringify(await q(`SELECT table_name, column_
 
 let out;
 try {
-  sec('Mail desk off: the desk as before');
-  out = await start();
+  sec('MAIL_ENABLED=false (the emergency off): the mail desk never loads, the desk as before');
+  out = await start({ MAIL_ENABLED: 'false' });
+  check('the start-up says the mail desk is off', /Mail desk off \(MAIL_ENABLED=false\)/.test(out()) && !/Mail desk on/.test(out()));
   check('no mail schema is made', (await q("SELECT 1 FROM information_schema.schemata WHERE schema_name='mail'")).length === 0);
   const before = await deskShape();
   const T = { sa: await login('super@example.com', 'SuperSecret123') };
@@ -226,6 +227,26 @@ try {
   for (const k of ['sa']) T[k] = await login('super@example.com', 'SuperSecret123');
   const val = await fetch(APP + '/api/inbound/graph?validationToken=hello%20there', { method: 'POST' });
   check('Graph address check: the token is echoed as text', val.status === 200 && (await val.text()) === 'hello there');
+
+  sec('Mail desk switch per campus (Tenants → Features), off until a super admin turns it on');
+  const sw0 = await api('/maildesk/me', A);
+  check('default off: the super admin has no mail role on this campus (no Mail tab)', sw0.status === 200 && sw0.data?.role === null, JSON.stringify(sw0.data));
+  check('…nor the campus admin', (await api('/maildesk/me', { token: cadmin.token })).data?.role === null);
+  check('…the campus is listed with Mail desk off', !((await api('/me', A)).data.tenants.find(t => t.id === camp.id).features_on || '').includes('mail'));
+  await fails('…its mail routes answer 404', '/maildesk/settings', A, 404);
+  await fails('…a campus admin gets 404 too', '/maildesk/threads', { token: cadmin.token }, 404);
+  await fails('…adding a mailbox is refused', '/maildesk/channels', { ...A, method: 'POST', body: { address: 'early@smru.test' } }, 404);
+  check('…the super admin pages for all campuses still open (Microsoft 365 connection)', (await api('/maildesk/connections', A)).status === 200);
+  await fails('a campus admin cannot turn it on', `/tenants/${camp.id}`, { token: cadmin.token, method: 'PATCH', body: { features_on: ['mail'] } }, 403);
+  await fails('unknown features are refused', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_on: ['rockets'] } }, 400);
+  await ok('"everything back on" (features_off: [])', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_off: [] } });
+  check('…does not turn the Mail desk on by accident', (await api('/maildesk/me', A)).data?.role === null);
+  await ok('super admin turns the Mail desk on for the campus', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_off: [], features_on: ['mail'] } });
+  const sw1 = await api('/maildesk/me', A);
+  check('…at once, no restart: the super admin is the mail admin', sw1.data?.role === 'admin' && sw1.data.setup === true, JSON.stringify(sw1.data));
+  const sw2 = await api('/maildesk/me', { token: cadmin.token });
+  check('…the campus admin is a mail manager and may open Settings', sw2.data?.role === 'manager' && sw2.data.setup === true, JSON.stringify(sw2.data));
+  check('…Settings opens for both', (await api('/maildesk/settings', A)).status === 200 && (await api('/maildesk/settings', { token: cadmin.token })).status === 200);
 
   sec('Settings and who may change them');
   const me0 = await api('/maildesk/me', { token: n1.token }); check('a provider with no mailbox has no mail role', me0.data?.role === null, JSON.stringify(me0));
@@ -657,6 +678,25 @@ try {
   await ok('reach@ live again', `/maildesk/channels/${ch.id}`, { ...A, method: 'PATCH', body: { mode: 'live' } });
   check('numbers run per campus and never repeat', new Set((await q('SELECT ref FROM mail.threads')).map(r => r.ref)).size === (await q('SELECT count(*)::int n FROM mail.threads'))[0].n);
 
+  // the Mail desk switched off for the campus: no Mail tab, its routes answer 404, the background rounds skip its mailboxes
+  await ok('super admin turns the Mail desk off again', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_off: ['mail'] } });
+  check('Mail desk off: no mail role for anyone (no Mail tab)', (await api('/maildesk/me', A)).data?.role === null && (await api('/maildesk/me', { token: n1.token })).data?.role === null && (await api('/maildesk/me', { token: cadmin.token })).data?.role === null);
+  await fails('…a mail thread answers 404', `/maildesk/threads/${t8.ref}`, { token: n1.token }, 404);
+  await fails('…a reply is refused', `/maildesk/threads/${t8.ref}/reply`, { token: n1.token, method: 'POST', body: { body: 'x' } }, 404);
+  await fails('…Settings answers 404', '/maildesk/settings', { token: cadmin.token }, 404);
+  await fails('…my-work answers 404', '/maildesk/my-work', { token: n1.token }, 404);
+  check('…the super admin pages for all campuses still open', (await api('/maildesk/connections', A)).status === 200 && (await api('/maildesk/ai-budget', A)).status === 200);
+  const sentOff = G.sent.length, qOff = 'qoff-' + Date.now();
+  await run_(`INSERT INTO mail.outbound_emails (id, channel_id, thread_id, origin, to_list, body_text, body_html, state, send_after, created_at) VALUES (?, ?, ?, 'ui', '["ria@gmail.com"]', 'Queued while off', '<p>Queued while off</p>', 'queued', ?, ?)`,
+    qOff, ch.id, t8.id, new Date().toISOString(), new Date().toISOString());
+  const mOff = mkMsg({ from: 'early@gmail.com', subject: 'While the Mail desk is off', conv: 'conv-MOFF' }); await notifyGraph('sub-1', mOff); await sleep(1500);
+  check('…its mailboxes read no mail (the notification is skipped)', (await q('SELECT 1 FROM mail.inbound_emails WHERE provider_message_id=?', mOff)).length === 0);
+  check('…and send nothing (a queued reply waits)', G.sent.length === sentOff && (await q('SELECT state FROM mail.outbound_emails WHERE id=?', qOff))[0].state === 'queued');
+  await ok('turned on again', `/tenants/${camp.id}`, { ...A, method: 'PATCH', body: { features_on: ['mail'] } });
+  check('…the mail that came meanwhile is read (catch-up round)', await waitFor(async () => (await q('SELECT 1 FROM mail.inbound_emails WHERE provider_message_id=?', mOff)).length === 1, 15000));
+  check('…the waiting reply is sent', await waitFor(async () => (await q('SELECT state FROM mail.outbound_emails WHERE id=?', qOff))[0].state === 'sent'));
+  check('…and the Mail tab is back for the officer', (await api('/maildesk/me', { token: n1.token })).data?.role === 'officer');
+
   // a campus switched off: its mailboxes rest (no reading, no reminders)
   await run_('UPDATE tenants SET is_active=0 WHERE id=?', camp.id);
   const mo = mkMsg({ from: 'late@gmail.com', subject: 'While closed', conv: 'conv-OFF' }); await notifyGraph('sub-1', mo); await sleep(1500);
@@ -672,14 +712,15 @@ try {
   await stop();
 
   sec('Rollback');
-  out = await start(); // MAIL_ENABLED off again
-  check('off again: the mail API is gone, the desk runs', (await api('/maildesk/me', { token: await login('super@example.com', 'SuperSecret123'), tenant: camp.id })).status === 404 && (await fetch(API + '/health')).ok);
+  out = await start({ MAIL_ENABLED: 'off' }); // the emergency off
+  check('MAIL_ENABLED=off: the mail API is gone, the desk runs', (await api('/maildesk/me', { token: await login('super@example.com', 'SuperSecret123'), tenant: camp.id })).status === 404 && (await fetch(API + '/health')).ok);
   await stop();
   await q('DROP SCHEMA mail CASCADE');
   check('DROP SCHEMA mail CASCADE leaves the desk tables exactly as before', (await deskShape()) === before);
   check('…and the forwarded desk ticket stays', (await q("SELECT count(*)::int n FROM tickets WHERE channel='mail'"))[0].n === 3);
   out = await start();
   check('the desk starts after the rollback', (await fetch(API + '/health')).ok);
+  check('…MAIL_ENABLED unset: the mail desk loads by default (its schema is made again)', /Mail desk on/.test(out()) && (await q("SELECT 1 FROM information_schema.schemata WHERE schema_name='mail'")).length === 1);
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); if (out) console.error(out().slice(-3000)); }
 finally {
   if (failed && out) console.log('\n--- server output (last part) ---\n' + out().slice(-2500));

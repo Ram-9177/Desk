@@ -202,6 +202,8 @@ ALTER TABLE notices ADD COLUMN IF NOT EXISTS kind TEXT DEFAULT 'notice';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS perm_off TEXT;
 -- parts of the app switched off for a whole campus (JSON list: canteen, notices, policies; NULL = all on)
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS features_off TEXT;
+-- campus features that stay off until the super admin turns them on (the Mail desk): JSON list of the ones turned on
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS features_on TEXT;
 -- how many provider replies shared this notice / policy with a requester
 ALTER TABLE notices ADD COLUMN IF NOT EXISTS shared INT DEFAULT 0;
 CREATE INDEX IF NOT EXISTS notices_live ON notices (tenant_id, status, starts_at) WHERE deleted_at IS NULL;

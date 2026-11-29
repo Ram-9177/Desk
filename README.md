@@ -256,7 +256,7 @@ Every public reply (a note, work started, on hold, resumed, closed, rejected, mo
 
 ## Mail desk (shared mailboxes: reach@, apply@, hr@ …)
 
-Off unless `MAIL_ENABLED=true`. Off, `mail.js` is not even loaded and ONE Desk is exactly as before. On, it adds:
+Switched on per campus from the app: super admin → **Tenants → Features → Mail desk**. It is off for every campus (old and new) until a super admin turns it on, and turning it on or off takes effect at once, with no restart. While a campus has it off, that campus has no Mail tab, its `/maildesk` routes answer 404, and the background rounds skip its mailboxes. `MAIL_ENABLED=false` in `.env` is the emergency off for the whole server: `mail.js` is not even loaded and ONE Desk is exactly as before. Turned on, it adds:
 
 - **Mail** in the header (`#/c/mail`) for nodal officers, mail managers and admins. Each mail gets a number per campus, like `SMRU-0001`. Every mail the sender gets carries it in the subject (`RE: [SMRU-0001] …`), so both sides quote the same number, and a mail quoting it joins the same thread. Mail is sorted into a lane (Important, Needs reply, Review, Auto-handled, Noise) by your rules first, then the AI. It has a reply target, and replies are sent from the mailbox itself, with 10 seconds to undo.
 - **The same Home**: a nodal officer's open mail sits in the same table and counts as their tickets, marked **Mail**.
@@ -267,10 +267,9 @@ Off unless `MAIL_ENABLED=true`. Off, `mail.js` is not even loaded and ONE Desk i
 
 Kept apart from the desk: every mail table is in its own Postgres schema `mail`, and no desk table is changed. The jobs (reading mail, sending, the reply-target tick, renewing the Graph subscription, catch-up every 5 min) run inside the same single process, from a job table in Postgres. There is no Redis and no second process.
 
-`.env` (then `pm2 restart one-desk`):
+`.env` (optional; then `pm2 restart one-desk`). `MAIL_ENABLED` is no longer needed to switch it on:
 
 ```bash
-MAIL_ENABLED=true
 INTEGRATIONS_KEY=<64 hex characters: encrypts the saved Microsoft secret and AI keys; openssl rand -hex 32; keep it, or they must be entered again>
 ```
 
@@ -285,7 +284,7 @@ Step-by-step connection (Entra app, permissions, limiting it to the shared mailb
 
 Rollout per mailbox: add it (it starts **Off**) → pick the officers → **Shadow** for a week (mail is read and sorted, nothing is sent, officers do not see it yet) → **Live**. On going live, the shadow week's mail is closed, since it was answered in Outlook.
 
-Rollback: set `MAIL_ENABLED=false` and restart. To remove the data too: `psql onedesk -c 'DROP SCHEMA mail CASCADE'`. Desk tickets already made by Forward stay as normal tickets.
+Rollback: switch **Mail desk** off for the campus (Tenants → Features). For the whole server at once (emergency off): set `MAIL_ENABLED=false` and restart. To remove the data too: `psql onedesk -c 'DROP SCHEMA mail CASCADE'`. Desk tickets already made by Forward stay as normal tickets.
 
 ## Tests
 

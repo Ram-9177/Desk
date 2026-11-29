@@ -2186,7 +2186,28 @@ try {
     check('…nothing to share in a reply', (await api(`/tickets/${anyT}/shareable`, { token: T.pavan })).data.length === 0);
     await ok('everything switched back on', `/tenants/${aid}`, { token: T.sa, method: 'PATCH', body: { features_off: [] } });
     check('all back: food service, notices and the policy return', (await api('/public/alpha')).data.services.some(x => x.id === foodId) && (await api(`/public/alpha/policies/for/${elecId}`)).data.some(x => x.id === sp.id) && (await api('/food/access', { token: T.asha })).data.ok === true);
-    await api(`/notices/${sp.id}`, { token: T.pavan, method: 'DELETE' }); }
+    await api(`/notices/${sp.id}`, { token: T.pavan, method: 'DELETE' });
+    // the Mail desk: loaded by default (MAIL_ENABLED unset), but off for every campus until a super admin turns it on
+    const bid = (await q("SELECT id FROM tenants WHERE slug='beta'"))[0].id, role = async o => (await api('/maildesk/me', o)).data?.role;
+    check('Mail desk off by default: no mail role (no Mail tab) for the super admin, the campus admin or a provider', await role(A) === null && await role({ token: T.asha }) === null && await role({ token: T.pavan }) === null);
+    await fails('…its routes answer 404', '/maildesk/settings', A, 404);
+    await fails('…for the campus admin too', '/maildesk/threads', { token: T.asha }, 404);
+    await fails('a campus admin cannot turn the Mail desk on', `/tenants/${aid}`, { token: T.asha, method: 'PATCH', body: { features_on: ['mail'] } }, 403);
+    await ok('super admin turns the Mail desk on for Alpha', `/tenants/${aid}`, { token: T.sa, method: 'PATCH', body: { features_on: ['mail'] } });
+    check('…at once, no restart: the super admin is mail admin, the campus admin a mail manager', await role(A) === 'admin' && await role({ token: T.asha }) === 'manager');
+    const mset = await api('/maildesk/settings', { token: T.asha }), mcx = await api('/maildesk/connections', A);
+    check('…Mail → Settings opens, with the Microsoft 365 connection for the super admin', mset.status === 200 && mset.data.setup !== false && mcx.status === 200 && mcx.data.ms365?.connected === false, JSON.stringify(mcx.error || mset.error));
+    await fails('…a campus admin cannot change the Microsoft 365 connection', '/maildesk/connections/ms365', { token: T.asha, method: 'PUT', body: {} }, 403);
+    await fails('…a bad Microsoft 365 ID is refused on screen', '/maildesk/connections/ms365', { ...A, method: 'PUT', body: { tenant_id: 'abc', client_id: 'x', client_secret: 'y' } }, 400);
+    const mbx = await ok('…the super admin adds a mailbox (it starts off)', '/maildesk/channels', { ...A, method: 'POST', body: { address: 'reach@alpha.example.com', display_name: 'Admissions' } });
+    check('…listed on Mail → Settings', (await api('/maildesk/settings', A)).data.channels.some(c => c.id === mbx.id && c.mode === 'off'));
+    check('…Beta keeps it off', await role({ token: T.sa, tenant: bid }) === null);
+    check('…"everything back on" for Beta does not turn its Mail desk on', (await api(`/tenants/${bid}`, { token: T.sa, method: 'PATCH', body: { features_off: [] } })).status === 200 && await role({ token: T.sa, tenant: bid }) === null);
+    await ok('Mail desk off again for Alpha', `/tenants/${aid}`, { token: T.sa, method: 'PATCH', body: { features_off: ['mail'] } });
+    check('…no mail role again, nothing deleted', await role(A) === null && await role({ token: T.asha }) === null && (await q('SELECT 1 FROM mail.channels WHERE id=?', mbx.id)).length === 1);
+    await fails('…its routes answer 404 again', `/maildesk/channels/${mbx.id}`, { ...A, method: 'PATCH', body: { display_name: 'x' } }, 404);
+    check('…the super admin pages for all campuses still open', (await api('/maildesk/connections', A)).status === 200);
+    await run('DELETE FROM mail.channels WHERE id=?', mbx.id); }
 
   sec('Super admin from .env on a live database');
   const mustChange = async e => (await q('SELECT must_change_pw m FROM users WHERE email=?', e))[0]?.m;
@@ -3409,6 +3430,27 @@ async function uiSmoke(tok, id) {
     let opened = false; for (let i = 0; i < 24 && !opened; i++) { await sleep(250); opened = await js(`return !!document.querySelector('#act #to') && localStorage.getItem('tid') === ${JSON.stringify(id.alpha)};`).catch(() => false); }
     check('a super admin with another campus selected: the ticket link from an email switches to the ticket’s campus and opens it', opened);
     await visit('super admin tenants', '/c/tenants', tok.sa, '#main table');
+    // Tenants → Features: the Mail desk switch (off until turned on); turned on, the Mail tab shows and Mail → Settings has the Microsoft 365 card
+    { await js(`localStorage.setItem('tid', ${JSON.stringify(id.alpha)});`); errors.length = 0; await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/tenants` });
+      let ready = false; for (let i = 0; i < 24 && !ready; i++) { await sleep(250); ready = await js(`return !!document.querySelector('[data-feat="${id.alpha}"]');`).catch(() => false); }
+      check('Tenants: no Mail tab while the Mail desk is off', ready && await js(`return !document.querySelector('a[href="#/c/mail"]');`));
+      await js(`document.querySelector('[data-feat="${id.alpha}"]').click();`); await sleep(300);
+      const mf = await js(`const i = document.querySelector('dialog[open] [name=cf][value=mail]'); return i ? { on: i.checked, text: i.closest('label').innerText } : null;`);
+      check('…Features lists the Mail desk switch, off, with its hint', mf && !mf.on && /Mail desk/.test(mf.text) && /Shared mailboxes \(reach@, hr@ …\) — connect Microsoft 365 in Mail → Settings after turning on/.test(mf.text), JSON.stringify(mf));
+      await js(`document.querySelector('dialog[open] [name=cf][value=mail]').click(); document.querySelector('dialog[open] button[value=ok]').click();`);
+      let tab = false; for (let i = 0; i < 24 && !tab; i++) { await sleep(250); tab = await js(`return !document.querySelector('dialog[open]') && !!document.querySelector('a[href="#/c/mail"]');`).catch(() => false); }
+      check('…turned on: the Mail tab shows at once, with no reload or restart', tab && !errors.length, errors.join(' | ').slice(0, 200));
+      await js(`document.querySelector('a[href="#/c/mail"]').click();`);
+      let inMail = false; for (let i = 0; i < 24 && !inMail; i++) { await sleep(250); inMail = await js(`return !!document.querySelector('a.tab[href="#/c/mail/settings"]');`).catch(() => false); }
+      check('…Mail opens, with a Settings tab', inMail);
+      await js(`document.querySelector('a.tab[href="#/c/mail/settings"]').click();`);
+      let card = false; for (let i = 0; i < 24 && !card; i++) { await sleep(250); card = await js(`return !!document.querySelector('#c365 #f365 [name=tenant_id]') && !!document.querySelector('#f365 [name=client_secret]');`).catch(() => false); }
+      check('…Mail → Settings: the Microsoft 365 card to connect it (super admin)', card && !errors.length, errors.join(' | ').slice(0, 200));
+      await visit('…the campus admin sees the Mail tab and opens Mail → Settings', '/c/mail/settings', tok.asha, 'a.tab.on[href="#/c/mail/settings"]');
+      check('…with the mailboxes and Connections cards', await js(`return !!document.querySelector('a[href="#/c/mail"]') && /Connections/.test(document.querySelector('#main').innerText);`));
+      await api(`/tenants/${id.alpha}`, { token: tok.sa, method: 'PATCH', body: { features_off: ['mail'] } });
+      await visit('…turned off again: the campus admin is back to the desk without a Mail tab', '/c', tok.asha, '#main');
+      check('…no Mail tab', await js(`return !document.querySelector('a[href="#/c/mail"]');`)); }
     // the guide inside the app: Voice on/off, a close button back to the app, and Start opens step 1 with room around the outline
     errors.length = 0; await send('Page.navigate', { url: `${APP}/guide/requestor.html` });
     let gok = false; for (let i = 0; i < 24 && !gok; i++) { await sleep(250); gok = await js(`return !!document.querySelector('.card[data-id="start"] [data-voice="on"]') && !!document.querySelector('a.closeg[href="../"]');`).catch(() => false); }
