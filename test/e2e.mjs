@@ -237,6 +237,11 @@ try {
   check('photo is served', img.status === 200 && img.headers.get('content-type')?.includes('image/png'));
   check('student answers saved on the requestor', (await q("SELECT r.identifier, r.department, r.requestor_type FROM tickets t JOIN requestors r ON r.id=t.requestor_id WHERE t.ticket_no='0002' AND t.tenant_id=?", alpha.id))[0]?.identifier === '23BPT014');
   await fails('unknown number is 404', '/public/alpha/tickets/0099', {}, 404);
+  await fails('a file that is not a file answers plainly (it used to answer 500)', '/public/beta/tickets/0001/notes', { method: 'POST', body: { body: 'x', files: [null] } }, 400, 'photos');
+  const tif = 'data:image/tiff;base64,' + Buffer.from('II*\0<script>alert(1)</script>' + 'x'.repeat(40), 'latin1').toString('base64');
+  await fails('a file that only starts like a TIFF is not taken (it was kept and offered as “evil.html”)', '/public/beta/tickets/0001/notes', { method: 'POST', body: { body: 'see file', files: [{ name: 'evil.html', data: tif }] } }, 400, 'photos');
+  await ok('a photo sent under a misleading name', '/public/beta/tickets/0001/notes', { method: 'POST', body: { body: 'photo of the gate', files: [{ name: 'invoice.pdf.exe', type: 'image/png', source: 'gallery', data: PNG }] } });
+  check('…is kept under a name that ends the way the file really is', (await q("SELECT file_name FROM attachments WHERE ticket_id=(SELECT id FROM tickets WHERE ticket_no='0001' AND tenant_id=(SELECT id FROM tenants WHERE slug='beta')) ORDER BY created_at DESC LIMIT 1"))[0]?.file_name === 'invoice.pdf.png');
   const pn = await ok('requestor adds a note', '/public/alpha/tickets/0001/notes', { method: 'POST', body: { body: 'It sparks when switched on.' } });
   check('note appears on the public timeline', pn.events.some(e => e.event_type === 'note'));
   await fails('an open ticket cannot be reopened', '/public/alpha/tickets/0001/reopen', { method: 'POST', body: { reason: 'x' } }, 409);
@@ -1490,6 +1495,24 @@ try {
   check('its main team’s provider is told about its tickets, and the requester reads who handles it', sbM.some(m => m.recipient === 'wally@join.example.com') && !sbM.some(m => m.recipient === 'asha@example.com')
     && /Handled by: Wally Water/.test((await mailTo('farid@join.example.com', 'created')).text_body), JSON.stringify(sbM.map(m => m.recipient)));
   check('the staff link in an email carries the campus, so a super admin lands in the right one', !!sbM[0]?.text_body.includes(`/#/c/t/${sbT}?c=${tidA}`));
+  // --- tickets staff raised, and requests between staff, on the public side ---
+  const room77 = { loc_block: 'Main block', loc_floor: '1st floor', loc_room: '77', issue: 'Leak' };
+  const wk = await ok('staff log a walk-in for the Water team, with the caller’s photo', '/tickets', { ...SA, method: 'POST', body: { channel: 'walk_in', service_id: wtr.id, name: 'Wendy Walkin', email: 'wendy@join.example.com', phone: '9000077010', requestor_type: 'staff',
+    identifier: 'S9', department: 'Admin', subject: 'Walk-in: tap broken', description: 'Tap broken in the staff room.', form_data: room77, files: pic('wendy-tap.png') } });
+  const wkKey = (await q('SELECT storage_key k FROM attachments WHERE ticket_id=?', wk.id))[0]?.k;
+  const jay = await raise('alpha', { service_id: wtr.id, name: 'Jay', email: 'jay@join.example.com', requestor_type: 'staff', subject: 'Jay: tap', description: 'The tap is broken for me too.', form_data: room77 });
+  const jayPage = jay.data?.merged ? (await api(`/public/alpha/tickets/${jay.data.ticket_no}`)).data : null;
+  check('someone who joins a ticket staff typed in for a caller does not see the caller’s photo', !!wkKey && !!jayPage && jayPage.ticket_no === jay.data.ticket_no && !JSON.stringify(jayPage).includes(wkKey) && !/Wendy|staff room/.test(JSON.stringify(jayPage)),
+    JSON.stringify(jay.data || jay.error));
+  const itn = await ok('a request between staff (Internal)', '/tickets', { token: T.pavan, method: 'POST', body: { channel: 'internal', service_id: ids.trans, subject: 'Internal: fuel theft suspected', description: 'Do not tell students.' } });
+  const itMail = await waitFor(() => mailTo('pavan@example.com', 'created'));
+  check('…is not on the public side at all: its number opens nothing, takes no note, and the help chat does not know it', (await api(`/public/alpha/tickets/${itn.ticket_no}`)).status === 404
+    && (await api(`/public/alpha/tickets/${itn.ticket_no}/notes`, { method: 'POST', body: { body: 'x' } })).status === 404 && /couldn't find/.test((await api('/public/alpha/bot', { method: 'POST', body: { q: itn.ticket_no } })).data.text));
+  check('…and the staff member’s own email opens it in the staff app', !!itMail?.text_body.includes(`/#/c/t/${itn.id}?c=${tidA}`) && !itMail.text_body.includes(`/t/${itn.ticket_no}?k=`), itMail?.text_body.slice(0, 400));
+  check('the requester’s page gives a provider’s name, never the email address', (pp => pp.providers.length > 0 && pp.providers.every(x => x.name && !('email' in x)))((await api('/public/alpha/tickets/0001')).data));
+  const dv = await raise('alpha', elecBody('Divya', 'divya@join.example.com')), dvId = await idOf(dv.data?.ticket_no);
+  const hist = async tok => ((await api(`/tickets/${dvId}`, tok)).data?.requestor_history || []).map(h => h.ticket_no);
+  check('a provider sees a requester’s other tickets only where they may open them (not another team’s)', !!dvId && !(await hist({ token: T.pavan })).includes(j1.data.ticket_no) && (await hist({ token: T.asha })).includes(j1.data.ticket_no), JSON.stringify([await hist({ token: T.pavan }), await hist({ token: T.asha })]));
   // --- targets ---
   const cal = (await q('SELECT work_end, work_days, timezone FROM tenants WHERE id=?', tidA))[0], [eh, em] = String(cal.work_end || '17:00').split(':').map(Number);
   const endOfDay = new Date(Date.parse(new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10) + 'T00:00:00Z') + (eh * 60 + em - 330) * 6e4).toISOString(); // closing time in India, 3 days on
@@ -2091,7 +2114,13 @@ try {
   const tpl = async () => JSON.parse((await q("SELECT value FROM app_settings WHERE key='mail_templates'"))[0].value);
   check('saved templates get “Latest updates” once (before the ticket details, or at the end); others are untouched', (await tpl()).status_in_progress.body === 'Hi {{requestor_name}},\nWe started.\n{{timeline}}\n{{ticket_details}}' && (await tpl()).status_rejected.body === 'Sorry.\n{{timeline}}' && (await tpl()).note.body === 'Plain note.' && /added to 2 saved email templates/.test(sm.out()), JSON.stringify(await tpl()));
   await run("UPDATE app_settings SET value=? WHERE key='mail_templates'", JSON.stringify({ status_rejected: { subject: '[{{ticket_no}}] No', body: 'Sorry, no timeline here.' } }));
-  await stop(); await start({ FOOD_REPORT_KEY: 'food-report-key-0123456789' });
+  // …and two people who had become one record through a shared phone number (the old rule)
+  const alone = (await q("SELECT t.id, t.requestor_id, tr.contact FROM tickets t JOIN ticket_requestors tr ON tr.ticket_id=t.id AND tr.is_first=1 AND tr.detached_at IS NULL WHERE t.joined_into IS NULL AND NOT EXISTS (SELECT 1 FROM ticket_requestors x WHERE x.ticket_id=t.id AND x.is_first=0) AND tr.contact LIKE '%@%' AND t.is_internal=0 ORDER BY t.created_at LIMIT 1"))[0];
+  await run("UPDATE requestors SET email='took.over@example.com' WHERE id=?", alone.requestor_id);
+  await run("DELETE FROM app_settings WHERE key='migr_requestors_v1'");
+  await stop(); const sk = await start({ FOOD_REPORT_KEY: 'food-report-key-0123456789' });
+  const alone2 = (await q('SELECT r.email, r.id FROM tickets t JOIN requestors r ON r.id=t.requestor_id WHERE t.id=?', alone.id))[0];
+  check('a ticket whose requester record had been taken over through a shared phone number goes back to the person who raised it', alone2.email === alone.contact.toLowerCase() && alone2.id !== alone.requestor_id && /given back to the record/.test(sk.out()), JSON.stringify(alone2));
   check('…and never again: an admin who takes the block out keeps it out', (await tpl()).status_rejected.body === 'Sorry, no timeline here.');
   if (tplBefore === undefined) await run("DELETE FROM app_settings WHERE key='mail_templates'"); else await run("UPDATE app_settings SET value=? WHERE key='mail_templates'", tplBefore);
   await stop(); await start({ FOOD_REPORT_KEY: 'food-report-key-0123456789' });

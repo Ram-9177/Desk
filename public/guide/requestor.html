@@ -386,7 +386,7 @@ window.GUIDE = {
     return `<section class="card" data-id="${s.id}" hidden><div class="kicker">${T().step(i, N)}</div><h2>${s.title[lang]}</h2>
       <figure class="frame ${s.phone ? 'phone' : 'wide'}"><img src="img/${s.img}.jpg" ${w ? `width="${w}" height="${h}"` : ''} alt="${strip(s.title.en)}" ${i > 2 ? 'loading="lazy"' : ''}><span class="hl" aria-hidden="true"></span></figure>
       <p class="subtitle" aria-hidden="true"><span class="n"></span><span class="t"></span></p>
-      <ol class="lines">${s.lines.map((l, k) => `<li><button type="button" data-line="${k}">${l[lang]}</button></li>`).join('')}</ol>
+      <ol class="lines">${s.lines.map((l, k) => `<li><button type="button" data-line="${k}"><span>${l[lang]}</span></button></li>`).join('')}</ol>
       <p class="hint">${T().tap}</p></section>`; };
   const done = () => { const D = G.done;
     return `<section class="card" data-id="done" hidden><div class="kicker">${T().done}</div><h2>${D.title[lang]}</h2><p class="lead">${D.lead[lang]}</p>

@@ -252,16 +252,21 @@ async function addEvent(t, actor, type, o = {}) {
 }
 
 // files arrive as [{name, type, data(base64 dataURL), source}]
+const TICKET_FILES = ['jpeg', 'png', 'gif', 'webp', 'heic', 'pdf'];
 async function saveFiles(t, eventId, files = [], byType) {
   if (!Array.isArray(files)) return;
   if (files.length > MAX_FILES) throw bad(`You can attach at most ${MAX_FILES} photos or files`);
   for (const f of files) {
+    if (!f || typeof f !== 'object' || typeof f.data !== 'string') throw bad('Only photos or PDF files');
     // the bytes decide what a file is (not its name or the browser's word); HEIC photos become JPEG, so every browser and email app shows them
     let buf = Buffer.from(String(f.data).split(',').pop(), 'base64'), kind = kindOf(buf), name = String(f.name || 'file').slice(0, 120);
-    if (!kind) throw bad('Only photos or PDF files');
+    // photos and PDFs only. A file that merely starts like a TIFF, BMP or AVIF used to be kept and offered for download under
+    // whatever name it came with (timetable.html, fix.bat): those kinds are not taken any more.
+    if (!kind || !TICKET_FILES.includes(kind)) throw bad('Only photos (JPG, PNG, GIF, WebP, HEIC) or PDF files');
     const max = kind === 'heic' ? 12 : 5; // the app shrinks other photos on the phone; HEIC is shrunk here
     if (buf.length > max * 1024 * 1024) throw new HttpErr(413, 'TOO_LARGE', `${name} is too large: each file must be under ${max} MB`);
-    if (kind === 'heic') try { buf = await heicToJpeg(buf); kind = 'jpeg'; name = name.replace(/\.[a-z0-9]{2,5}$/i, '') + '.jpg'; } catch (e) { console.error(`photo ${name}: ${e.message}`); }
+    if (kind === 'heic') try { buf = await heicToJpeg(buf); kind = 'jpeg'; } catch (e) { console.error(`photo ${name}: ${e.message}`); }
+    name = safeName(name, kind); // the name always ends the way the file really is (photo.jpg, never photo.jpg.exe)
     const key = crypto.randomBytes(18).toString('hex') + '.' + (kind === 'jpeg' ? 'jpg' : kind);
     fs.writeFileSync(path.join(UPLOAD_DIR, key), buf);
     await insert('attachments', { id: uid(), tenant_id: t.tenant_id, ticket_id: t.id, event_id: eventId, uploaded_by_type: byType,
@@ -387,7 +392,8 @@ const staffVars = async (u, pw) => {
 };
 // A ticket's public page; given a person's row on it, that person's own number and link (every row has its own: db.js gives one to rows from before).
 // `slug`: the campus's, when the caller already has it (one email per person on a ticket looks it up once).
-const trackUrl = async (t, row = null, slug = null) => { slug ||= (await one('SELECT slug FROM tenants WHERE id=?', t.tenant_id)).slug; const k = row?.ticket_no ? row : t;
+// A request between staff (Internal) is not on the public side: its "View your ticket" opens it in the staff app.
+const trackUrl = async (t, row = null, slug = null) => { if (t.is_internal) return `${base()}/#/c/t/${t.id}?c=${t.tenant_id}`; slug ||= (await one('SELECT slug FROM tenants WHERE id=?', t.tenant_id)).slug; const k = row?.ticket_no ? row : t;
   return `${base()}/#/d/${slug}/t/${k.ticket_no}?k=${k.tracking_token}`; };
 // Statuses: queued → sent | failed (after 4 tries); 'logged' = no flow connected or sending paused (printed to the server log only).
 const RETRY_MS = [60e3, 300e3, 1800e3], sending = new Set(), waiting = new Set(); // sending: being handed over now · waiting: a retry is timed
@@ -848,7 +854,8 @@ async function publicTicket(t, viewer, shown_no) {
     due_at: t.due_at, created_at: t.created_at, closed_at: t.closed_at, reopen_count: t.reopen_count, service: svc.name,
     hold_label: t.status === 'hold' && t.hold_reason ? holdReasons(tn).find(r => r.key === t.hold_reason)?.label : null, hold_due_at: t.status === 'hold' ? t.hold_due_at : null,
     reopen_until: t.status === 'closed' ? addH(t.closed_at, tn.reopen_window_days * 24) : null,
-    providers: tn.show_provider_contact ? (await handlersOf(t.tenant_id, t.service_id)).map(p => providerCard(p, r?.requestor_type)) : [],
+    // the page shows a provider's name (and, to staff and visitors, the phone): the email address stays out of the browser
+    providers: tn.show_provider_contact ? (await handlersOf(t.tenant_id, t.service_id)).map(p => { const { email, ...c } = providerCard(p, r?.requestor_type); return c; }) : [],
     events: seenBy(viewer, evs, e => ({ ...e, actor_name: '', body: '', files: [], shared: [] })).map(({ requestor_row, ...e }) => e) };
 }
 // A number opens the ticket it is on: the ticket's own (its first requestor), or a joiner's (viewer = their row). A ticket joined into
@@ -858,7 +865,7 @@ async function findPublic(slug, no) {
   let t = await one('SELECT * FROM tickets WHERE tenant_id=? AND ticket_no=?', tn.id, shown_no), viewer = null;
   if (!t) { viewer = await one('SELECT * FROM ticket_requestors WHERE tenant_id=? AND ticket_no=? AND detached_at IS NULL', tn.id, shown_no);
     t = viewer && await one('SELECT * FROM tickets WHERE id=?', viewer.ticket_id); }
-  if (!t) throw notFound();
+  if (!t || t.is_internal) throw notFound(); // a request between staff is not on the public side at all
   if (!t.joined_into) return { t, viewer, shown_no };
   // joined away: the person is whoever the number was opened as, all the way along (never someone on a ticket in between)
   const opened = viewer || await one('SELECT * FROM ticket_requestors WHERE tenant_id=? AND ticket_no=? AND detached_at IS NULL', tn.id, shown_no) // its first student, wherever a join took them
@@ -976,7 +983,7 @@ async function publicBot(tn, q) {
     return { text: `${svcs.length} teams can help at ${tn.name}. Tap one to raise a ticket with it.`, items: svcs.map(s => ({ title: s.name, sub: s.description || '', href: `#/d/${tn.slug}/raise/${s.code}` })) };
   }
   if (said(q, /\b(limit|how many|per day|a day)/)) { const l = dailyLimits(tn); return { text: `Each email can raise ${l.student} tickets a day (faculty ${l.faculty}, staff ${l.staff}). After that, the form tells you when you can raise the next one. For something urgent, add a note to one of today's tickets.` }; }
-  if (said(q, /\b(reopen|again|not fixed)/)) return { text: `If a closed ticket is not fixed, open it (type its number here) and tap Reopen. You can reopen within ${tn.reopen_window_days} days of closing; after that, raise a new ticket.` };
+  if (said(q, /\b(reopen|again|not fixed)/)) return { text: `If a closed ticket is not fixed, open it (type its number here), tap Ask to reopen and say in a line what is still wrong. You can ask within ${tn.reopen_window_days} days of closing; after that, raise a new ticket.` };
   if (said(q, /\b(photo|image|picture|camera|attach)/)) return { text: 'You can add up to 4 photos from the camera or gallery, in any format, including iPhone HEIC. Big photos are made smaller on your phone before they upload.' };
   if (said(q, /\b(time|long|when|soon|sla|hours|target)/)) {
     const h = (await Promise.all(PRIORITIES.map(p => targetHours(tn.id, null, p)))).sort((a, b) => a - b);
@@ -1803,7 +1810,11 @@ S.get('/tickets/:id', wrap(async req => {
       FROM ticket_requestors tr LEFT JOIN requestors r ON r.id = tr.requestor_id WHERE tr.ticket_id=? ORDER BY tr.raised_at`, t.id)
       // split out and joined back: their live row stands for them (the split-out copy's link would lead to a ticket joined away)
       .then(rs => rs.filter(q => !q.detached_at || !rs.some(x => !x.detached_at && x.ticket_no && x.ticket_no === q.ticket_no))),
-    requestor_history: await all('SELECT id,ticket_no,subject,status,created_at FROM tickets WHERE requestor_id=? AND id!=? AND joined_into IS NULL ORDER BY created_at DESC LIMIT 5', t.requestor_id, t.id),
+    // the requester's other tickets: only those this person may open (a Wellness request is not a line on an Electrical provider's screen)
+    requestor_history: await (async () => { const ids = await myServiceIds(req.user, req.tenantId), out = [];
+      for (const x of await all('SELECT * FROM tickets WHERE requestor_id=? AND id!=? AND tenant_id=? AND joined_into IS NULL ORDER BY created_at DESC LIMIT 50', t.requestor_id, t.id, req.tenantId))
+        if (out.length < 5 && await canOpen(req.user, x, ids)) out.push({ id: x.id, ticket_no: x.ticket_no, subject: x.subject, status: x.status, created_at: x.created_at });
+      return out; })(),
     events: await all('SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY id', t.id),
     attachments: await all('SELECT * FROM attachments WHERE ticket_id=?', t.id),
     reminders: await all('SELECT id, remind_at, note, fired_at FROM ticket_reminders WHERE ticket_id=? AND user_id=? AND done_at IS NULL ORDER BY remind_at', t.id, req.user.id),
@@ -2614,6 +2625,22 @@ if (getSettings().migr_audit_all_v1 !== '1') {
     try { const m = JSON.parse(a.meta || '{}'); if (m.url !== undefined) { m.url = '(changed)'; await run('UPDATE audit_logs SET meta=? WHERE id=?', JSON.stringify(m), a.id); } } catch { /* not JSON: leave it */ } }
   await run("UPDATE audit_logs SET tenant_id=NULL WHERE action IN ('mail.config','mail.template','merge.mode')");
   await setSetting('migr_audit_all_v1', '1');
+}
+// One time: the old rule also matched a requester by phone number, so two people who typed the same number became one record
+// (the second one's name and email on the first one's tickets). Each such ticket goes back to a record of the person who raised it.
+if (getSettings().migr_requestors_v1 !== '1') {
+  let n = 0;
+  try {
+    for (const x of await all(`SELECT t.id, t.tenant_id, tr.id tr_id, tr.name, tr.contact, r.requestor_type FROM tickets t JOIN ticket_requestors tr ON tr.ticket_id=t.id AND tr.is_first=1 AND tr.detached_at IS NULL
+      JOIN requestors r ON r.id=t.requestor_id WHERE tr.contact LIKE '%@%' AND lower(tr.contact)<>lower(coalesce(r.email,''))`)) {
+      const email = String(x.contact).trim().toLowerCase();
+      const own = await one('SELECT id FROM requestors WHERE tenant_id=? AND lower(email)=?', x.tenant_id, email)
+        || await insert('requestors', { id: uid(), tenant_id: x.tenant_id, name: x.name, email, phone: null, requestor_type: x.requestor_type });
+      await run('UPDATE tickets SET requestor_id=? WHERE id=?', own.id, x.id); await run('UPDATE ticket_requestors SET requestor_id=? WHERE id=?', own.id, x.tr_id); n++;
+    }
+    if (n) console.log(`${n} ticket${n === 1 ? ' was' : 's were'} given back to the record of the person who raised ${n === 1 ? 'it' : 'them'} (two people had shared one record through the same phone number).`);
+  } catch (e) { console.error('Requester records check skipped:', e.message); }
+  await setSetting('migr_requestors_v1', '1');
 }
 // One time: emails sent before passwords were masked. A copy that was handed over, or whose password no longer works, loses it.
 if (getSettings().migr_mask_pw_v1 !== '1') {

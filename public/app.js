@@ -104,8 +104,11 @@ async function api(path, { method = 'GET', body, raw, quiet } = {}) {
   try {
     let r;
     // no answer at all is a connection problem, and is said so (not "Not found", not "No ticket with that number")
-    try { r = await fetch('/api' + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined }); }
-    catch { const e = new Error(navigator.onLine === false ? 'You are offline. Check your connection and try again.' : 'Could not reach ONE Desk. Check your connection and try again.'); e.offline = true; throw e; }
+    // …and a request that hangs is given up after a while (longer when photos travel with it), so nothing waits for ever
+    const payload = body ? JSON.stringify(body) : undefined, stop = new AbortController(), timer = setTimeout(() => stop.abort(), payload && payload.length > 200000 ? 180000 : 45000);
+    try { r = await fetch('/api' + path, { method, headers: h, body: payload, signal: stop.signal }); }
+    catch { const e = new Error(navigator.onLine === false ? 'You are offline. Check your connection and try again.' : stop.signal.aborted ? 'This is taking too long. Check your connection and try again.' : 'Could not reach ONE Desk. Check your connection and try again.'); e.offline = true; throw e; }
+    finally { clearTimeout(timer); }
     if (raw) return r;
     const j = await r.json().catch(() => ({}));
     if (r.status === 401 && S.token && !path.startsWith('/auth')) { logout(true); throw new Error('Session expired'); }
@@ -115,10 +118,12 @@ async function api(path, { method = 'GET', body, raw, quiet } = {}) {
 }
 // A form is sent once. While its save is on its way, another tap on its button is ignored: it used to save twice (two
 // tickets, two notes, two emails). The form frees itself when the saves have answered.
+// (preparing = photos being shrunk and read before the save starts: that can take seconds on a phone, and counts too.)
+let preparing = 0;
 document.addEventListener('submit', e => { const f = e.target; if (!(f instanceof HTMLFormElement) || f.dataset.fast !== undefined) return;
   if (f.dataset.sending) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   f.dataset.sending = '1'; const t0 = Date.now();
-  const free = () => { if (!document.contains(f) || saving === 0 || Date.now() - t0 > 90000) delete f.dataset.sending; else setTimeout(free, 100); };
+  const free = () => { if (!document.contains(f) || (saving === 0 && preparing === 0) || Date.now() - t0 > 200000) delete f.dataset.sending; else setTimeout(free, 100); };
   setTimeout(free, 100); }, true);
 // Photos go up as JPEG, at most 1920 px on the long side: a phone's 5–12 MB picture becomes a few hundred KB, and every
 // browser and email app can show it. What this browser can't open (HEIC in Chrome, say) goes up as it is; the server turns it into JPEG.
@@ -134,6 +139,7 @@ const shrinkPhoto = async f => {
 };
 const readFiles = async (inputs) => {
   const out = []; let total = 0;
+  preparing++; try {
   for (const inp of inputs) for (const f0 of inp.files) {
     const pic = /^image\//.test(f0.type) || /\.(heic|heif|avif|webp|bmp|tiff?)$/i.test(f0.name), f = pic ? await shrinkPhoto(f0) : f0;
     const heic = f === f0 && (/\.(heic|heif)$/i.test(f0.name) || /^image\/hei[cf]/.test(f0.type)), max = heic ? 12 : 5; // the server shrinks HEIC
@@ -143,6 +149,7 @@ const readFiles = async (inputs) => {
   }
   if (out.length > MAX_FILES) throw new Error(`You can attach at most ${MAX_FILES} photos. Please remove ${out.length - MAX_FILES}.`);
   return out;
+  } finally { preparing--; }
 };
 const fileButtons = (id) => `<div class="files">
   <label class="btn">${I('camera', 22)}Camera<input hidden type="file" accept="image/*" capture="environment" multiple data-source="camera" class="f-${id}"></label>
@@ -520,7 +527,7 @@ async function track(slug) {
   $('#f').onsubmit = async e => { e.preventDefault(); const v = formVals(e.target);
     try { await api(`/public/${slug}/tickets/${encodeURIComponent(v.no.trim())}`);
       location.hash = `#/d/${slug}/t/${/^\d+$/.test(v.no.trim()) ? v.no.trim().padStart(4, '0') : v.no.trim().toUpperCase()}`;
-    } catch { $('#err').textContent = 'No ticket with that number.'; } };
+    } catch (er) { $('#err').textContent = er.offline ? er.message : 'No ticket with that number.'; } }; // a connection problem is said as one
 }
 
 // A team that takes N tickets a day: past that, the ticket waits in the team's queue with a number and the day it reaches them
@@ -541,7 +548,11 @@ async function ticketPage(slug, no, q) {
   const key = q.get('k') ? { k: q.get('k') } : {};
   const qs = new URLSearchParams(key).toString();
   let t;
-  try { t = await api(`/public/${slug}/tickets/${no}?${qs}`); } catch { return track(slug); }
+  try { t = await api(`/public/${slug}/tickets/${no}?${qs}`); }
+  catch (er) { // a connection problem is said as one (with Try again); a number that opens nothing leads to Track
+    if (er.offline || (er.status && er.status !== 404)) { app.innerHTML = `<div class="wrap"><h1>${er.offline ? 'No connection' : 'Please try again'}</h1><p class="muted">${esc(er.message)}</p><p><button type="button" class="btn primary" id="retry">Try again</button></p></div>`;
+      $('#retry').onclick = () => route(); return; }
+    return track(slug); }
   const label = e => ({ escalated: `Escalated to ${esc(e.to_value)} for faster help`, created: `Received at ${esc(e.to_value)}`, transferred: `Moved from ${esc(e.from_value)} to ${esc(e.to_value)}`,
     landed: `Reached the ${esc(e.to_value)} team`,
     status_changed: e.to_value === 'in_progress' ? (e.from_value === 'hold' ? 'Work resumed' : 'Work started') : { hold: 'Put on hold', open: 'Work resumed', closed: 'Closed', rejected: 'Rejected' }[e.to_value],
