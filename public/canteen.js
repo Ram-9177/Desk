@@ -101,7 +101,7 @@ export async function canteenCard(slug, el) {
 }
 
 export async function studentCanteen(slug, view, id, q) {
-  document.body.className = '';
+  document.body.className = 'cn-stu'; // canteen-only sizing for kiosks, desktops and phones (style.css)
   const { app, I, esc } = H, cartKey = 'canteen-cart:' + slug, devKey = 'canteen-dev:' + slug;
   const back = (href, title) => `<div class="head"><a class="iconbtn" href="${href}" aria-label="Back">${I('back')}</a><h1>${title}</h1></div>`;
   if (view === 'o') return orderPage(slug, id, q.get('k'));
@@ -304,6 +304,7 @@ async function minePage(slug) {
 // ================= canteen desk =================
 let stateFor = null;
 export async function canteenPage(main, { sa }) {
+  document.body.classList.add('cn-page'); // canteen-only sizing (style.css); the shell resets body classes on the next page
   clearInterval(timer); // a poller from another campus or screen stops here
   const tid = localStorage.getItem('tid') || ''; if (stateFor !== tid) { stateFor = tid; posCart = {}; posLast = null; kotSeen = null; S_find = ''; openDone = false; posCat = 'all'; invQ = ''; invCat = ''; invLow = false; }
   const { I, esc, api, toast, dlg } = H, acc = await api('/canteen/access');

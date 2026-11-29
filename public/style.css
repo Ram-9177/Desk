@@ -1235,3 +1235,35 @@ form[data-sending] button.primary,form[data-sending] button.dark,form[data-sendi
 .mst li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--border)}.mst li:last-child{border-bottom:0}
 .mst li p{margin:2px 0 8px}.mst-n{width:26px;height:26px;border-radius:50%;border:2px solid var(--border);display:grid;place-items:center}
 .mst li.done .mst-n{background:var(--st-closed);border-color:var(--st-closed);color:#fff}.mst li.done b{color:var(--text-2)}
+/* ---------- Canteen: kiosks, desktops, tablets and phones ---------- */
+/* touch screens (kiosks, tablets, phones): every canteen tap target at least 44px */
+@media (pointer:coarse){
+  body.cn-stu .cn-step button{width:44px;height:44px;font-size:20px}body.cn-stu .cn-add{min-height:44px;padding:8px 18px}
+  body.cn-stu .btn,body.cn-stu .tab,body.cn-stu .iconbtn{min-height:44px}body.cn-stu .corner-btn,.corner-btn{min-height:44px}
+  body.cn-page #main .btn,body.cn-page #main .tab,body.cn-page #main select{min-height:44px}
+  body.cn-page #main .cn-step button{width:44px;height:44px}
+  body.cn-page #main input[type=checkbox]:not(.tgl),body.cn-stu input[type=checkbox]:not(.tgl){width:22px;height:22px}
+  body.cn-page #main label.chk{min-height:44px;display:inline-flex;align-items:center;gap:8px;padding:0 6px;cursor:pointer}
+}
+/* student menu: a wider page with two columns of dishes on desktops and kiosks */
+@media (min-width:900px){
+  body.cn-stu .wrap.cn-wrap{max-width:980px}body.cn-stu .cn-bar .btn{max-width:948px}
+  body.cn-stu .cn-cat .cn-list{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}
+  body.cn-stu .cn-cat .cn-list .cn-item:nth-last-child(2):nth-child(odd){border-bottom:0}
+}
+@media (min-width:1500px){body.cn-stu .wrap.cn-wrap{max-width:1200px}body.cn-stu .cn-bar .btn{max-width:1168px}}
+/* touch kiosks (a big touch screen): larger type and rows, readable from standing distance */
+@media (pointer:coarse) and (min-width:1000px){
+  body.cn-stu{font-size:17px}body.cn-stu .cn-item{padding:16px 0}body.cn-stu .cn-cat h2{font-size:20px}
+  body.cn-stu .cn-step button{width:52px;height:52px;font-size:22px}body.cn-stu .cn-add{min-height:52px;padding:10px 22px;font-size:16px}
+  body.cn-stu .cn-bar .btn{min-height:60px;font-size:18px}body.cn-stu .cn-search input{min-height:52px;font-size:17px}
+  body.cn-page #main .btn{min-height:48px}
+}
+/* staff counter, orders and kitchen use the full width of wide screens and landscape kiosks */
+@media (min-width:1600px){body.cn-page .cwrap{max-width:1840px}body.cn-page .cn-pos3{grid-template-columns:230px minmax(0,1fr) 420px}}
+/* student menu: filters and categories are chips at every width (touch kiosks read them as buttons, not underlined tabs) */
+body.cn-stu .cn-filters .tab,body.cn-stu .cn-cats .tab{position:relative;min-height:44px;padding:0 16px;margin:0;border:0;display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:500;color:var(--text-2);background:none;z-index:0;flex-shrink:0;white-space:nowrap}
+body.cn-stu .cn-filters .tab::before,body.cn-stu .cn-cats .tab::before{content:'';position:absolute;left:0;right:0;top:5px;bottom:5px;border-radius:var(--radius-pill);background:var(--surface);border:1px solid var(--border);z-index:-1}
+body.cn-stu .cn-filters .tab.on,body.cn-stu .cn-cats .tab.on{color:#fff;font-weight:600}body.cn-stu .cn-filters .tab.on::before,body.cn-stu .cn-cats .tab.on::before{background:var(--accent);border-color:var(--accent)}
+body.cn-stu .cn-cats{border-bottom:0;gap:8px}
+@media (pointer:coarse) and (min-width:1000px){body.cn-stu .cn-filters .tab,body.cn-stu .cn-cats .tab{min-height:54px;padding:0 20px;font-size:16px}}
