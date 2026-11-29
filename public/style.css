@@ -1291,3 +1291,11 @@ dialog.cn-odlg{max-width:520px;padding:10px;max-height:92vh;overflow:auto}dialog
 .cn-odx{position:sticky;top:0;float:right;z-index:2;margin:4px 4px -40px 0;background:var(--card)}
 @media (pointer:coarse){.cn-om{min-height:56px}}
 dialog.cn-odlg .cn-oh{padding-right:46px}
+/* student UPI: a button per payment app, back-from-the-app help, UTR paste */
+.cn-upiapps{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.cn-upiapps .btn{min-height:48px;justify-content:center}.cn-upiapps .btn:first-child{grid-column:1/-1}
+.cn-upiback{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;margin:10px 0 4px;border-radius:12px;background:#DCFCE7;color:#14532D;font-size:14px}.cn-upiback svg{flex:none;margin-top:2px}
+#cnutrf.back input{border-color:#16A34A;box-shadow:0 0 0 3px rgba(22,163,74,.15)}.cn-utrrow{gap:8px;flex-wrap:nowrap}.cn-utrrow input{flex:1;min-width:0}.cn-utrrow .btn{flex:none;min-height:44px}
+.cn-upiapps{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}
+#cnutrf .cn-utrrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex-direction:initial}#cnutrf .cn-utrrow input{grid-column:1/-1;width:100%;box-sizing:border-box;margin:0}#cnutrf .cn-utrrow .btn{width:100%;margin:0}
+#cnutrf .cn-utrrow:not(:has(#cnutrp)) .btn{grid-column:1/-1}
+.cn-upiapps .btn{white-space:nowrap;padding-inline:8px}

@@ -294,6 +294,9 @@ const rcStart = () => { clearInterval(rcTick); rcTick = setInterval(() => { cons
   seen.textContent = stale ? 'Not checked with the canteen just now: connect to the internet and reload.' : `Checked with the canteen ${age <= 1 ? 'just now' : age + ' s ago'}`; }, 1000); };
 async function orderPage(slug, id, key) {
   const { app, I, esc } = H, hash = location.hash.split('?')[0]; let prev = null;
+  // UPI: what the student typed or pasted survives the page refreshing, and leaving for the UPI app and coming back
+  let utrDraft = (() => { try { return sessionStorage.getItem('cn-utr:' + id) || ''; } catch { return ''; } })();
+  const upiBack = () => { try { const t = +sessionStorage.getItem('cn-upi-go:' + id); return !!t && Date.now() - t < 30 * 6e4; } catch { return false; } };
   const draw = async () => {
     if (document.activeElement?.id === 'cnutr' || document.getElementById('cnutr')?.value || document.querySelector('.cn-qrpay[open]')) return; // keep a typed reference and an open UPI QR
     let o; try { o = await H.api(`/public/${slug}/canteen/orders/${id}?k=${encodeURIComponent(key || '')}`); rcLast = Date.now(); } catch (e) { app.innerHTML = `<div class="wrap"><h1>Order not found</h1><p class="muted">${esc(e.message)}</p><a href="#/d/${slug}/canteen">Back to the menu</a></div>`; return clearInterval(timer); }
@@ -304,12 +307,15 @@ async function orderPage(slug, id, key) {
       ? `<div class="card cn-pay"><b>${I('cash', 18)} Pay ${o.total} at the counter</b><p>Show token <b>${o.token}</b> and pay in cash. Your order goes to the kitchen as soon as you have paid.</p>${mins != null ? `<p class="muted small">Please pay within ${mins} min, or the order is cancelled.</p>` : ''}</div>`
       : o.pay_status === 'claimed'
         ? `<div class="card cn-pay ok"><b>${I('ccheck', 18)} Payment sent</b><p>The canteen is checking UPI reference <b>${esc(o.upi_ref)}</b>. Your order goes to the kitchen once it is confirmed.</p></div>`
-        : `<div class="card cn-pay"><b>${I('cash', 18)} Pay ${o.total} with UPI</b>
-            ${o.upi ? `<a class="btn primary big" href="${esc(o.upi.link)}">Pay with GPay / PhonePe / Paytm</a>
-            <details class="cn-qrpay"><summary>Paying from another phone? Show the UPI QR</summary><img src="/api/public/${slug}/canteen/orders/${id}/upi.svg?k=${encodeURIComponent(key)}" alt="UPI QR code" width="200" height="200"><div class="muted small">UPI ID: ${esc(o.upi.id)}</div></details>` : ''}
-            <form id="cnutrf"><label>After paying, enter the UPI reference number (UTR)</label><div class="row"><input id="cnutr" inputmode="text" maxlength="30" placeholder="e.g. 412345678901" autocomplete="off" style="flex:1" required><button class="btn">Send</button></div>
-            <div class="muted small">You find it in your UPI app under the payment's details. The order goes to the kitchen once the canteen sees your payment.</div><div class="err" id="cnutre"></div></form>
-            ${mins != null ? `<p class="muted small">Please pay within ${mins} min, or the order is cancelled.</p>` : ''}</div>`;
+        : (() => { const q = o.upi ? o.upi.link.split('?')[1] : '', back = upiBack(), apps = o.upi ? [['Any UPI app', `upi://pay?${q}`, 'upi'], ['Google Pay', `${IOS ? 'gpay' : 'tez'}://upi/pay?${q}`, 'gpay'], ['PhonePe', `phonepe://pay?${q}`, 'phonepe'], ['Paytm', `paytmmp://pay?${q}`, 'paytm']].filter(a => !(IOS && a[2] === 'upi')) : [];
+          return `<div class="card cn-pay"><b>${I('cash', 18)} Pay ${o.total} with UPI</b>
+            ${o.upi ? (PHONE ? `<p class="muted small">Tap your UPI app: it opens with the canteen and ${o.total} filled in. Pay, then come back here.</p><div class="cn-upiapps">${apps.map(([l, h, k]) => `<a class="btn ${k === 'upi' || (IOS && k === 'gpay') ? 'primary' : 'soft'}" href="${esc(h)}" data-upiapp="${k}">${esc(l)}</a>`).join('')}</div>
+            <details class="cn-qrpay"><summary>Paying from another phone? Show the UPI QR</summary>` : '<p class="muted small">Scan this with the UPI app on your phone: the canteen and the amount fill in by themselves.</p><div class="cn-qrpay">')
+              + `<img src="/api/public/${slug}/canteen/orders/${id}/upi.svg?k=${encodeURIComponent(key)}" alt="UPI QR code for ${o.total}" width="200" height="200"><div class="muted small">UPI ID: ${esc(o.upi.id)}</div>${PHONE ? '</details>' : '</div>'}` : ''}
+            <form id="cnutrf" class="${back ? 'back' : ''}">${back ? `<div class="cn-upiback">${I('ccheck', 16)} <span><b>Paid?</b> In your UPI app, open this payment and copy its <b>UTR / UPI Ref. No.</b> (12 digits), then tap Paste.</span></div>` : ''}
+              <label for="cnutr">After paying, enter the UPI reference number (UTR)</label><div class="row cn-utrrow"><input id="cnutr" inputmode="text" maxlength="200" placeholder="e.g. 412345678901" autocomplete="off" value="${esc(utrDraft)}" required>${navigator.clipboard?.readText ? '<button type="button" class="btn soft" id="cnutrp">Paste</button>' : ''}<button class="btn primary">Send</button></div>
+            <div class="muted small">You can paste the whole payment message: the 12-digit UTR is picked out of it. The order goes to the kitchen once the canteen sees your payment.</div><div class="err" id="cnutre"></div></form>
+            ${mins != null ? `<p class="muted small">Please pay within ${mins} min, or the order is cancelled.</p>` : ''}</div>`; })();
     const msg = { accepted: 'Paid. Your food is being prepared; this page refreshes by itself.', ready: del ? 'Packed and waiting for the delivery person.' : 'Show this token at the counter to collect.', out: `On its way to ${esc(o.deliver_to || '')}.`,
       collected: del ? 'Delivered. Enjoy your food!' : 'Collected. Enjoy your food!' }[o.status];
     app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="#/d/${slug}/canteen" aria-label="Back">${I('back')}</a><h1>Your order</h1></div><p class="muted small">${esc(o.canteen)} · ${del ? `Delivery to ${esc(o.deliver_to)}` : 'Pickup at the counter'} · ${o.pay_mode === 'upi' ? 'UPI' : 'Cash'}</p>
@@ -327,8 +333,16 @@ async function orderPage(slug, id, key) {
     const cb = document.getElementById('cncancel');
     if (cb) cb.onclick = async () => { if (!confirm('Cancel this order?')) return; try { await H.api(`/public/${slug}/canteen/orders/${id}/cancel`, { method: 'POST', body: { k: key } }); H.toast('Order cancelled'); draw(); } catch (e) { H.toast(e.message); draw(); } };
     const uf = document.getElementById('cnutrf');
-    if (uf) uf.onsubmit = async e => { e.preventDefault(); const v = document.getElementById('cnutr').value; document.getElementById('cnutr').blur();
-      try { await H.api(`/public/${slug}/canteen/orders/${id}/upi-ref`, { method: 'POST', body: { k: key, ref: v } }); H.toast('Thanks! The canteen will check your payment.'); draw(); }
+    if (uf) { const inp = document.getElementById('cnutr'), keep = v => { utrDraft = v; try { sessionStorage.setItem('cn-utr:' + id, v); } catch { /* private mode */ } };
+      const fill = t => { const u = utrOf(t); if (u) { inp.value = u; keep(u); document.getElementById('cnutre').textContent = ''; return true; } return false; };
+      inp.oninput = () => keep(inp.value);
+      inp.onpaste = e => { const t = e.clipboardData?.getData('text') || ''; if (utrOf(t) && utrOf(t) !== t.trim()) { e.preventDefault(); fill(t); } }; // a whole payment message: just its UTR
+      const pb = document.getElementById('cnutrp'); if (pb) pb.onclick = async () => { try { const t = await navigator.clipboard.readText(); if (!fill(t)) document.getElementById('cnutre').textContent = 'No UTR in what you copied. Copy the 12-digit UTR / UPI Ref. No. from your UPI app.'; }
+        catch { inp.focus(); document.getElementById('cnutre').textContent = 'Long-press the box and choose Paste.'; } };
+      document.querySelectorAll('[data-upiapp]').forEach(a => a.onclick = () => { try { sessionStorage.setItem('cn-upi-go:' + id, String(Date.now())); } catch { /* private mode */ } });
+    }
+    if (uf) uf.onsubmit = async e => { e.preventDefault(); const inp = document.getElementById('cnutr'), v = utrOf(inp.value) || inp.value.trim(); inp.blur();
+      try { await H.api(`/public/${slug}/canteen/orders/${id}/upi-ref`, { method: 'POST', body: { k: key, ref: v } }); try { sessionStorage.removeItem('cn-utr:' + id); sessionStorage.removeItem('cn-upi-go:' + id); } catch { /* private mode */ } H.toast('Thanks! The canteen will check your payment.'); draw(); }
       catch (er) { document.getElementById('cnutre').textContent = er.message; } };
     const done = del ? 'out' : 'ready';
     if (o.status === done && prev && prev !== done) { chime(); H.toast(del ? `Your order ${o.token} is on its way!` : `Your order ${o.token} is ready!`, 6000); }
@@ -338,8 +352,15 @@ async function orderPage(slug, id, key) {
     return o;
   };
   const o = await draw(); if (o && new URLSearchParams(location.hash.split('?')[1]).get('new')) H.toast(`Order placed. Your token is ${o.token}.`);
-  if (o && !['collected', 'rejected', 'cancelled'].includes(o.status)) every(8000, draw, hash);
+  if (o && !['collected', 'rejected', 'cancelled'].includes(o.status)) every(8000, () => document.activeElement?.id !== 'cnutr' && draw(), hash); // never while the UTR is being typed
+  // back from the UPI app: show the page fresh, with the "Paid? paste the UTR" help
+  const onBack = () => { if (document.visibilityState === 'visible' && location.hash.split('?')[0] === hash && upiBack()) draw().then(() => document.getElementById('cnutrf')?.scrollIntoView({ block: 'center' })); };
+  document.removeEventListener('visibilitychange', upiVis); upiVis = onBack; document.addEventListener('visibilitychange', upiVis);
 }
+let upiVis = () => {};
+// the UTR in what a student pastes: the 12-digit UPI reference, else a 6–30 letter/digit reference; whole messages from UPI apps work too
+export const utrOf = t => { const s = String(t || '').trim(), m = s.match(/(?:^|\D)(\d{12})(?!\d)/); if (m) return m[1]; const c = s.replace(/\s/g, ''); return /^[A-Za-z0-9]{6,30}$/.test(c) ? c : ''; };
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), PHONE = IOS || /Android|Mobile/.test(navigator.userAgent);
 
 async function minePage(slug) {
   const { app, I, esc } = H, hash = location.hash.split('?')[0];
