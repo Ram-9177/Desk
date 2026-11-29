@@ -185,6 +185,9 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS features_off TEXT;
 -- how many provider replies shared this notice / policy with a requester
 ALTER TABLE notices ADD COLUMN IF NOT EXISTS shared INT DEFAULT 0;
 CREATE INDEX IF NOT EXISTS notices_live ON notices (tenant_id, status, starts_at) WHERE deleted_at IS NULL;
+-- when a notice went up (a draft published later is dated and listed by the day it was published)
+ALTER TABLE notices ADD COLUMN IF NOT EXISTS published_at TEXT;
+UPDATE notices SET published_at=coalesce(created_at, updated_at) WHERE published_at IS NULL AND status='published';
 CREATE TABLE IF NOT EXISTS notice_files (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, notice_id TEXT NOT NULL REFERENCES notices(id), file_name TEXT, mime_type TEXT, size_bytes INT, storage_key TEXT UNIQUE, created_at TEXT);
 -- the ticket history and the points ledger are append-only
 CREATE OR REPLACE FUNCTION append_only() RETURNS trigger LANGUAGE plpgsql AS $$

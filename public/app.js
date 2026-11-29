@@ -198,7 +198,15 @@ const collectForm = (form, svc) => {
 // ================= NOTICE BOARD (public) =================
 const NB_AUD = [['all', 'All'], ['student', 'Student'], ['faculty', 'Faculty'], ['staff', 'Staff'], ['parent', 'Parent'], ['visitor', 'Visitor']];
 const nbFor = v => { try { if (v !== undefined) localStorage.setItem('nb-for', v); return localStorage.getItem('nb-for') || 'all'; } catch { return 'all'; } };
-const seenNotices = sid => { try { return JSON.parse(sessionStorage.getItem('ng:' + sid) || '[]'); } catch { return []; } };
+const NG = {}, NV = new Set(); // read before raising (per team), and counted as seen (per notice): also kept here, for browsers that refuse storage
+const seenNotices = sid => { try { return JSON.parse(sessionStorage.getItem('ng:' + sid) || 'null') || NG[sid] || []; } catch { return NG[sid] || []; } };
+// a notice counts as seen once per visit, however often its page or pop-up is drawn
+const countSeen = (slug, ids) => { let old = []; try { old = JSON.parse(sessionStorage.getItem('nv') || '[]'); } catch { /* memory only */ }
+  const fresh = ids.filter(id => !NV.has(id) && !old.includes(id)); if (!fresh.length) return; fresh.forEach(id => NV.add(id));
+  try { sessionStorage.setItem('nv', JSON.stringify([...old, ...fresh].slice(-200))); } catch { /* memory only */ }
+  api(`/public/${slug}/notices/seen`, { method: 'POST', body: { ids: fresh } }).catch(() => {}); };
+// web addresses in a notice can be tapped (the text is escaped first; only http, https and www links are made)
+const ntLinks = h => h.replace(/\b(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]|www\.[^\s<]+[^\s<.,;:!?)\]'"])/g, m => `<a href="${m.startsWith('www.') ? 'https://' + m : m}" target="_blank" rel="noopener noreferrer">${m}</a>`);
 // "I'm" (student, faculty …), asked once a team is picked: it decides which notices pop up and is filled in on the form
 const whoAmI = v => { try { if (v !== undefined) sessionStorage.setItem('who', v); return sessionStorage.getItem('who') || ''; } catch { return v || ''; } };
 function whoStep(slug, svc) {
@@ -210,34 +218,39 @@ function whoStep(slug, svc) {
   });
 }
 const ntTags = n => `${n.important ? '<span class="ntag imp">Important</span> ' : ''}<span class="ntag">${esc(n.team)}</span>`;
-const ntWhen = n => `${shortDate(n.starts_at || n.created_at)}${n.ends_at ? ` · until ${shortDate(n.ends_at)}` : ''}`;
+const ntWhen = n => `${shortDate(n.starts_at || n.published_at || n.created_at)}${n.ends_at ? ` · until ${shortDate(n.ends_at)}` : ''}`;
 const ntFiles = n => n.files.length ? ` · 📎 ${n.files.length === 1 ? esc(n.files[0].name) : `${n.files.length} files`}` : '';
 const ntRow = (slug, n) => `<a class="ntrow ${n.important ? 'imp' : ''}" href="#/d/${slug}/notices/${n.id}"><div>${ntTags(n)}<b>${esc(n.title)}</b><div class="muted small">${ntWhen(n)}${ntFiles(n)}</div></div><span class="chev">${I('chev', 18)}</span></a>`;
-const ntBody = n => `<div class="ntbody">${esc(n.body || '').replace(/\n/g, '<br>')}</div>
+const ntBody = n => `<div class="ntbody">${ntLinks(esc(n.body || '')).replace(/\n/g, '<br>')}</div>
   ${n.files.filter(f => /^image\//.test(f.type)).map(f => `<a href="${f.url}" target="_blank" rel="noopener"><img class="ntimg" src="${f.url}" alt="${esc(f.name)}"></a>`).join('')}
   ${n.files.filter(f => !/^image\//.test(f.type)).map(f => `<a class="ntfile" href="${f.url}" target="_blank" rel="noopener"><span class="ft ${/pdf/.test(f.type) ? 'pdf' : /sheet|excel/.test(f.type) ? 'xls' : 'doc'}">${/pdf/.test(f.type) ? 'PDF' : /sheet|excel/.test(f.type) ? 'XLS' : 'DOC'}</span><span>${esc(f.name)}</span><span class="muted small">${Math.max(1, Math.round(f.size / 1024))} KB</span></a>`).join('')}`;
 // the card on the campus page: important ones, then the latest; 3 rows, the rest under "See all" (Raise a ticket stays in view)
-async function noticeBoard(slug, box) {
-  if (!box) return; let list; try { list = await api(`/public/${slug}/notices?for=${nbFor()}`); } catch { return; }
+let nbTurn = 0;
+async function noticeBoard(slug, box, focus) {
+  if (!box) return; const turn = ++nbTurn; let list; try { list = await api(`/public/${slug}/notices?for=${nbFor()}`); } catch { return; }
   const all_ = await api(`/public/${slug}/notices`).catch(() => list);
+  if (turn !== nbTurn || !box.isConnected) return; // a newer tap (or another page) came first
   if (!all_.length) { box.innerHTML = ''; return; }
   const show = [...list.filter(n => n.important), ...list.filter(n => !n.important)].slice(0, 3);
   box.innerHTML = `<section class="card nboard" aria-labelledby="nbT"><div class="nb-h"><b id="nbT">${tile('notice', 16)} Notice board</b><a href="#/d/${slug}/notices" class="small">See all (${list.length}) ›</a></div>
     <div class="nbchips" role="radiogroup" aria-label="Notices for">${NB_AUD.map(([k, l]) => `<button type="button" role="radio" aria-checked="${nbFor() === k}" class="${nbFor() === k ? 'on' : ''}" data-for="${k}">${l}</button>`).join('')}</div>
     ${show.map(n => ntRow(slug, n)).join('') || '<p class="muted small" style="margin:6px 0 0">No notices for this group right now.</p>'}</section>`;
-  box.querySelectorAll('[data-for]').forEach(b => b.onclick = () => { nbFor(b.dataset.for); noticeBoard(slug, box); });
+  box.querySelectorAll('[data-for]').forEach(b => b.onclick = () => { nbFor(b.dataset.for); noticeBoard(slug, box, true); });
+  if (focus) box.querySelector('[data-for].on')?.focus();
 }
 async function noticesPage(slug, id) {
   document.body.className = '';
-  if (id) { const n = await api(`/public/${slug}/notices/${id}`).catch(() => null);
+  if (id) { let gone = false; const n = await api(`/public/${slug}/notices/${id}`).catch(er => { gone = er.status === 404; return null; });
     app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="${n?.kind === 'policy' ? 'javascript:history.back()' : `#/d/${slug}/notices`}" aria-label="Back">${I('back')}</a><h1>${n?.kind === 'policy' ? 'Policy' : 'Notice'}</h1></div>
       ${n ? `<article class="card ntcard ${n.important ? 'imp' : ''}">${ntTags(n)}<h2>${esc(n.title)}</h2><div class="muted small">Posted by ${esc(n.posted_by || n.team)} · ${ntWhen(n)}</div>${ntBody(n)}</article>
         <a class="btn primary" href="#/d/${slug}/raise${n.team_code ? '/' + encodeURIComponent(n.team_code) : ''}" style="width:100%">${I('send', 16)} Still need help? Raise a ticket${n.team_code ? ` for ${esc(n.team)}` : ''}</a>
-        <p class="muted small" style="text-align:center">You can always raise a ticket, even after reading this. The team will see that you read it.</p>` : '<div class="card"><p>This notice has ended or was removed.</p></div>'}</div>`;
-    if (n) { api(`/public/${slug}/notices/seen`, { method: 'POST', body: { ids: [n.id] } }).catch(() => {});
-      if (n.service_id) try { const k = 'ng:' + n.service_id, l = JSON.parse(sessionStorage.getItem(k) || '[]'); if (!l.includes(n.id)) sessionStorage.setItem(k, JSON.stringify([...l, n.id].slice(-10))); } catch { /* fine */ } }
+        <p class="muted small" style="text-align:center">You can always raise a ticket, even after reading this. The team will see that you read it.</p>`
+      : `<div class="card"><p>${gone ? 'This notice has ended or was removed.' : 'This notice could not be loaded. Check your connection and try again.'}</p>${gone ? '' : '<p><button class="btn" id="ntRetry">Try again</button></p>'}</div>`}</div>`;
+    if (n) { countSeen(slug, [n.id]);
+      if (n.service_id) { const l = seenNotices(n.service_id); if (!l.includes(n.id)) { NG[n.service_id] = [...l, n.id].slice(-10); try { sessionStorage.setItem('ng:' + n.service_id, JSON.stringify(NG[n.service_id])); } catch { /* kept in memory */ } } } }
+    else if ($('#ntRetry')) $('#ntRetry').onclick = () => noticesPage(slug, id);
     return; }
-  const list = await api(`/public/${slug}/notices?for=${nbFor()}`);
+  const turn = ++nbTurn, list = await api(`/public/${slug}/notices?for=${nbFor()}`); if (turn !== nbTurn) return;
   app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="#/d/${slug}" aria-label="Back">${I('back')}</a><h1>Notice board</h1></div>
     <div class="nbchips" role="radiogroup" aria-label="Notices for">${NB_AUD.map(([k, l]) => `<button type="button" role="radio" aria-checked="${nbFor() === k}" class="${nbFor() === k ? 'on' : ''}" data-for="${k}">${l}</button>`).join('')}</div>
     <div class="card nboard">${list.map(n => ntRow(slug, n)).join('') || '<p class="muted">No notices right now.</p>'}</div></div>`;
@@ -245,25 +258,33 @@ async function noticesPage(slug, id) {
 }
 // Before raising a ticket for a team: its live notices pop up. "This answers my question" → no ticket (counted);
 // "I still need to raise a ticket" → the form, and the ticket records which notices were read.
-async function noticeGate(slug, svc, who = '') {
+async function noticeGate(slug, svc, who = '', back = `#/d/${slug}/raise`) {
+  document.querySelectorAll('dialog.ngate').forEach(x => { x.close(); x.remove(); }); // never two at once
   let list; try { list = await api(`/public/${slug}/notices/for/${svc.id}${who ? '?for=' + who : ''}`); } catch { return true; }
   if (!list.length || list.every(n => seenNotices(svc.id).includes(n.id))) return true;
-  app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="#/d/${slug}/raise" aria-label="Back">${I('back')}</a><h1>${esc(svc.name)}</h1></div></div>`;
-  api(`/public/${slug}/notices/seen`, { method: 'POST', body: { ids: list.map(n => n.id) } }).catch(() => {});
+  const here = location.hash;
+  app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="${back}" aria-label="Back">${I('back')}</a><h1>${esc(svc.name)}</h1></div></div>`;
+  countSeen(slug, list.map(n => n.id));
   return new Promise(resolve => {
-    const d = document.createElement('dialog'); d.className = 'sheet ngate';
-    d.innerHTML = `<div class="pv-h"><div class="muted small" style="font-weight:600">Before you raise a ticket</div><button type="button" class="msheet-x" data-a="back" aria-label="Close">${I('x', 20)}</button></div><h2>The ${esc(svc.name)} team has ${list.length === 1 ? 'a notice' : list.length + ' notices'} for you</h2>
+    const d = document.createElement('dialog'); d.className = 'sheet ngate'; d.setAttribute('aria-labelledby', 'ngT');
+    d.innerHTML = `<div class="pv-h"><div class="muted small" style="font-weight:600">Before you raise a ticket</div><button type="button" class="msheet-x" data-a="back" aria-label="Close">${I('x', 20)}</button></div><h2 id="ngT">The ${esc(svc.name)} team has ${list.length === 1 ? 'a notice' : list.length + ' notices'} for you</h2>
       ${list.map(n => `<article class="ntcard ${n.important ? 'imp' : ''}">${ntTags(n)}<h3>${esc(n.title)}</h3>${ntBody(n)}<div class="muted small" style="margin-top:6px">Posted by ${esc(n.posted_by || n.team)} · ${ntWhen(n)}</div></article>`).join('')}
       <button type="button" class="btn ok big" data-a="answered">${I('check', 18)} This answers my question</button>
       <button type="button" class="btn primary big" data-a="raise">I still need to raise a ticket</button>
       <p class="muted small" style="text-align:center;margin:8px 0 0">If you raise one, the team sees that you read ${list.length === 1 ? 'this notice' : 'these notices'}.</p>`;
     document.body.append(d); d.showModal();
     const h = d.querySelector('h2'); h.tabIndex = -1; h.focus(); // read out the heading first; no button is pre-selected
-    const done = async a => { d.close(); d.remove();
-      if (a === 'answered') { api(`/public/${slug}/notices/seen`, { method: 'POST', body: { ids: list.map(n => n.id), outcome: 'answered' } }).catch(() => {}); toast('Glad that helped!'); location.hash = `#/d/${slug}`; return resolve(false); }
-      if (a === 'back') { location.hash = `#/d/${slug}/raise`; return resolve(false); }
-      try { sessionStorage.setItem('ng:' + svc.id, JSON.stringify(list.map(n => n.id))); } catch { /* fine */ }
-      resolve(true); };
+    let over = false;
+    const shut = () => { over = true; removeEventListener('hashchange', left); if (d.open) d.close(); d.remove(); };
+    // the pop-up belongs to this page: Back, Forward or any other move away takes it down (and nothing is drawn by it afterwards)
+    const left = () => { if (!over && location.hash !== here) { shut(); resolve(false); } };
+    addEventListener('hashchange', left);
+    const done = a => { if (over) return; shut();
+      // "answered" and the X leave no extra step in the browser's history, so Back does not bring the pop-up up again
+      if (a === 'answered') { api(`/public/${slug}/notices/seen`, { method: 'POST', body: { ids: list.map(n => n.id), outcome: 'answered' } }).catch(() => {}); toast('Glad that helped!'); location.replace(`#/d/${slug}`); return resolve(false); }
+      if (a === 'back') { location.replace(back); return resolve(false); }
+      NG[svc.id] = list.map(n => n.id); try { sessionStorage.setItem('ng:' + svc.id, JSON.stringify(NG[svc.id])); } catch { /* kept in memory */ }
+      resolve(location.hash === here); }; // only if the person is still on the page the pop-up was for
     d.querySelectorAll('[data-a]').forEach(b => b.onclick = () => done(b.dataset.a)); d.oncancel = e => { e.preventDefault(); done('back'); };
   });
 }
@@ -275,17 +296,18 @@ async function portal(slug, q, view, code) {
   document.title = `${tenant.name} · ONE Desk`;
   const want = (code || q.get('service') || '').toUpperCase(), pick = want && services.find(s => s.code === want);
   // a team with sub-teams (Maintenance → Electrical, Plumbing …): pick the sub-team first
-  const subs = pick ? services.filter(x => x.parent_id === pick.id) : [];
-  if (pick && subs.length) {
+  const subs = pick ? services.filter(x => x.parent_id === pick.id) : [], food = pick && isFood(pick.form_schema);
+  if (pick && subs.length && !food) { // a Food team's sub-teams never hide its two cards
     app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="#/d/${slug}/raise" aria-label="Back">${I('back')}</a><h1>${esc(pick.name)}</h1></div>
       <p class="muted">Which team can help? Pick the closest one.</p>
       ${[...subs, { ...pick, name: `Other ${pick.name} problem`, description: 'Not in the list above', other: true }].map((s, i) => `<a class="svc" href="#/d/${slug}/raise/${encodeURIComponent(s.code)}${s.other ? '?direct=1' : ''}"><span class="chip c${i % 5}">${I(svcIcon(s), 22)}</span>
         <span class="t"><b>${esc(s.name)}</b><span class="muted small">${esc(s.description || '')}</span></span><span class="chev">${I('chev')}</span></a>`).join('')}</div>`;
     if (!q.get('direct')) return;
   }
-  const who = pick && !isFood(pick.form_schema) ? await whoStep(slug, pick) : '';
-  if (pick && !(await noticeGate(slug, pick, who))) return; // the team's notices first; "This answers my question" ends here
-  if (pick && isFood(pick.form_schema)) return foodScreens(slug, tenant, pick, q.get('flow'));
+  const who = pick && !food ? await whoStep(slug, pick) : '';
+  // the team's notices first; "This answers my question" ends here. Food: only before a complaint (rating a meal is not a ticket)
+  if (pick && (!food || q.get('flow') === 'report') && !(await noticeGate(slug, pick, who, food ? `#/d/${slug}/raise/${encodeURIComponent(pick.code)}` : undefined))) return;
+  if (food) return foodScreens(slug, tenant, pick, q.get('flow'));
   if (pick) return raiseForm(slug, tenant, pick, null, 'issue'); // other teams: straight to the problem form (feedback and suggestions are a Food thing)
   if (view !== 'raise') {
     const opt = (href, ic, cls, title, sub) => `<a class="svc" href="${href}"><span class="chip ${cls}">${I(ic, 22)}</span><span class="t"><b>${title}</b><span class="muted small">${sub}</span></span><span class="chev">${I('chev')}</span></a>`;
@@ -293,9 +315,9 @@ async function portal(slug, q, view, code) {
     app.innerHTML = `<div class="wrap hero"><img class="logo" src="logo.png" alt="St. Mary's Rehabilitation University">
       <h1>Need help?<br><span>We're</span> on it.</h1><p class="muted">${esc(tenant.name)} service desk. No login needed to raise or track a ticket.</p>
       ${seen ? '' : guideCard('guide/requestor.html', 'New here?', 'Watch the full guide', '2 minutes, step by step, with voice in English or తెలుగు.')}
-      <div id="nboard"></div>
       ${opt(`#/d/${slug}/raise`, 'plus', 'c0', 'Raise a ticket', 'Report a problem and get a ticket number instantly')}
       ${opt(`#/d/${slug}/track`, 'search', 'c2', 'Track ticket', 'Check status with your ticket number')}
+      <div id="nboard"></div>
       <div id="cboard"></div>
       ${seen ? `<a class="guidelink" href="guide/requestor.html">${I('book', 16)}<span>Full guide: how to raise and track a ticket, with voice</span>${I('chev', 14)}</a>` : ''}${iosHintHtml()}</div>${installBtn()}`;
     wireGuide('guide-seen', route); noticeBoard(slug, $('#nboard')); canteenCard(slug, $('#cboard'));
@@ -643,7 +665,9 @@ const tenantObj = () => S.me.tenants.find(t => t.id === S.tenant);
 
 // One ticket as a card: state strip, number + labels, subject, service, requestor, location, due / resume time.
 // ---------- tickets as a table (desktop) and as cards (phones) ----------
-const shortDate = iso => iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+const yearIST = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(d);
+const shortDate = iso => { if (!iso) return '—'; const d = new Date(iso); // the year shows when it is not this year
+  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', ...(yearIST(d) === yearIST(new Date()) ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit' }); };
 // what the last column / card foot says: [label, date, icon, isClosedLike]
 function ticketWhen(r) {
   const now = new Date().toISOString(), holdOver = r.status === 'hold' && r.hold_due_at && r.hold_due_at < now;
@@ -1747,17 +1771,27 @@ async function foodPage(main, { admin }) {
 
 // ================= NOTICES (staff): create, edit, publish, end, delete =================
 const NT_STATES = [['live', 'Live'], ['scheduled', 'Scheduled'], ['draft', 'Drafts'], ['ended', 'Ended']];
-const toLocalInput = iso => { if (!iso) return ''; const d = new Date(iso), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+// The two date fields are in India time, like every date the app shows, whatever zone the computer's own clock is in
+const toLocalInput = iso => iso ? new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 16).replace(' ', 'T') : '';
+const fromLocalInput = v => v ? new Date(`${v.slice(0, 16)}:00+05:30`).toISOString() : '';
+// A notice's file, opened signed in (the team sees the files of drafts and ended notices too; students only while it is live)
+const openNoticeFile = async (url, name) => { const w = window.open('', '_blank');
+  try { const r = await api(url.replace(/^\/api/, ''), { raw: true }); if (!r.ok) throw new Error('That file could not be opened');
+    const u = URL.createObjectURL(await r.blob()); if (w) w.location = u; else { const a = document.createElement('a'); a.href = u; a.download = name; a.click(); } setTimeout(() => URL.revokeObjectURL(u), 60000);
+  } catch (er) { if (w) w.close(); toast(er.message); } };
 const fileB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
 async function noticesAdmin(main) {
-  const st = { tab: sessionStorage.getItem('ntab') || 'live', kind: sessionStorage.getItem('nkind') || 'notice' };
+  const mem = (k, v) => { try { if (v !== undefined) sessionStorage.setItem(k, v); return sessionStorage.getItem(k); } catch { return v ?? null; } };
+  const st = { tab: mem('ntab') || 'live', kind: mem('nkind') || 'notice' };
   const draw = async () => {
     const pol = st.kind === 'policy', STATES = pol ? [['live', 'Published'], ['draft', 'Drafts'], ['ended', 'Withdrawn']] : NT_STATES;
     if (!STATES.some(([k]) => k === st.tab)) st.tab = 'live';
     const d0 = await api('/notices'); if (!d0.kinds.includes(st.kind)) st.kind = d0.kinds[0] || 'notice'; // a kind switched off for the campus
     const d = { ...d0, notices: d0.notices.filter(n => (n.kind || 'notice') === st.kind) };
-    const by = Object.fromEntries(STATES.map(([k]) => [k, d.notices.filter(n => n.state === k).sort((x, y) => y.important - x.important)])); // important first, then the latest change
-    const kc = k => d0.notices.filter(n => (n.kind || 'notice') === k && n.state === 'live').length;
+    // important first, then the latest change. One of a deactivated team ("off") is listed with the live ones, marked: it would be live if its team were on the portal
+    const stOf = n => n.state === 'off' ? 'live' : n.state;
+    const by = Object.fromEntries(STATES.map(([k]) => [k, d.notices.filter(n => stOf(n) === k).sort((x, y) => y.important - x.important)]));
+    const kc = k => d0.notices.filter(n => (n.kind || 'notice') === k && stOf(n) === 'live').length;
     main.innerHTML = `<div class="nkind" role="tablist" aria-label="Notices or policies" ${d0.kinds.length < 2 ? 'hidden' : ''}>${[['notice', 'Notices', 'notice'], ['policy', 'Policies', 'file']].filter(([k]) => d0.kinds.includes(k)).map(([k, l, ic]) => `<button type="button" role="tab" aria-selected="${st.kind === k}" class="${st.kind === k ? 'on' : ''}" data-k="${k}">${I(ic, 17)} ${l}${kc(k) ? ` <span class="cnt">${kc(k)}</span>` : ''}</button>`).join('')}</div>
       <div class="sechead" style="margin-top:0"><span class="muted small">${d.can_campus ? `You can post ${pol ? 'policies' : 'notices'} for any team or the whole campus.` : `You can post ${pol ? 'policies' : 'notices'} for: <b>${esc(d.teams.map(t => t.name).join(', ') || 'no team yet')}</b>.`} ${pol
         ? 'A policy is your team\'s standing rules: fees, timings, eligibility, procedures. Write it as text and attach photos, PDF, Word or Excel. Requestors see it on your team\'s form, before they raise a ticket.'
@@ -1765,16 +1799,23 @@ async function noticesAdmin(main) {
       ${d.teams.length || d.can_campus ? `<button class="btn primary" id="ntNew">${I('plus', 18)} New ${pol ? 'policy' : 'notice'}</button>` : ''}</div>
       <div class="tabs">${STATES.map(([k, l]) => `<button class="tab ${st.tab === k ? 'on' : ''}" data-t="${k}">${l}${by[k].length ? ` <span class="cnt">${by[k].length}</span>` : ''}</button>`).join('')}</div>
       <div class="ntlist">${by[st.tab].map(n => `<div class="card ntadm ${n.important ? 'imp' : ''}">${n.important ? '<span class="ntag imp">Important</span> ' : ''}<span class="ntag">${esc(n.team)}</span>
-        <h3>${esc(n.title)}</h3><div class="muted small">${{ all: 'Everyone', student: 'Students', faculty: 'Faculty', staff: 'Staff', parent: 'Parents', visitor: 'Visitors' }[n.audience] || 'Everyone'} · ${pol ? `updated ${shortDate(n.updated_at || n.created_at)}` : `from ${shortDate(n.starts_at || n.created_at)} · ${n.ends_at ? `until ${shortDate(n.ends_at)}` : 'no end date'}`}${n.files ? ` · 📎 ${n.files} file${n.files === 1 ? '' : 's'}` : ''}</div>
+        <h3>${esc(n.title)}</h3>${n.state === 'off' ? `<div class="ntoff">${I('calert', 15)} The ${esc(n.team)} team is deactivated, so requestors do not see this ${pol ? 'policy' : 'notice'}. Activate the team on the Services page to show it again.</div>` : ''}
+        <div class="muted small">${{ all: 'Everyone', student: 'Students', faculty: 'Faculty', staff: 'Staff', parent: 'Parents', visitor: 'Visitors' }[n.audience] || 'Everyone'} · ${pol ? `updated ${shortDate(n.updated_at || n.created_at)}` : `from ${shortDate(n.starts_at || n.published_at || n.created_at)} · ${n.ends_at ? `until ${shortDate(n.ends_at)}` : 'no end date'}`}${n.files ? ` · 📎 ${n.files} file${n.files === 1 ? '' : 's'}` : ''}</div>
         <div class="muted small" style="margin-top:4px">${pol ? `👁 Opened ${n.views} · 💬 shared in ${n.shared || 0} repl${n.shared === 1 ? 'y' : 'ies'}` : `👁 Seen ${n.views} · <b style="color:var(--ok)">${n.answered} found their answer</b> · ${n.raised} raised a ticket anyway · 💬 shared in ${n.shared || 0} repl${n.shared === 1 ? 'y' : 'ies'}`} · last change by ${esc(n.updated_by_name || n.created_by_name || '')}</div>
         <div class="ntacts"><button class="btn" data-ed="${n.id}">${I('pencil', 15)} Edit</button>
-          ${n.state === 'draft' ? `<button class="btn primary" data-pub="${n.id}">Publish</button>` : n.state === 'live' ? `<button class="btn" data-end="${n.id}">${pol ? 'Withdraw' : 'End now'}</button>`
+          ${n.state === 'draft' ? `<button class="btn primary" data-pub="${n.id}">Publish</button>` : n.state === 'live' || n.state === 'off' ? `<button class="btn" data-end="${n.id}">${pol ? 'Withdraw' : 'End now'}</button>`
             : n.state === 'scheduled' ? `<button class="btn" data-undo="${n.id}">Move to drafts</button>` : `<button class="btn" data-again="${n.id}">Show again</button>`}
           <button class="btn danger" data-del="${n.id}">Delete</button></div></div>`).join('') || `<div class="empty card"><p class="muted">No ${STATES.find(x => x[0] === st.tab)[1].toLowerCase()} ${pol ? 'policies' : 'notices'}.</p></div>`}</div>`;
-    main.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { st.kind = b.dataset.k; sessionStorage.setItem('nkind', st.kind); draw(); });
-    main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { st.tab = b.dataset.t; sessionStorage.setItem('ntab', st.tab); draw(); });
-    if ($('#ntNew')) $('#ntNew').onclick = () => noticeEditor(d, null, draw, st.kind);
-    main.querySelectorAll('[data-ed]').forEach(b => b.onclick = async () => noticeEditor(d, await api('/notices/' + b.dataset.ed), draw, st.kind));
+    main.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { st.kind = b.dataset.k; mem('nkind', st.kind); draw(); });
+    main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { st.tab = b.dataset.t; mem('ntab', st.tab); draw(); });
+    main.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // the editor opens with the team list as it is now (a team made a minute ago is there), once per tap; after saving, the list opens on the tab it landed in
+    const openEd = async (btn, id) => { if (btn.disabled) return; btn.disabled = true;
+      try { const [fresh, n] = await Promise.all([api('/notices'), id ? api('/notices/' + id) : null]);
+        noticeEditor(fresh, n, state => { if (state) { st.tab = state === 'off' || (pol && state === 'scheduled') ? 'live' : state; mem('ntab', st.tab); } draw(); }, st.kind); }
+      catch (er) { toast(er.status === 404 ? `That ${pol ? 'policy' : 'notice'} is gone: someone deleted it.` : er.message); draw(); } finally { btn.disabled = false; } };
+    if ($('#ntNew')) $('#ntNew').onclick = e => openEd(e.currentTarget, null);
+    main.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => openEd(b, b.dataset.ed));
     const act = async (id, body, msg) => { try { await api('/notices/' + id, { method: 'PATCH', body }); toast(msg); draw(); } catch (er) { toast(er.message); } };
     main.querySelectorAll('[data-pub]').forEach(b => b.onclick = () => act(b.dataset.pub, { status: 'published' }, 'Published'));
     main.querySelectorAll('[data-end]').forEach(b => b.onclick = () => act(b.dataset.end, { end_now: true }, pol ? 'Withdrawn: requestors no longer see it' : 'Ended: students no longer see it'));
@@ -1787,35 +1828,77 @@ async function noticesAdmin(main) {
   await draw();
 }
 function noticeEditor(d, n, done, kind = 'notice') {
-  const pol = kind === 'policy';
+  const pol = kind === 'policy', what = pol ? 'policy' : 'notice', maxF = pol ? 5 : 3;
   const aud = [['all', 'Everyone'], ['student', 'Students'], ['faculty', 'Faculty'], ['staff', 'Staff'], ['parent', 'Parents'], ['visitor', 'Visitors']];
-  const files = n?.files || [];
+  const files = n?.files || [], st = { id: n?.id || null }; // st.id: once it exists, pressing the button again updates it (never a second copy)
   // main teams first, each followed by its sub-teams; a sub-team whose main team is not in the list stands alone
   const mains = d.teams.filter(t => !t.parent_id || !d.teams.some(x => x.id === t.parent_id));
   const teams = mains.flatMap(t => [t, ...d.teams.filter(x => x.parent_id === t.id).map(x => ({ ...x, sub: true }))]);
-  const dd = dlg(`<h2>${n ? 'Edit' : 'New'} ${pol ? 'policy' : 'notice'}</h2>
-    <label>Team</label><select name="service_id">${d.can_campus ? `<option value="" ${n && !n.service_id ? 'selected' : ''}>Whole campus</option>` : ''}${teams.map(t => `<option value="${t.id}" ${n?.service_id === t.id ? 'selected' : ''}>${t.sub ? '— ' : ''}${esc(t.name)}</option>`).join('')}</select>
+  // one whose team was deactivated keeps that team in the list, so saving an edit never moves it somewhere else
+  const gone = n?.service_id && !teams.some(t => t.id === n.service_id) ? `<option value="${esc(n.service_id)}" selected>${esc(n.team)} (deactivated)</option>` : '';
+  const dd = dlg(`<h2>${n ? 'Edit' : 'New'} ${what}</h2>
+    <label>Team</label><select name="service_id">${d.can_campus ? `<option value="" ${n && !n.service_id ? 'selected' : ''}>Whole campus</option>` : ''}${gone}${teams.map(t => `<option value="${t.id}" ${n?.service_id === t.id ? 'selected' : ''}>${t.sub ? '— ' : ''}${esc(t.name)}</option>`).join('')}</select>
     <div class="muted small">${pol ? "A team's policy shows on that team's form (and its sub-teams'). A campus policy shows on every team's form." : "A team's notice pops up when a student starts a ticket for that team (and its sub-teams)."}</div>
     <label>Title</label><input name="title" required maxlength="120" value="${esc(n?.title || '')}" placeholder="${pol ? 'e.g. Hostel leave and late-entry policy' : 'e.g. Ground is wet: play not allowed today'}">
     <label>${pol ? 'Policy text' : 'Message'}</label><textarea name="body" rows="${pol ? 8 : 4}" maxlength="3000" placeholder="${pol ? 'The rules in plain words: who, what, when, fees, how to apply. Or attach the policy document below.' : 'What students need to know, and what to do instead'}">${esc(n?.body || '')}</textarea>
-    <label>Files <small>(photo, PDF, Word, Excel · up to ${pol ? 5 : 3}, 10 MB each)</small></label>
-    <div id="ntf">${files.map(f => `<div class="ntfrow" data-key="${esc(f.url.split('/').pop())}"><span>${esc(f.name)}</span><button type="button" class="linkbtn" data-rmf>Remove</button></div>`).join('')}</div>
-    <input type="file" id="ntin" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,application/pdf">
+    <label>Files <small>(photo, PDF, Word, Excel · up to ${maxF}, 10 MB each)</small></label>
+    <div id="ntf">${files.map(f => `<div class="ntfrow" data-key="${esc(f.key || f.url.split('/').pop())}"><button type="button" class="linkbtn" data-open="${esc(f.url)}" data-name="${esc(f.name)}">${esc(f.name)}</button><button type="button" class="linkbtn" data-rmf>Remove</button></div>`).join('')}</div>
+    <div id="ntnew"></div>
+    <input type="file" id="ntin" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,application/pdf" aria-label="Add files">
     <label>For</label><select name="audience">${aud.map(([k, l]) => `<option value="${k}" ${(n?.audience || 'all') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${pol ? '' : `<div class="row"><div><label>Show from <small>(empty = now)</small></label><input type="datetime-local" name="starts_at" value="${toLocalInput(n?.starts_at)}"></div><div><label>Until <small>(empty = no end)</small></label><input type="datetime-local" name="ends_at" value="${toLocalInput(n?.ends_at)}"></div></div>
+    <div class="muted small">Both times are India time (IST).</div>
     <label class="chk ntimp"><input type="checkbox" name="important" ${n?.important ? 'checked' : ''}> <span><b>Important</b>: pinned on top and highlighted</span></label>`}
     <label class="chk"><input type="checkbox" name="publish" ${!n || n.status === 'published' ? 'checked' : ''}> Publish (untick to keep it as a draft)</label>`,
-    async f => { const el = f.elements;
-      const body = pol ? { kind, service_id: el.service_id.value, title: el.title.value, body: el.body.value, audience: el.audience.value, status: el.publish.checked ? 'published' : 'draft' }
+    async f => { const el = f.elements, want = el.publish.checked ? 'published' : 'draft';
+      // Everything about the files is checked before anything is saved, so a refused file never leaves it half made
+      if (dd.querySelectorAll('#ntf .ntfrow').length + picked.length > maxF) throw new Error(`At most ${maxF} files per ${what}. Remove one first.`);
+      const ready = [];
+      for (const f0 of picked) {
+        if (!f0.size) throw new Error(`${f0.name} is empty. Pick it again.`);
+        const pic = /^image\//.test(f0.type) || /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff?)$/i.test(f0.name), file = pic ? await shrinkPhoto(f0) : f0; // photos go up at 1920 px, without the camera's hidden details (place, phone)
+        if (!pic && !/\.(pdf|docx?|xlsx?)$/i.test(f0.name)) throw new Error(`${f0.name}: only photos, PDF, Word or Excel files`);
+        if (file.size > 10 * 1024 * 1024) throw new Error(`${f0.name} is over 10 MB`);
+        ready.push(file); }
+      const body = pol ? { kind, service_id: el.service_id.value, title: el.title.value, body: el.body.value, audience: el.audience.value }
         : { kind, service_id: el.service_id.value, title: el.title.value, body: el.body.value, audience: el.audience.value, important: el.important.checked,
-        starts_at: el.starts_at.value ? new Date(el.starts_at.value).toISOString() : '', ends_at: el.ends_at.value ? new Date(el.ends_at.value).toISOString() : '', status: el.publish.checked ? 'published' : 'draft' };
-      const id = n ? (await api('/notices/' + n.id, { method: 'PATCH', body }), n.id) : (await api('/notices', { method: 'POST', body })).id;
-      for (const key of removed) await api(`/notices/${id}/files/${key}`, { method: 'DELETE' });
-      for (const file of [...$('#ntin').files]) { if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} is over 10 MB`); await api(`/notices/${id}/files`, { method: 'POST', body: { name: file.name, data: await fileB64(file) } }); }
-      toast(body.status === 'published' ? (pol ? 'Policy published' : 'Notice published') : 'Saved as draft'); done(); });
-  dd.style.maxWidth = '640px'; const removed = [];
+          starts_at: fromLocalInput(el.starts_at.value), ends_at: fromLocalInput(el.ends_at.value) };
+      // With files to add, a new one is saved as a draft first and published once its files are in: nobody sees it without them
+      const first = { ...body, status: ready.length && !(n && n.status === 'published') ? 'draft' : want };
+      const saved = st.id ? await api('/notices/' + st.id, { method: 'PATCH', body: first }) : await api('/notices', { method: 'POST', body: first });
+      st.id = st.id || saved.id; dd.querySelector('button[value=ok]').textContent = `Save ${what}`;
+      for (const key of removed.splice(0)) await api(`/notices/${st.id}/files/${key}`, { method: 'DELETE' }).catch(er => { if (er.status !== 404) throw er; });
+      for (const file of ready) { await api(`/notices/${st.id}/files`, { method: 'POST', body: { name: file.name, data: await fileB64(file) } });
+        picked.shift(); drawPicked(); // sent: a retry after an error must not send it twice
+        $('#ntf').insertAdjacentHTML('beforeend', `<div class="ntfrow"><span>${esc(file.name)}</span><span class="muted small">added</span></div>`); }
+      if (first.status !== want) await api('/notices/' + st.id, { method: 'PATCH', body: { status: want } });
+      // say what really happened: a notice set to start later, or whose end has passed, is not on show
+      const now_ = await api('/notices/' + st.id).catch(() => null), state = now_?.state || (want === 'draft' ? 'draft' : 'live');
+      const who = pol ? 'requestors' : 'students';
+      toast({ live: `${pol ? 'Policy' : 'Notice'} published: ${who} can see it now`, scheduled: `Scheduled: ${who} see it from ${shortDate(now_?.starts_at)}`, ended: `Saved, but its “Until” time has passed, so ${who} do not see it`,
+        draft: 'Saved as a draft', off: `Saved. Its team is deactivated, so ${who} do not see it` }[state]);
+      done(state);
+      if (saved.tidied) { const typed = { title: el.title.value, body: el.body.value }; setTimeout(() => noticeTidied(st.id, typed, saved, () => done(state)), 0); } });
+  dd.style.maxWidth = '640px'; const removed = [], picked = [];
+  const kb = x => x > 1048576 ? `${(x / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(x / 1024))} KB`;
+  const drawPicked = () => { $('#ntnew').innerHTML = picked.map((f0, i) => `<div class="ntfrow"><span>${esc(f0.name)} <small class="muted">${kb(f0.size)} · to add</small></span><button type="button" class="linkbtn" data-unpick="${i}">Remove</button></div>`).join('');
+    $('#ntnew').querySelectorAll('[data-unpick]').forEach(b => b.onclick = () => { picked.splice(+b.dataset.unpick, 1); drawPicked(); }); };
+  $('#ntin').onchange = e => { for (const f0 of e.target.files) if (!picked.some(x => x.name === f0.name && x.size === f0.size)) picked.push(f0); e.target.value = ''; drawPicked(); }; // each pick adds to the list
   dd.querySelectorAll('[data-rmf]').forEach(b => b.onclick = () => { const r = b.closest('.ntfrow'); removed.push(r.dataset.key); r.remove(); });
-  dd.querySelector('button[value=ok]').textContent = `${n ? 'Save' : 'Create'} ${pol ? 'policy' : 'notice'}`;
+  dd.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openNoticeFile(b.dataset.open, b.dataset.name));
+  dd.querySelector('button[value=ok]').textContent = `${n ? 'Save' : 'Create'} ${what}`;
+}
+// The text is tidied when it is saved (typing slips, short forms). When that changed what was typed, the poster sees
+// the result and can keep it, or have their own words exactly.
+function noticeTidied(id, typed, saved, done) {
+  const row = (label, a, b) => a.trim().replace(/\s+/g, ' ') === b.trim().replace(/\s+/g, ' ') ? '' : `<label>${label}</label><div class="ntsaved">${esc(b).replace(/\n/g, '<br>')}</div><div class="muted small">You typed: ${esc(a)}</div>`;
+  const html = row('Title', typed.title, saved.title) + row('Message', typed.body, saved.body); if (!html) return;
+  const d = dlg(`<h2>We tidied the text a little</h2><p class="muted">Typing slips and short forms were corrected. This is what people see:</p>${html}`, async () => {});
+  d.style.maxWidth = '560px'; d.querySelector('button[value=ok]').textContent = 'Looks good';
+  const mine = d.querySelector('button[value=cancel]'); mine.textContent = 'Use my text exactly';
+  mine.onclick = async e => { e.preventDefault(); mine.disabled = true;
+    try { await api('/notices/' + id, { method: 'PATCH', body: { title: typed.title, body: typed.body, as_typed: true } }); toast('Saved exactly as you typed it'); d.close(); done(); }
+    catch (er) { d.querySelector('#derr').textContent = er.message; mine.disabled = false; } };
 }
 
 async function profile(main) {
