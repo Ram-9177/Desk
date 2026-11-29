@@ -3749,8 +3749,8 @@ async function uiSmoke(tok, id) {
     await run(`UPDATE canteen_managers SET perms='{"v":2,"f":["pos","print_bill","orders","reject","ready","handover","openclose","stock"]}' WHERE user_id='u-cashier'`);
     const npU = (await api('/public/alpha/canteen/orders', { method: 'POST', body: { device: id.device, name: 'No pay UI', items: [{ id: id.tea, qty: 1 }] } })).data;
     await js(`localStorage.clear(); sessionStorage.clear(); sessionStorage.setItem('canteen-go', 'orders'); localStorage.setItem('tok', ${JSON.stringify(tok.kavya)});`); await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/canteen` });
-    let npOk = false; for (let i = 0; i < 40 && !npOk; i++) { await sleep(250); npOk = await js(`return !!document.querySelector('.cn-oc[data-tk="${npU?.token_no}"]')`).catch(() => false); }
-    check('…without "confirm payments" the order shows with no Cash received / UPI verified button (Reject stays)', npOk && true === await js(`const c = document.querySelector('.cn-oc[data-tk="${npU?.token_no}"]'); return !c.querySelector('[data-a=accepted]') && !!c.querySelector('[data-a=rejected]')`));
+    let npOk = false; for (let i = 0; i < 40 && !npOk; i++) { await sleep(250); npOk = await js(`return !!document.querySelector('.cn-om[data-tk="${npU?.token_no}"]')`).catch(() => false); }
+    check('…without "confirm payments" the order shows with no Cash received / UPI verified button (Reject stays)', npOk && true === await js(`document.querySelector('.cn-om[data-tk="${npU?.token_no}"]').click(); const c = document.querySelector('dialog.cn-odlg .cn-oc'); const r = !!c && !c.querySelector('[data-a=accepted]') && !!c.querySelector('[data-a=rejected]'); document.querySelector('dialog.cn-odlg')?.close(); return r`));
     await run(`UPDATE canteen_managers SET perms=NULL WHERE user_id='u-cashier'`);
     if (npU?.id) await api(`/canteen/orders/${npU.id}/rejected`, { token: tok.pavan, method: 'POST', body: { reason: 'UI test order' } });
     await js(`localStorage.clear(); localStorage.setItem('tok', ${JSON.stringify(tok.owner)});`); await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/canteen` });

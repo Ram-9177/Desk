@@ -407,7 +407,12 @@ export async function canteenPage(main, { sa }) {
         : o.status === 'accepted' ? (can.ready ? `<button class="btn primary" data-a="ready" data-id="${o.id}">${I('bell', 16)} ${o.fulfil === 'delivery' ? 'Packed' : 'Mark ready'}</button>` : '') + rej(o, 'Reject')
         : o.status === 'ready' ? (!can.handover ? '' : o.fulfil === 'delivery' ? `<button class="btn primary" data-a="out" data-id="${o.id}">${I('send', 16)} Out for delivery</button>` : `<button class="btn primary" data-a="collected" data-id="${o.id}">${I('ccheck', 16)} Collected</button>`) + rej(o, 'Not collected')
         : o.status === 'out' ? (can.handover ? `<button class="btn primary" data-a="collected" data-id="${o.id}">${I('ccheck', 16)} Delivered</button>` : '') + rej(o, 'Not delivered') : ''}</div></div>`;
-    const col = (t, list, empty) => `<section class="cn-col"><h3>${t} <span class="cnt">${list.length}</span></h3>${list.map(card).join('') || `<p class="muted small">${empty}</p>`}</section>`;
+    // the board shows small cards (token, name, amount, time and a few signs); a tap opens the whole order with its buttons
+    const late = o => (o.status === 'accepted' && o.accepted_at && (Date.now() - Date.parse(o.accepted_at)) / 6e4 > (d.sla?.prep || 15)) || (o.status === 'out' && o.out_at && (Date.now() - Date.parse(o.out_at)) / 6e4 > (d.sla?.delivery || 20));
+    const mini = o => `<button type="button" class="card cn-om s-${o.status} ${late(o) ? 'late' : ''}" data-open="${o.id}" data-tk="${o.token_no}" aria-haspopup="dialog" aria-label="Order ${o.token}, ${esc(o.name)}, ${o.total}: open">
+      <span class="cn-tk s-${o.status}">${o.token}</span><span class="cn-omn"><b>${esc(o.name)}</b><small>${new Date(o.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}${o.earlier ? ' · ' + esc(o.day) : ''} · ${o.items.reduce((n, i) => n + i.qty, 0)} item${o.items.reduce((n, i) => n + i.qty, 0) === 1 ? '' : 's'}</small></span><b class="cn-amt">${o.total}</b>
+      <span class="cn-omb"><span class="cn-b ${o.pay_status}">${o.pay_mode === 'upi' ? 'UPI' : 'Cash'} · ${o.pay_status === 'paid' ? 'paid' : o.pay_status === 'claimed' ? 'ref sent' : 'not paid'}</span>${o.fulfil === 'delivery' ? `<span class="cn-b del">${I('pin', 11)} Delivery</span>` : ''}${o.channel === 'counter' ? '<span class="cn-b ctr">Counter</span>' : ''}${o.kot_started_at && o.status === 'accepted' ? '<span class="cn-b paid">Cooking</span>' : ''}${late(o) ? '<span class="cn-b unpaid">Late</span>' : ''}${o.has_booked && o.status === 'placed' ? `<span class="cn-b unpaid">${I('alert', 11)} Out of stock</span>` : ''}${o.note ? `<span class="cn-b" title="${esc(o.note)}">${I('pencil', 11)} Note</span>` : ''}</span></button>`;
+    const col = (t, list, empty) => `<section class="cn-col"><h3>${t} <span class="cnt">${list.length}</span></h3>${list.map(mini).join('') || `<p class="muted small">${empty}</p>`}</section>`;
     const done = by(['collected', 'rejected', 'cancelled']), pend = by(['placed', 'accepted', 'ready', 'out']).length;
     main.innerHTML = `${head()}<div class="card cn-openbar ${d.open ? 'on' : ''}"><div>${I(d.open ? 'ccheck' : 'clock', 18)} ${d.today_check ? `<div class="cn-todayck" style="--ck:${d.today_check.hex}"><span>Today's receipt colour</span><b>${esc(d.today_check.color)}</b></div>` : ''}<b>${esc(d.name)}: ${d.open ? 'open for orders today' : 'closed'}</b><div class="muted small">${d.open && d.state && !d.state.accepting ? 'Opened, but outside the canteen timings: students can order once the timings allow. ' : ''}${d.state?.hours ? hoursText(d.state.hours) + ' · ' : ''}${d.open ? 'Students can order now. Mark items sold out with the Stock button.' : 'Open the canteen to start taking orders. Sold-out marks reset each new day.'}</div></div>
       <input id="cnfind" class="cn-find" inputmode="numeric" placeholder="Find token, e.g. 47" aria-label="Find token">${can.openclose ? `<button class="btn ${d.open ? '' : 'primary'}" id="cnopen">${d.open ? 'Close for today' : 'Open canteen for the day'}</button>` : ''}</div>
@@ -415,14 +420,21 @@ export async function canteenPage(main, { sa }) {
       <details class="card cn-done" ${openDone ? 'open' : ''}><summary><b>Done today</b> · ${done.length} (${by(['collected']).length} collected)</summary>${done.map(o => `<div class="cn-item"><span><span class="cn-tk sm s-${o.status}">${o.token}</span> ${esc(o.name)} · ${o.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ')}</span><span class="muted small">${o.status === 'rejected' ? (['paid', 'claimed'].includes(o.pay_status) ? 'Rejected · refund ' + o.total : 'Rejected') : o.status === 'cancelled' ? esc(o.reject_reason || 'Cancelled by student') : o.total + (o.fulfil === 'delivery' ? ' · delivered' : '')}</span></div>`).join('') || '<p class="muted small">Nothing yet.</p>'}</details>`;
     wire();
     const cno = document.getElementById('cnopen'); if (cno) cno.onclick = async () => { try { if (d.open && !confirm(`Close the canteen? Students can no longer place orders.${pend ? ` ${pend} order${pend === 1 ? ' is' : 's are'} still in progress: you can still finish ${pend === 1 ? 'it' : 'them'}.` : ''}`)) return; await api(d.open ? '/canteen/close' : '/canteen/open', { method: 'POST' }); toast(d.open ? 'Canteen closed' : 'Canteen open for today'); } catch (e) { toast(e.message); } draw(); };
-    const fi = document.getElementById('cnfind'); fi.value = S_find; fi.oninput = () => { S_find = fi.value.replace(/\D/g, ''); filt(); }; const filt = () => main.querySelectorAll('.cn-oc').forEach(c => { c.hidden = !!S_find && +c.dataset.tk !== +S_find; }); filt();
+    const fi = document.getElementById('cnfind'); fi.value = S_find; fi.oninput = () => { S_find = fi.value.replace(/\D/g, ''); filt(); }; const filt = () => main.querySelectorAll('.cn-om').forEach(c => { c.hidden = !!S_find && +c.dataset.tk !== +S_find; }); filt();
     main.querySelectorAll('.cn-done').forEach(x => x.ontoggle = () => { openDone = x.open; });
     const find = id => d.orders.find(x => x.id === id);
     prNow = d.print; nameNow = d.name;
-    main.querySelectorAll('[data-bill]').forEach(b => b.onclick = async () => { await sendPrint('bill', find(b.dataset.bill), d.name, d.print, true); draw(); });
-    main.querySelectorAll('[data-kotp]').forEach(b => b.onclick = () => sendPrint('kot', find(b.dataset.kotp), d.name, d.print, true));
-    main.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
-      const go = async body => { const r = await api(`/canteen/orders/${b.dataset.id}/${b.dataset.a}`, { method: 'POST', body }); draw(); return r; };
+    const openOrder = id => { const o = find(id); if (!o) return; document.querySelector('dialog.cn-odlg')?.close();
+      const pd = document.createElement('dialog'); pd.className = 'cn-odlg'; pd.setAttribute('aria-label', `Order ${o.token}`);
+      pd.innerHTML = `<button type="button" class="iconbtn cn-odx" aria-label="Close">${I('x', 18)}</button>${card(o)}`; document.body.append(pd); pd.showModal();
+      pd.querySelector('.cn-odx').onclick = () => pd.close(); pd.onclick = e => { if (e.target === pd) pd.close(); }; // a tap outside closes it
+      pd.onclose = () => { pd.remove(); if (pd.dataset.changed) draw(); }; wireOrder(pd); };
+    main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openOrder(b.dataset.open));
+    const wireOrder = root => {
+    root.querySelectorAll('[data-bill]').forEach(b => b.onclick = async () => { await sendPrint('bill', find(b.dataset.bill), d.name, d.print, true); root.dataset.changed = '1'; });
+    root.querySelectorAll('[data-kotp]').forEach(b => b.onclick = () => sendPrint('kot', find(b.dataset.kotp), d.name, d.print, true));
+    root.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+      const go = async body => { const r = await api(`/canteen/orders/${b.dataset.id}/${b.dataset.a}`, { method: 'POST', body }); root.dataset.changed = '1'; if (root.close) root.close(); else draw(); return r; };
       if (b.dataset.a === 'accepted' && b.dataset.booked && !confirm('This order has out-of-stock items. Can the kitchen make them? If not, press Cancel and reject the order.')) return;
       if (b.dataset.a === 'accepted' && !confirm(b.dataset.pay === 'cash' ? `Did you receive ${b.dataset.amt} in cash? The order goes to the kitchen.` : b.dataset.ref ? `Check your UPI app: is there a payment of ${b.dataset.amt} with reference ${b.dataset.ref}? The order goes to the kitchen.` : `The student has not sent a UPI reference yet. Only continue if you can see ${b.dataset.amt} received in your UPI app.`)) return;
       if (b.dataset.a !== 'rejected') { b.disabled = true; try { const r = await go({}); if (b.dataset.a === 'accepted') { if (d.print.auto_bill && can.print_bill) await sendPrint('bill', r, d.name, d.print); if (d.print.kot_to !== 'none' && (can.print_bill || can.kitchen)) await sendPrint('kot', r, d.name, d.print); } } catch (e) { toast(e.message); draw(); } return; }
@@ -430,7 +442,9 @@ export async function canteenPage(main, { sa }) {
       const dd = dlg(`<h3>Reject order</h3><p class="muted small">The student sees this reason and gets an email.</p><div class="cn-chips">${reasons.map(r => `<button type="button" class="tab" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
         <label>Reason</label><textarea name="reason" required minlength="3" maxlength="200"></textarea>`, async f => { await go({ reason: f.reason.value }); toast('Order rejected'); });
       dd.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { dd.querySelector('[name=reason]').value = x.dataset.r; });
-    });
+    }); };
+    // a token typed in Find opens that order when it is the only one left
+    fi.onkeydown = e => { if (e.key !== 'Enter') return; const hit = [...main.querySelectorAll('.cn-om')].filter(c => !c.hidden); if (hit.length === 1) openOrder(hit[0].dataset.open); };
     every(10000, () => !document.querySelector('dialog') && document.activeElement?.id !== 'cnfind' && draw(), hash);
   }
 

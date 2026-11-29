@@ -1281,3 +1281,13 @@ body.cn-stu .cn-cats{border-bottom:0;gap:8px}
 @media (pointer:coarse){body.cn-page .cn-stbtn{min-height:44px}}
 @media (min-width:768px) and (pointer:coarse){.sn-i{min-height:44px}.snrail a:not(.snrail-logo){min-height:48px;justify-content:center}}
 .cn-oc .fact{flex-wrap:wrap}.cn-oc .fact .btn{flex:1 1 auto;overflow-wrap:normal;word-break:normal;white-space:nowrap;padding-inline:10px}
+/* canteen order board: small cards; the whole order opens in a pop-up */
+.cn-om{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 10px;align-items:center;width:100%;margin:0 0 8px;padding:10px 12px;text-align:left;font:inherit;color:var(--text);cursor:pointer;border-left:4px solid var(--border);transition:box-shadow .15s,transform .15s}
+.cn-om:hover{box-shadow:0 4px 14px rgba(16,24,40,.08);transform:translateY(-1px)}.cn-om:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cn-om.s-placed{border-left-color:#F59E0B}.cn-om.s-accepted{border-left-color:var(--brand)}.cn-om.s-ready{border-left-color:#16A34A}.cn-om.s-out{border-left-color:#7C3AED}.cn-om.late{box-shadow:inset 0 0 0 1px #FCA5A5}
+.cn-om .cn-tk{font-size:14px;padding:4px 8px}.cn-omn{display:flex;flex-direction:column;min-width:0}.cn-omn b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cn-omn small{font-size:12px;color:var(--text-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cn-om .cn-amt{font-size:15px}.cn-omb{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}.cn-omb .cn-b{font-size:11px;padding:1px 7px;display:inline-flex;align-items:center;gap:3px}
+dialog.cn-odlg{max-width:520px;padding:10px;max-height:92vh;overflow:auto}dialog.cn-odlg .cn-oc{margin:0;border-top:0;border-right:0;border-bottom:0;box-shadow:none;padding:12px 14px}
+.cn-odx{position:sticky;top:0;float:right;z-index:2;margin:4px 4px -40px 0;background:var(--card)}
+@media (pointer:coarse){.cn-om{min-height:56px}}
+dialog.cn-odlg .cn-oh{padding-right:46px}
