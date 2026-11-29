@@ -784,7 +784,7 @@ export function canteen(d) {
       const name = f.name ?? cur.name, active = f.active ?? cur.active;
       if (active && (nameKey(name) !== nameKey(cur.name) || !cur.active)) { const t = await nameTaken(req.tenantId, name, req.params.id); if (t) throw onMenu(t); }
       await run(`UPDATE canteen_items SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=? AND tenant_id=?`, ...Object.values(f), req.params.id, req.tenantId);
-      return { ok: true }; }); }));
+      return { ok: true }; }).then(async r => { if (f.active !== undefined) await syncSoldOut(req.tenantId); return r; }); })); // put back on the menu: sold out again if the store is short
   // counter and kitchen staff mark an item sold out / back in stock during the shift (only that; prices stay with the managers)
   S.post('/canteen/items/:id/stock', wrap(async req => { await needCan(req, 'stock', 'menu_items');
     const r = await run('UPDATE canteen_items SET sold_out=?, sold_out_by=NULL WHERE id=? AND tenant_id=? AND active=1', req.body.sold_out ? 1 : 0, req.params.id, req.tenantId); if (!r.changes) throw notFound();
@@ -999,7 +999,7 @@ export function canteen(d) {
     const r = to === 'accepted' ? { changes: 1 } : await run(`UPDATE canteen_orders SET status=?, ${col}=?, ${to === 'collected' ? 'closed_at=?,' : ''} reject_reason=?, handled_by=? WHERE id=? AND status=?`,
       to, now(), ...(to === 'collected' ? [now()] : []), to === 'rejected' ? reason : o.reject_reason, req.user.id, o.id, o.status);
     if (!r.changes) throw bad('Someone else just updated this order. Please refresh.');
-    if (to === 'rejected' && o.stock_out === 1 && !o.kot_started_at) await stockBack(req.tenantId, o, req.user); // not cooked: the stock goes back
+    if (to === 'rejected' && o.stock_out === 1 && o.status === 'accepted' && !o.kot_started_at) await stockBack(req.tenantId, o, req.user); // not cooked yet: the stock goes back (ready / out / not collected was cooked: it stays used)
     const n = { ...o, status: to, reject_reason: to === 'rejected' ? reason : o.reject_reason }, tk = tokenLabel(o.token_no);
     if (to === 'ready' && o.fulfil !== 'delivery') await mail(a.tenant, o.email, 'canteen_ready', `Order ${tk} is ready to collect`, [`Hi ${esc(o.name)},`, `Your order <b>${tk}</b> is ready. Show the token at the counter to collect it.`], orderLink(a.tenant, o));
     if (to === 'out') await mail(a.tenant, o.email, 'canteen_out', `Order ${tk} is on its way`, [`Hi ${esc(o.name)},`, `Your order <b>${tk}</b> is out for delivery to ${esc(o.deliver_to)}.`], orderLink(a.tenant, o));
@@ -1034,6 +1034,7 @@ export function canteen(d) {
     if (!b.force_stock) { const need = await needsOf(tn.id, out), short = [];
       for (const [inv, e] of need) { const it = await one('SELECT name, unit, qty FROM canteen_inv_items WHERE id=? AND active=1', inv); if (it && it.qty + 1e-9 < e.qty) short.push(`${it.name}: ${r3(it.qty)} ${it.unit} left, ${e.for.join(', ')} needs ${e.qty}`); }
       if (short.length) throw new HttpErr(409, 'LOW_STOCK', `The inventory shows too little stock: ${short.join('; ')}. Sell anyway if the stock is really there (then count it).`); }
+    if (b.dry) return { ok: true, total_paise: total }; // checked before the customer pays by UPI: menu, prices and stock are fine
     let tendered = null, ref = null;
     if (mode === 'cash') { tendered = Math.round(Number(b.tendered) * 100); if (!Number.isFinite(tendered) || b.tendered === '' || b.tendered == null) tendered = total; // nothing typed: exact amount
       if (tendered < total) throw bad(`Cash received (${rupees(tendered)}) is less than the bill (${rupees(total)})`); if (tendered > total + 200000) throw bad('That cash amount looks wrong'); }

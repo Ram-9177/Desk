@@ -2764,6 +2764,13 @@ try {
   await ok('…a stock change', `/canteen/inventory/${batter.id}/move`, { token: T.store, method: 'POST', body: { kind: 'in', qty: '1' } });
   check('…does not undo a hand mark', (await q('SELECT sold_out FROM canteen_items WHERE id=?', vada.id))[0].sold_out === 1);
   await api(`/canteen/items/${vada.id}/stock`, { token: T.kavya, method: 'POST', body: { sold_out: false } });
+  const v4 = await ok('a sale that is cooked…', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: vada.id, qty: 1 }] } });
+  await api(`/canteen/orders/${v4.id}/ready`, { token: T.kavya, method: 'POST' }); await ok('…and then not collected', `/canteen/orders/${v4.id}/rejected`, { token: T.kavya, method: 'POST', body: { reason: 'Not collected' } });
+  check('…keeps its stock used (ready food was made)', await bqty() === 2.95, String(await bqty()));
+  const nOrd = async () => (await q('SELECT count(*)::int n FROM canteen_orders'))[0].n, n0 = await nOrd();
+  const dry = (await api('/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: vada.id, qty: 1 }], pay_mode: 'upi', dry: true } })).data;
+  check('the check before a UPI payment at the counter makes no order and takes no stock', dry?.ok === true && await nOrd() === n0 && await bqty() === 2.95);
+  check('…and still asks first when the store is short', (await api('/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: vada.id, qty: 30 }], pay_mode: 'upi', dry: true } })).error?.code === 'LOW_STOCK');
   const v3 = await ok('the store says 0.1 kg but the counter sells anyway', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: vada.id, qty: 20 }], force_stock: true } }).catch(() => null);
   check('…the stock stops at 0 and the change says count it', await bqty() === 0 && (await q("SELECT note FROM canteen_inv_moves WHERE order_id=?", v3?.id))[0]?.note.includes('count this stock'));
   // ---- print stations ----
