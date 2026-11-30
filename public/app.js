@@ -659,7 +659,8 @@ async function shell(active, render, title) {
   // the bell: admins open Attention; providers their overdue tickets (they have no Attention page)
   const bellHref = f('attention') ? '#/c/attention' : '#/c', bellAttr = f('attention') ? '' : 'data-overdue';
   const bn = (h, l, ic, extra = '') => `<a href="#/${h}" ${cur(h)} ${extra}>${I(ic, 22)}<span>${l}</span></a>`;
-  app.innerHTML = `${sideNav(all, active, title)}<header class="top"><div class="top-in">
+  const [rail, subnav] = sideNav(all, active, title);
+  app.innerHTML = `${rail}<header class="top"><div class="top-in">${subnav}
     <a class="brandlink" href="#/c" aria-label="ONE Desk home"><span class="logo-tile">${I('ticket', 18)}</span>ONE Desk</a>
     <nav aria-label="Main">${navMain.map(([h, l, ic]) => `<a href="#/${h}" ${cur(h)}>${I(ic, 17)}${l}</a>`).join('')}</nav>
     ${navMore.length ? `<div class="navmore"><button type="button" id="navmb" class="${navMore.some(n => n[0] === active) ? 'on' : ''}" aria-haspopup="menu" aria-expanded="false">${I('more', 17)}More</button>
@@ -691,7 +692,7 @@ async function shell(active, render, title) {
   try { await render(main, { sa, admin, u }); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   syncSubnav();
 }
-// ---------- Desktop side navigation: an icon rail (sections) and a sub sidebar (the section's pages) ----------
+// ---------- Desktop navigation: an icon rail (sections) and, inside the top bar, a horizontal tab strip (the section's pages) ----------
 // Phones keep the top bar and the bottom tab bar. The rail lists the same screens as the header (`all`); set-up screens
 // sit under Settings. The sub sidebar shows Home's and Settings' pages, or a section's own page buttons ([data-subnav] in the
 // page, e.g. the Canteen's Orders · Kitchen · Menu · Inventory): the same buttons, pressed for you, so every page works as before.
@@ -712,7 +713,7 @@ function sideNav(all, active, title) {
   const tn = tenantObj(), sect = home ? ['Home', 'home', HOME_PAGES.filter(p => p[0] !== 'c/new' || all.some(n => n[0] === 'c/new'))] : inSettings ? ['Settings', 'settings', settings]
     : (n => n ? [n[1], n[2], null] : ['', 'cdot', null])(all.find(n => n[0] === active));
   const links = sect[2] ? sect[2].map(([h, l, ic]) => `<a href="#/${h}" class="sn-i ${(h === 'c' ? active === 'c' && title !== 'Ticket' : active === h) ? 'on' : ''}">${I(ic, 18)}<span>${esc(l)}</span></a>`).join('') : '';
-  return `${rail}<aside class="subnav" id="subnav" aria-label="${esc(sect[0])} pages" ${sect[2] ? '' : 'data-mirror'}><div class="sn-h">${tile(sect[1], 18)}<div><b>${esc(sect[0])}</b><small>${esc(tn?.name || '')}</small></div></div><div class="sn-list">${links}</div></aside>`;
+  return [rail, `<aside class="subnav" id="subnav" aria-label="${esc(sect[0])} pages" ${sect[2] ? '' : 'data-mirror'}><div class="sn-h">${tile(sect[1], 18)}<div><b>${esc(sect[0])}</b><small>${esc(tn?.name || '')}</small></div></div><div class="sn-list">${links}</div></aside>`];
 }
 // a section's own page buttons, shown in the sub sidebar (kept in step as the page redraws)
 let snObs = null, snRaf = 0;
