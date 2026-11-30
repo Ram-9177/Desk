@@ -489,25 +489,32 @@ export async function canteenPage(main, { sa }) {
     every(10000, () => !document.querySelector('dialog') && document.activeElement?.id !== 'cnfind' && draw(), hash);
   }
 
-  // Counter (POS): a walk-in customer at the counter. Tap items, take cash (change shown) or UPI, charge: the order is paid,
+  // Counter (POS): a customer at the counter (takeaway / dine in, no address) or a delivery (name, phone and address). Tap items, take cash (change shown) or UPI, charge: the order is paid,
   // goes straight to the kitchen as a KOT, and the bill prints.
   async function counter() {
     const p = await api('/canteen/pos'), sh = await api('/canteen/shift'), list = [...p.categories.flatMap(c => c.items.map(i => ({ ...i, cat: c.id, catName: c.name }))), ...p.uncategorised.map(i => ({ ...i, cat: 'none' }))];
     const cats = [...p.categories.map(c => ({ id: c.id, name: c.name, n: c.items.length })), ...(p.uncategorised.length ? [{ id: 'none', name: 'Other', n: p.uncategorised.length }] : [])];
     if (posCat !== 'all' && !cats.some(c => c.id === posCat)) posCat = 'all';
     const by = new Map(list.map(i => [i.id, i])); for (const k of Object.keys(posCart)) if (!by.has(k) || by.get(k).sold_out) delete posCart[k];
-    const tot = () => Object.entries(posCart).reduce((s, [k, n]) => s + by.get(k).price_now * n, 0), n = () => Object.values(posCart).reduce((s, x) => s + x, 0);
+    const fee = () => document.getElementById('posf')?.svc.value === 'delivery' ? p.delivery_fee_paise || 0 : 0;
+    const tot = () => Object.entries(posCart).reduce((s, [k, n]) => s + by.get(k).price_now * n, 0) + (n() ? fee() : 0), n = () => Object.values(posCart).reduce((s, x) => s + x, 0);
     main.innerHTML = `${head()}
       ${p.open ? '' : `<div class="card cn-warn" style="margin:8px 0">${I('alert', 16)} The canteen is closed.${can.openclose ? ' <button class="btn soft" id="posopen" style="margin-left:auto">Open for the day</button>' : ' Ask the manager to open it.'}</div>`}
       <div class="cn-pos3"><nav class="cn-poscats" aria-label="Categories">${[{ id: 'all', name: 'All items', n: list.length }, ...cats].map(c => `<button type="button" class="${posCat === c.id ? 'on' : ''}" data-cat="${esc(c.id)}"><span>${esc(c.name)}</span><b>${c.n}</b></button>`).join('')}</nav>
       <div class="cn-posm"><div class="cn-search">${I('search', 18)}<input id="posq" type="search" placeholder="Find an item" aria-label="Find an item" autocomplete="off"></div>
         <div id="posgrid"></div></div>
-      <form class="card cn-posb" id="posf"><b>Bill</b><div class="cn-opts">${[['takeaway', 'Takeaway'], ['dine_in', 'Dine in']].map(([v, l], k) => `<label class="cn-opt"><input type="radio" name="svc" value="${v}" ${k ? '' : 'checked'}><span><b>${l}</b></span></label>`).join('')}</div>
-        <div id="postab" hidden><label>Table no. <span class="muted small">(optional)</span></label><input name="table_no" maxlength="10" inputmode="numeric" autocomplete="off"></div><div id="posl"></div>
+      <form class="card cn-posb" id="posf"><b>Bill</b><div class="cn-opts">${[['takeaway', 'Takeaway'], ['dine_in', 'Dine in'], ['delivery', 'Delivery']].map(([v, l], k) => `<label class="cn-opt"><input type="radio" name="svc" value="${v}" ${k ? '' : 'checked'}><span><b>${l}</b></span></label>`).join('')}</div>
+        <div id="postab" hidden><label>Table no. <span class="muted small">(optional)</span></label><input name="table_no" maxlength="10" inputmode="numeric" autocomplete="off"></div>
+        <div id="posdel" class="cn-addr" hidden><b>Deliver to</b><span class="muted small" style="display:block">Walk-in orders need no address; deliveries do.</span>
+          <div class="cn-hgrid2"><div><label>Customer name</label><input name="d_name" maxlength="80" autocomplete="off"></div><div><label>Phone</label><input name="d_phone" type="tel" maxlength="20" autocomplete="off"></div></div>
+          <label>Block / building</label>${p.blocks?.length ? `<select name="a_block"><option value="">Pick the block</option>${p.blocks.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : '<input name="a_block" maxlength="60" placeholder="e.g. Boys hostel B, Main block">'}
+          <div class="cn-hgrid2"><div><label>Floor</label><select name="a_floor"><option value="">—</option>${(p.floors || []).map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div><label>Room / class no.</label><input name="a_room" maxlength="40" placeholder="e.g. 214" autocomplete="off"></div></div>
+          <label>Landmark <span class="muted small">(optional)</span></label><input name="a_landmark" maxlength="80" placeholder="e.g. next to the lift" autocomplete="off"></div>
+        <div id="posl"></div><div class="cn-item" id="posfee" hidden><span>Delivery charge</span><b>${rupees(p.delivery_fee_paise || 0)}</b></div>
         <div class="cn-item cn-tot"><b>Total</b><b id="post">₹0</b></div>
-        <div class="cn-opts">${['cash', ...(p.upi ? ['upi'] : [])].map(m => `<label class="cn-opt"><input type="radio" name="pm" value="${m}" ${m === 'cash' ? 'checked' : ''}><span>${I(m === 'cash' ? 'cash' : 'phone', 18)}<b>${m === 'cash' ? 'Cash' : 'UPI'}</b></span></label>`).join('')}</div>
+        <div class="cn-opts">${['cash', 'upi'].map(m => `<label class="cn-opt"><input type="radio" name="pm" value="${m}" ${m === 'cash' ? 'checked' : ''}><span>${I(m === 'cash' ? 'cash' : 'phone', 18)}<b>${m === 'cash' ? 'Cash' : 'UPI'}</b></span></label>`).join('')}</div>
         <div id="poscash"><label>Cash received (₹)</label><input name="tendered" inputmode="decimal" placeholder="Exact amount if empty" autocomplete="off"><div class="cn-quick" id="posqk"></div><div class="cn-change" id="posch"></div></div>
-        <div id="posupi" hidden><p class="muted small">Charge shows a UPI QR for the exact bill. The customer scans and pays; you check the canteen's UPI app, then confirm. Nothing is billed until you confirm.</p></div>
+        <div id="posupi" hidden><p class="muted small">${p.upi_id ? 'Charge shows a UPI QR for the exact bill. The customer scans and pays; you check the canteen\'s UPI app, then confirm.' : 'The customer pays to the canteen\'s UPI; you check the canteen\'s UPI app, then confirm. (Add the UPI ID under Set up → Payments to show a QR for the exact bill.)'} Nothing is billed until you confirm.</p></div>
         <details><summary class="muted small">Customer name / note</summary><label>Name</label><input name="name" maxlength="80" placeholder="Walk-in"><label>Note for the kitchen</label><input name="note" maxlength="200"></details>
         <div class="err" id="poserr"></div><button class="btn primary big" id="poscharge" disabled>Charge &amp; send to kitchen</button>
         <button type="button" class="btn" id="posclear">Clear</button>${can.stock ? '<button type="button" class="btn" id="posstock">Stock (sold out)</button>' : ''}${posLast && can.print_bill ? `<button type="button" class="btn" id="posreb">${I('file', 15)} Reprint last bill ${posLast.token}</button>` : ''}</form></div>
@@ -517,7 +524,8 @@ export async function canteenPage(main, { sa }) {
     const f = document.getElementById('posf'), render = () => { const t = tot();
       document.getElementById('posl').innerHTML = Object.entries(posCart).map(([k, q]) => { const i = by.get(k); return `<div class="cn-item"><span>${esc(i.name)}<br><span class="muted small">${rupees(i.price_now)} each</span></span><span class="cn-step"><button type="button" data-pd="${k}" aria-label="One less">−</button><b>${q}</b><button type="button" data-pi="${k}" aria-label="One more">+</button></span><b>${rupees(i.price_now * q)}</b></div>`; }).join('') || '<p class="muted small">Tap items to add them.</p>';
       document.getElementById('post').textContent = rupees(t); const pb = document.getElementById('posbar'); pb.hidden = !n(); pb.textContent = `${n()} item${n() === 1 ? '' : 's'} · ${rupees(t)} · Go to bill ↓`; document.getElementById('poscharge').disabled = posBusy || !n() || !p.open; document.getElementById('poscharge').textContent = n() ? `Charge ${rupees(t)} & send to kitchen` : 'Charge & send to kitchen';
-      document.getElementById('postab').hidden = f.svc.value !== 'dine_in'; const cash = f.pm.value === 'cash'; document.getElementById('poscash').hidden = !cash; document.getElementById('posupi').hidden = cash;
+      document.getElementById('postab').hidden = f.svc.value !== 'dine_in'; const del = f.svc.value === 'delivery'; document.getElementById('posdel').hidden = !del; document.getElementById('posfee').hidden = !del || !p.delivery_fee_paise;
+      for (const k of ['d_name', 'd_phone', 'a_block', 'a_room']) f[k].required = del; const cash = f.pm.value === 'cash'; document.getElementById('poscash').hidden = !cash; document.getElementById('posupi').hidden = cash;
       const notes = [...new Set([t, Math.ceil(t / 5000) * 5000, Math.ceil(t / 10000) * 10000, Math.ceil(t / 50000) * 50000])].filter(x => x >= t && x > 0).slice(0, 4);
       document.getElementById('posqk').innerHTML = t ? notes.map(x => `<button type="button" class="tab" data-tq="${x / 100}">${rupees(x)}</button>`).join('') : '';
       const got = f.tendered.value === '' ? t : Math.round(Number(f.tendered.value) * 100), ch = document.getElementById('posch');
@@ -551,7 +559,8 @@ export async function canteenPage(main, { sa }) {
     const upiConfirm = amount => upiCheck(amount, p.upi_id);
     f.onsubmit = async e => { e.preventDefault(); if (posBusy) return; posBusy = true; const err = document.getElementById('poserr'), btn = document.getElementById('poscharge'); err.textContent = ''; btn.disabled = true;
       let force = false;
-      const sell = (frc, dry) => api('/canteen/pos', { method: 'POST', body: { items: Object.entries(posCart).map(([id, qty]) => ({ id, qty })), pay_mode: f.pm.value, tendered: f.tendered.value, upi_ref: f.pm.value === 'upi' ? f.dataset.ref || '' : '', expect_paise: tot(), name: f.name.value, note: f.note.value, service: f.svc.value, table_no: f.table_no.value, force_stock: frc, dry } });
+      const sell = (frc, dry) => api('/canteen/pos', { method: 'POST', body: { items: Object.entries(posCart).map(([id, qty]) => ({ id, qty })), pay_mode: f.pm.value, tendered: f.tendered.value, upi_ref: f.pm.value === 'upi' ? f.dataset.ref || '' : '', expect_paise: tot(), name: f.svc.value === 'delivery' ? f.d_name.value : f.name.value, phone: f.svc.value === 'delivery' ? f.d_phone.value : '', note: f.note.value, service: f.svc.value, table_no: f.table_no.value,
+        addr: f.svc.value === 'delivery' ? { block: f.a_block.value.trim(), floor: f.a_floor.value, room: f.a_room.value.trim(), landmark: f.a_landmark.value.trim(), other: !p.blocks?.length } : undefined, force_stock: frc, dry } });
       if (f.pm.value === 'upi') { // menu, prices and stock checked before the customer pays; then the money; then the bill
         try { await sell(false, true).catch(async er => { if (er.code === 'LOW_STOCK' && confirm(er.message)) { force = true; return sell(true, true); } throw er; }); }
         catch (er) { posBusy = false; err.textContent = er.message; btn.disabled = false; if (er.code === 'PRICE_CHANGED') { const keep = posCart; await draw(); posCart = keep; } return; }

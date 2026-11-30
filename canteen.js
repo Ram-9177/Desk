@@ -476,6 +476,13 @@ export function canteen(d) {
   const blocksOf = async tn => { const own = payOf(tn).delivery_blocks; if (own?.length) return own;
     const set = new Set(); for (const r of await all('SELECT form_schema FROM services WHERE tenant_id=? AND is_active=1', tn.id)) { try { (JSON.parse(r.form_schema || '{}').lists?.block || []).forEach(b => b && set.add(String(b).trim())); } catch { /* skip */ } }
     return [...set].sort((a, b) => a.localeCompare(b)); };
+  // a delivery address: Block (from the campus list, or typed when the campus has none / "Other"), floor, room, landmark → { addr, deliverTo }
+  const addrOf = async (tn, a) => { const blocks = await blocksOf(tn);
+    const addr = { block: str(a.block, 60), floor: str(a.floor, 30), room: str(a.room, 40), landmark: str(a.landmark, 80) };
+    if (!addr.block) throw bad('Please pick the block / building');
+    if (blocks.length && !blocks.includes(addr.block) && !a.other) throw bad('We do not deliver to that block. Please pick one from the list.');
+    if (!addr.room) throw bad('Please enter the room or class number');
+    return { addr, deliverTo: [addr.block, addr.floor, 'Room ' + addr.room, addr.landmark && `near ${addr.landmark}`].filter(Boolean).join(', ') }; };
   // unpaid orders past the payment window are cancelled (an order with a UPI reference waits for staff to check it)
   const expire = async tn => { const p = payOf(tn), cut = new Date(Date.now() - p.pay_window_min * 6e4).toISOString();
     await run(`UPDATE canteen_orders SET status='cancelled', closed_at=?, reject_reason='Not paid in time' WHERE tenant_id=? AND status='placed' AND coalesce(pay_status,'unpaid')='unpaid' AND created_at < ?`, now(), tn.id, cut); };
@@ -565,13 +572,8 @@ export function canteen(d) {
     let deliverTo = null, addr = null;
     if (fulfil === 'delivery') {
       const a = b.addr && typeof b.addr === 'object' ? b.addr : null;
-      if (a) { const blocks = await blocksOf(tn);
-        addr = { block: str(a.block, 60), floor: str(a.floor, 30), room: str(a.room, 40), landmark: str(a.landmark, 80) };
-        if (!addr.block) throw bad('Please pick your block / building');
-        if (blocks.length && !blocks.includes(addr.block) && !a.other) throw bad('We do not deliver to that block. Please pick one from the list.');
-        if (!addr.room) throw bad('Please enter your room or class number');
-        deliverTo = [addr.block, addr.floor, 'Room ' + addr.room, addr.landmark && `near ${addr.landmark}`].filter(Boolean).join(', ');
-      } else { deliverTo = str(b.deliver_to, 120); if (deliverTo.length < 3) throw bad('Please say where to deliver (block, floor, room)'); }
+      if (a) ({ addr, deliverTo } = await addrOf(tn, a));
+      else { deliverTo = str(b.deliver_to, 120); if (deliverTo.length < 3) throw bad('Please say where to deliver (block, floor, room)'); }
     }
     if (fulfil === 'delivery' && !str(b.phone, 20)) throw bad('Please give a phone number so the delivery person can reach you');
     if (fulfil === 'delivery' && mode === 'cash' && !pay.delivery_cash) throw bad('Delivery orders are paid by UPI. Please choose UPI, or pick up at the counter to pay cash.');
@@ -1017,19 +1019,23 @@ export function canteen(d) {
     return pub(n);
   }));
 
-  // ---- the counter (POS): a walk-in customer pays in person, the order goes straight to the kitchen ----
+  // ---- the counter (POS): a customer pays in person (walk-in, or a delivery taken at the counter / by phone), the order goes straight to the kitchen ----
   // a walk-in paying by UPI: a QR for the exact bill, shown on the counter screen; the order is made only after the cashier sees the money
   S.get('/canteen/pos/upi.svg', async (req, res, next) => { try { const a = await needCan(req, 'pos', 'pay'), p = payOf(a.tenant), amt = Math.round(Number(req.query.amount));
     if (!p.upi_id) throw bad('UPI is not set up for this canteen'); if (!(amt > 0 && amt <= 10000000)) throw bad('Amount needed');
     const link = `upi://pay?${new URLSearchParams({ pa: p.upi_id, pn: p.upi_name || canteenName(a.tenant), am: (amt / 100).toFixed(2), cu: 'INR', tn: `${canteenName(a.tenant)} counter bill` })}`;
     res.set({ 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }).send(await qrSvg(link)); } catch (e) { next(e); } });
   S.get('/canteen/pos', wrap(async req => { const a = await needCan(req, 'pos'), p = payOf(a.tenant);
-    return { name: canteenName(a.tenant), open: isOpen(a.tenant), upi: !!p.upi_id, upi_id: p.upi_id, cash: true, print: printCfg(p), left: await portionsLeft(req.tenantId), ...(await menuOf(req.tenantId)) }; }));
+    return { name: canteenName(a.tenant), open: isOpen(a.tenant), upi: true, upi_id: p.upi_id, cash: true, blocks: await blocksOf(a.tenant), floors: FLOORS, delivery_fee_paise: Math.round(p.delivery_fee * 100), print: printCfg(p), left: await portionsLeft(req.tenantId), ...(await menuOf(req.tenantId)) }; }));
   S.post('/canteen/pos', wrap(async req => { const a = await needCan(req, 'pos'), tn = a.tenant, b = req.body;
     if (!isOpen(tn)) throw bad('Open the canteen for the day first');
     const mode = b.pay_mode === 'upi' ? 'upi' : 'cash', lines = Array.isArray(b.items) ? b.items.slice(0, MAX_LINES + 1) : [];
     if (!lines.length) throw bad('Add at least one item'); if (lines.length > MAX_LINES) throw bad('Too many different items in one bill');
-    if (mode === 'upi' && !payOf(tn).upi_id) throw bad('UPI is not set up for this canteen');
+    // walk-in (takeaway / dine in): no address. Delivery (e.g. a phone order): the address and a phone number for the delivery person
+    const service = ['dine_in', 'delivery'].includes(b.service) ? b.service : 'takeaway', del = service === 'delivery';
+    let addr = null, deliverTo = null;
+    if (del) { ({ addr, deliverTo } = await addrOf(tn, b.addr && typeof b.addr === 'object' ? b.addr : {}));
+      if (!str(b.name, 80)) throw bad('Enter the customer\'s name for the delivery'); if (!str(b.phone, 20)) throw bad('Enter a phone number so the delivery person can reach the customer'); }
     const rows = await all(`SELECT * FROM canteen_items WHERE tenant_id=? AND id = ANY(?::text[])`, tn.id, [...new Set(lines.map(l => String(l.id)))]), cats = await all('SELECT id, name FROM canteen_categories WHERE tenant_id=?', tn.id), out = [];
     for (const l of lines) { const it = rows.find(r => r.id === String(l.id)), qty = Math.floor(Number(l.qty));
       if (!it || !it.active) throw bad('An item is no longer on the menu. Please refresh.');
@@ -1038,7 +1044,7 @@ export function canteen(d) {
       const prev = out.find(x => x.id === it.id); if (prev) { prev.qty = Math.min(99, prev.qty + qty); continue; }
       const d = dealOf(it), cat = cats.find(c => c.id === it.category_id)?.name || null;
       out.push({ id: it.id, name: it.name, price_paise: priceNow(it), qty, ...(it.image_key ? { img: imgUrl(it.image_key) } : {}), ...(d ? { mrp_paise: it.price_paise, deal: d.kind, pct: d.pct } : {}), ...(cat ? { category: cat } : {}) }); }
-    const total = out.reduce((s, x) => s + x.price_paise * x.qty, 0);
+    const fee = del ? Math.round(payOf(tn).delivery_fee * 100) : 0, total = out.reduce((s, x) => s + x.price_paise * x.qty, 0) + fee;
     if (b.expect_paise != null && Number(b.expect_paise) !== total) throw new HttpErr(409, 'PRICE_CHANGED', `Prices changed (a deal ended or a price was edited). The bill is now ${rupees(total)}: check it with the customer and charge again.`);
     if (!b.force_stock) { const need = await needsOf(tn.id, out), short = [];
       for (const [inv, e] of need) { const it = await one('SELECT name, unit, qty FROM canteen_inv_items WHERE id=? AND active=1', inv); if (it && it.qty + 1e-9 < e.qty) short.push(`${it.name}: ${r3(it.qty)} ${it.unit} left, ${e.for.join(', ')} needs ${e.qty}`); }
@@ -1054,8 +1060,8 @@ export function canteen(d) {
       const n = await nextToken(tn.id, day);
       const o = { id: uid(), tenant_id: tn.id, day, token_no: n, view_key: crypto.randomBytes(12).toString('base64url'), device_hash: null, email: '', name: str(b.name, 80) || 'Walk-in',
         phone: str(b.phone, 20) || null, note: str(b.note, 200) || null, items: JSON.stringify(out), total_paise: total, status: 'accepted', created_at: t, accepted_at: t,
-        pay_mode: mode, pay_status: 'paid', paid_at: t, paid_by: req.user.id, upi_ref: ref, fulfil: 'pickup', channel: 'counter', cash_tendered_paise: tendered, handled_by: req.user.id,
-        service: b.service === 'dine_in' ? 'dine_in' : 'takeaway', table_no: b.service === 'dine_in' ? str(b.table_no, 10) || null : null };
+        pay_mode: mode, pay_status: 'paid', paid_at: t, paid_by: req.user.id, upi_ref: ref, fulfil: del ? 'delivery' : 'pickup', channel: 'counter', cash_tendered_paise: tendered, handled_by: req.user.id,
+        service, table_no: service === 'dine_in' ? str(b.table_no, 10) || null : null, deliver_to: deliverTo, deliver_addr: addr ? JSON.stringify(addr) : null, delivery_fee_paise: fee };
       try { await run(`INSERT INTO canteen_orders (${Object.keys(o).join(',')}) VALUES (${Object.keys(o).map(() => '?').join(',')})`, ...Object.values(o)); }
       catch (e) { if (e.code !== '23505') throw e; if (/upi/.test(e.constraint || '')) throw bad('That UPI reference is already used on another order'); continue; }
       o.bill_no = await giveBill(tn.id, o.id); await stockOut(tn.id, o, req.user);
