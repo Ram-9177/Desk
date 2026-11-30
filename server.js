@@ -1216,7 +1216,9 @@ S.post('/tenants', role('super_admin'), wrap(async req => {
   const t = await insert('tenants', { id: uid(), org_id: await orgFor(b, code, String(b.name).trim()), code: b.code.toUpperCase(), name: b.name, slug: b.slug.toLowerCase(), timezone: b.timezone || 'Asia/Kolkata',
     show_provider_contact: b.show_provider_contact === false ? 0 : 1, reopen_window_days: Number(b.reopen_window_days) || 7, is_active: 1 });
   for (const [p, h] of Object.entries(DEFAULT_HOURS)) await insert('sla_policies', { id: uid(), tenant_id: t.id, service_id: null, priority: p, target_hours: h });
-  await audit({ user: req.user, tenantId: t.id }, 'tenant.create', 'tenant', t.id, b); return t; // in the new campus's own log, not the one that happens to be selected
+  await audit({ user: req.user, tenantId: t.id }, 'tenant.create', 'tenant', t.id, b);
+  if (b.copy_from && Array.isArray(b.service_ids) && b.service_ids.length) await copyDepts(req, b.copy_from, t.id, b.service_ids); // a new campus reusing another campus's departments
+  return t; // (logged in the new campus's own log, not the one that happens to be selected)
 }));
 S.patch('/tenants/:id', role('super_admin'), wrap(async req => {
   const b = req.body, t = await one('SELECT * FROM tenants WHERE id=?', req.params.id); if (!t) throw notFound();
@@ -1369,6 +1371,7 @@ S.get('/services', wrap(async req => Promise.all((await all('SELECT * FROM servi
   .map(async s => ({ ...s, form_schema: JSON.parse(s.form_schema), members: await providersFor(req.tenantId, s.id),
     queue: await one('SELECT count(*)::int waiting, min(queue_day) next_day FROM tickets WHERE service_id=? AND queued=1', s.id),
     escalation_users: await escalationOfficers(s.id),
+    linked: (await one(`SELECT string_agg(t.code, ', ' ORDER BY t.code) c FROM services x JOIN tenants t ON t.id=x.tenant_id WHERE x.dept_key=? AND x.id<>? AND ${SAME_ORG('x.tenant_id')}`, s.dept_key || s.id, s.id, req.tenantId))?.c || '', // the same department on other campuses
     escalation_user: s.escalation_user_id ? await one('SELECT id, name FROM users WHERE id=? AND is_active=1', s.escalation_user_id) || null : null,
     sla: Object.fromEntries((await all('SELECT priority,target_hours FROM sla_policies WHERE tenant_id=? AND service_id=?', req.tenantId, s.id)).map(x => [x.priority, x.target_hours])) })))));
 // One Food team per campus: the two cards, the kitchen dashboard and the food reports all belong to "the" Food team
@@ -1407,8 +1410,35 @@ S.patch('/services/:id', may('services'), wrap(async req => {
     await run('DELETE FROM sla_policies WHERE tenant_id=? AND service_id=? AND priority=?', req.tenantId, s.id, p);
     if (Number(b.sla[p]) > 0) await insert('sla_policies', { id: uid(), tenant_id: req.tenantId, service_id: s.id, priority: p, target_hours: Number(b.sla[p]) });
   }
+  // a reused department: also give its copies on the tenant's other campuses the new name, description and form
+  // (their people, SLA targets, hours and escalation stay each campus's own); super admin only
+  if (b.sync_linked && req.user.role === 'super_admin') { const n = await one('SELECT name, description, form_schema FROM services WHERE id=?', s.id);
+    await run(`UPDATE services SET name=?, description=?, form_schema=? WHERE dept_key=? AND id<>? AND ${SAME_ORG('tenant_id')}`, n.name, n.description, n.form_schema, s.dept_key || s.id, s.id, req.tenantId); }
   await audit(req, 'service.update', 'service', s.id, b); return { ok: true };
 }));
+// Reuse departments of another campus of the same tenant (super admin): each with its sub-teams, form, SLA targets, hours,
+// daily cap and escalation timing, linked to the original by its dept_key. Not copied: the people, the escalation person, notices.
+async function copyDepts(req, fromId, toId, ids) {
+  if (req.user.role !== 'super_admin') throw forbid();
+  if (!fromId || fromId === toId || !await sameOrg(fromId, toId)) throw bad('Pick another campus of the same tenant to reuse departments from');
+  const want = [...new Set(Array.isArray(ids) ? ids.map(String) : [])]; if (!want.length) throw bad('Pick the departments to reuse');
+  const tops = await all('SELECT * FROM services WHERE tenant_id=? AND id = ANY(?::text[]) AND parent_id IS NULL', fromId, want);
+  if (tops.length !== want.length) throw bad('Pick main departments of that campus (their sub-teams come with them)');
+  const subs = await all('SELECT * FROM services WHERE tenant_id=? AND parent_id = ANY(?::text[])', fromId, tops.map(t => t.id)), list = [...tops, ...subs];
+  const taken = await all('SELECT code FROM services WHERE tenant_id=? AND code = ANY(?::text[])', toId, list.map(x => x.code));
+  if (taken.length) throw new HttpErr(409, 'CONFLICT', `This campus already has ${taken.map(x => x.code).join(', ')}. Rename or remove it there first.`);
+  const food = list.find(x => isFood(JSON.parse(x.form_schema || '{}')) && x.is_active);
+  if (food && await one(`SELECT 1 FROM services WHERE tenant_id=? AND is_active=1 AND form_schema::jsonb->>'form_type'='food'`, toId)) throw bad(`This campus already has a Food team, so ${food.name} can't be added`);
+  const made = [], map = {};
+  await tx(async () => { for (const x of list) { const id = uid(); map[x.id] = id;
+    made.push(await insert('services', { id, tenant_id: toId, code: x.code, name: x.name, description: x.description, form_schema: x.form_schema, is_active: x.is_active, sort_order: x.sort_order,
+      escalation_user_id: null, daily_cap: x.daily_cap, parent_id: x.parent_id ? map[x.parent_id] : null, escalate_after_hours: x.escalate_after_hours, work_start: x.work_start, work_end: x.work_end,
+      work_days: x.work_days, escalate_holds: x.escalate_holds, dept_key: x.dept_key || x.id }));
+    for (const p of await all('SELECT priority, target_hours FROM sla_policies WHERE service_id=?', x.id)) await insert('sla_policies', { id: uid(), tenant_id: toId, service_id: id, priority: p.priority, target_hours: p.target_hours }); } });
+  await audit({ user: req.user, tenantId: toId }, 'service.reuse', 'service', null, { from: fromId, codes: list.map(x => x.code) });
+  return made;
+}
+S.post('/services/copy', wrap(async req => await copyDepts(req, req.body.from_tenant, req.tenantId, req.body.service_ids)));
 // Delete a team for good: only when it never had a ticket and has no sub-teams (otherwise deactivate it, which keeps its history)
 S.delete('/services/:id', may('services'), wrap(async req => {
   const s = await one('SELECT * FROM services WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!s) throw notFound();

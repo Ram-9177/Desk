@@ -650,7 +650,7 @@ async function shell(active, render, title) {
   // a campus admin sees only the features the super admin left on for them (People → Edit → Features); providers keep their screens
   const f = k => admin && canUse(u, k), mine = k => !admin || canUse(u, k);
   const all = [['c', 'Home', 'home'], ['c/new', 'New ticket', 'plus'], S.foodOk && ['c/food', 'Food scores', 'utensils'], S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'], S.mailOk && ['c/mail', 'AI Mail', 'mail'], S.leadsOk && ['c/leads', 'Leads', 'phone'], f('attention') && ['c/attention', 'Attention', 'bell'], mine('reports') && ['c/reports', 'Reports', 'chart'], mine('notices') && (campusOn(tenantObj(), 'notices') || campusOn(tenantObj(), 'policies')) && ['c/notices', campusOn(tenantObj(), 'notices') ? 'Notices' : 'Policies', 'notice'], f('services') && ['c/services', 'Services', 'grid'],
-    f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants', 'building']].filter(Boolean);
+    f('sla') && ['c/sla', 'SLA & points', 'clock'], f('email') && ['c/email', 'Desk emails', 'mail'], f('people') && ['c/users', 'People', 'users'], f('audit') && ['c/audit', 'Audit', 'shield'], sa && ['c/tenants', 'Tenants & campuses', 'building']].filter(Boolean);
   if (S.canteenOnly || S.leadsOnly) { const only = [S.canteenOnly && ['c/canteen', 'Canteen', 'utensils'], S.leadsOk && S.leadsOnly && ['c/leads', 'Leads', 'phone']].filter(Boolean); all.splice(0, all.length, ...only);
     if (![...only.map(n => n[0]), 'c/me'].includes(active) || title === 'Ticket') return location.replace('#/' + only[0][0]); } // canteen staff and tele-callers with no ticket team: that is their desk
   // a screen typed into the address bar that this role does not have (Tenants for a campus admin, People for a provider) goes Home instead of showing a half-page
@@ -1223,7 +1223,7 @@ async function services(main) {
   const checked = (f, n) => [...f.querySelectorAll(`[name=${n}]:checked`)].map(x => x.value);
   const members = f => checked(f, 'prov');
   main.innerHTML = `<div class="sechead" style="margin-top:0"><span class="muted small">What requestors see on the portal. Each team needs at least one provider; a team can have sub-teams with their own providers, limit and queue.</span>
-      <button class="btn primary" id="add">${I('plus', 18)} New service</button></div>
+      ${S.me.user.role === 'super_admin' && S.me.tenants.filter(t => t.org_id === tenantObj()?.org_id).length > 1 ? `<button class="btn soft" id="reuse">${I('copy', 18)} Reuse departments</button>` : ''}<button class="btn primary" id="add">${I('plus', 18)} New service</button></div>
     ${svcs.filter(s => !s.parent_id).flatMap(s => [s, ...svcs.filter(x => x.parent_id === s.id)]).concat(svcs.filter(s => s.parent_id && !svcs.some(x => x.id === s.parent_id))).map((s, i) => `<div class="svc ${s.is_active ? '' : 'dim'}" style="cursor:default${s.parent_id ? ';margin-left:28px;width:calc(100% - 28px);box-sizing:border-box;border-left:3px solid var(--amber)' : ''}"><span class="chip c${i % 5}">${I(svcIcon(s), 22)}</span>
       <span class="t"><b>${esc(s.name)} <span class="muted small mono">${esc(s.code)}</span> <span class="pill c4">${FORM_TYPES[s.form_schema.form_type] || 'General'}</span>${s.is_active ? '' : ' <span class="pill s-closed">inactive</span>'}</b><span class="muted small">${esc(s.description || '')}</span><br>
       ${s.members.map(m => `<span class="plate">${esc(m.name)}</span>`).join('') || '<span class="pill s-rejected" style="margin-top:6px">No provider assigned</span>'}
@@ -1235,6 +1235,13 @@ async function services(main) {
     <p class="muted small">Working hours, default targets and hold reasons are under <a href="#/c/sla">SLA &amp; points</a>.</p>
     <p class="muted small">QR link for one service: ${location.origin}${location.pathname}#/d/${tenantObj().slug}?service=CODE</p>`;
   const qHead = `<b style="display:block;margin-top:20px">Questions on the form</b><div class="muted small">Extra questions for this service. Requestors always give their own details, the location and a subject first. Tick Required for questions people must answer. A dropdown option called Other lets people type their own answer.</div><div id="fb"></div>`;
+  // reuse departments made on another campus of this tenant: copies of their forms, SLA and sub-teams; this campus picks its own people
+  if ($('#reuse')) $('#reuse').onclick = () => { const others = S.me.tenants.filter(t => t.org_id === tenantObj()?.org_id && t.id !== S.tenant);
+    const d = dlg(`<h2>Reuse departments</h2><p class="muted small" style="margin-top:0">Copy departments from another campus of ${esc(tenantObj()?.org_name || 'this tenant')} to ${esc(tenantObj()?.name || 'this campus')}.</p>
+      <label>From</label><select name="from"><option value="">Pick a campus</option>${others.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select><div id="dpk"></div>`,
+      async f => { const ids = [...f.querySelectorAll('[name=dsv]:checked')].map(x => x.value); if (!ids.length) throw new Error('Pick at least one department');
+        const made = await api('/services/copy', { method: 'POST', body: { from_tenant: f.from.value, service_ids: ids } }); toast(`${made.length} added: now pick their people`); services(main); }, 'Reuse');
+    d.querySelector('[name=from]').onchange = e => deptPicker(d.querySelector('#dpk'), e.target.value, svcs.map(x => x.code)); };
   $('#add').onclick = () => { let fb; const d = dlg(`<h2>New service</h2>${fields()}${slaBox()}${qHead}`, async f => {
     const s = await api('/services', { method: 'POST', body: { sla: Object.fromEntries(PRIORITIES.map(p => [p, f.elements['sla_' + p].value])), code: f.elements.code.value, name: f.elements.name.value, description: f.elements.description.value, escalation_user_ids: checked(f, 'escs'), parent_id: f.elements.parent_id.value || null, daily_cap: f.elements.daily_cap.value, escalate_after_hours: f.elements.escalate_after_hours.value, form_schema: { fields: fb.get(), icon: f.elements.icon.value, ...typeOf(f) } } });
     if (members(f).length) await api(`/services/${s.id}/members`, { method: 'PUT', body: { user_ids: members(f) } });
@@ -1257,9 +1264,10 @@ async function services(main) {
     const s = svcs.find(x => x.id === b.dataset.e), { icon, ...schema } = s.form_schema;
     let fb; const d = dlg(`<h2>Edit ${esc(s.name)}</h2>${fields(s)}${qHead}
       ${slaBox(s)}
-      <label style="font-weight:400"><input type="checkbox" name="is_active" ${s.is_active ? 'checked' : ''}> Active (shown on the portal)</label>`,
+      <label style="font-weight:400"><input type="checkbox" name="is_active" ${s.is_active ? 'checked' : ''}> Active (shown on the portal)</label>
+      ${s.linked && S.me.user.role === 'super_admin' ? `<label style="font-weight:400"><input type="checkbox" name="sync_linked"> Also give the same name, description and form to this department on ${esc(s.linked)} <small>(their people, SLA and hours stay their own)</small></label>` : ''}`,
       async f => {
-        await api(`/services/${s.id}`, { method: 'PATCH', body: { name: f.elements.name.value, description: f.elements.description.value, escalation_user_ids: checked(f, 'escs'), parent_id: f.elements.parent_id.value || null, daily_cap: f.elements.daily_cap.value, escalate_after_hours: f.elements.escalate_after_hours.value, form_schema: { fields: fb.get(), icon: f.elements.icon.value, ...typeOf(f) },
+        await api(`/services/${s.id}`, { method: 'PATCH', body: { sync_linked: !!f.elements.sync_linked?.checked, name: f.elements.name.value, description: f.elements.description.value, escalation_user_ids: checked(f, 'escs'), parent_id: f.elements.parent_id.value || null, daily_cap: f.elements.daily_cap.value, escalate_after_hours: f.elements.escalate_after_hours.value, form_schema: { fields: fb.get(), icon: f.elements.icon.value, ...typeOf(f) },
           is_active: f.elements.is_active.checked ? 1 : 0, sla: Object.fromEntries(PRIORITIES.map(p => [p, f.elements['sla_' + p].value])) } });
         await api(`/services/${s.id}/members`, { method: 'PUT', body: { user_ids: members(f) } }); toast('Saved'); services(main); });
     d.style.maxWidth = '680px'; wireType(d); fb = formBuilder(d.querySelector('#fb'), schema.fields);
@@ -1471,19 +1479,37 @@ async function auditPage(main) {
 }
 
 async function tenants(main) {
-  const list = (await api('/me')).tenants; S.me.tenants = list;
+  // Tenants (organisations) and their campuses. People of a tenant can be put on teams in any of its campuses.
+  const [orgs, me] = await Promise.all([api('/orgs'), api('/me')]); S.me.tenants = me.tenants; const list = me.tenants;
   const featCell = t => { const off = campusOff(t); return off.length ? `<span class="pill p-medium" title="Switched off: ${esc(CAMPUS_FEATURES.filter(f => off.includes(f[0])).map(f => f[1]).join(', '))}">${CAMPUS_FEATURES.length - off.length} of ${CAMPUS_FEATURES.length} on</span>` : '<span class="pill p-low">All on</span>'; };
-  main.innerHTML = `<p><button class="btn primary" id="add">+ New tenant</button></p><div class="tblbox keep tn-tbl"><table><tr><th>Code</th><th>Name</th><th>Portal</th><th>Reopen days</th><th>Features</th><th></th></tr>
-    ${list.map(t => `<tr class="${t.is_active ? '' : 'dim'}"><td class="mono">${esc(t.code)}</td><td>${esc(t.name)}</td><td><a href="#/d/${t.slug}" target="_blank">/d/${esc(t.slug)}</a></td><td>${t.reopen_window_days}</td>
-    <td>${featCell(t)}</td><td style="white-space:nowrap"><button class="btn soft" data-feat="${t.id}">${I('settings', 15)} Features</button> <button class="btn" data-t="${t.id}" data-a="${t.is_active ? 0 : 1}">${t.is_active ? 'Deactivate' : 'Activate'}</button></td></tr>`).join('')}</table></div>
-    <p class="muted">To add a campus admin, switch to the campus (top right), then People → Add person → Campus admin.</p>
+  const campusRows = cs => cs.map(t => `<tr class="${t.is_active ? '' : 'dim'}"><td class="mono">${esc(t.code)}</td><td>${esc(t.name)}</td><td><a href="#/d/${t.slug}" target="_blank">/d/${esc(t.slug)}</a></td><td>${t.reopen_window_days}</td>
+    <td>${featCell(t)}</td><td style="white-space:nowrap"><button class="btn soft" data-feat="${t.id}">${I('settings', 15)} Features</button> ${orgs.length > 1 ? `<button class="btn" data-move="${t.id}">Move</button> ` : ''}<button class="btn" data-t="${t.id}" data-a="${t.is_active ? 0 : 1}">${t.is_active ? 'Deactivate' : 'Activate'}</button></td></tr>`).join('');
+  main.innerHTML = `<p class="muted" style="margin-top:0">A <b>tenant</b> is an organisation; its <b>campuses</b> each have their own portal, departments, campus admins and reports. The people of a tenant can be put on teams in any of its campuses.</p>
+    <p><button class="btn primary" id="addorg">+ New tenant</button></p>
+    ${orgs.map(o => `<div class="card tn-org"><div class="tn-orgh"><div><b>${esc(o.name)}</b> <span class="mono muted small">${esc(o.code)}</span><div class="muted small">${o.campuses.length} campus${o.campuses.length === 1 ? '' : 'es'}</div></div>
+      <span class="sp"></span><button class="btn soft" data-ren="${o.id}">Rename</button><button class="btn primary" data-addc="${o.id}">+ New campus</button></div>
+      ${o.campuses.length ? `<div class="tblbox keep tn-tbl"><table><tr><th>Code</th><th>Name</th><th>Portal</th><th>Reopen days</th><th>Features</th><th></th></tr>${campusRows(o.campuses)}</table></div>` : '<p class="muted small">No campuses yet.</p>'}</div>`).join('')}
+    <p class="muted">To add a campus admin, switch to the campus (top right), then People → Add person → Campus admin. To reuse a campus's departments on another, use New campus, or Services → Reuse departments.</p>
     <div class="card"><b>Same-day duplicate reports</b><div class="muted small">When people report the same problem at the same place on the same day, later reports join the first ticket.</div>
       <label>When a report matches today's ticket</label><select id="mm"><option value="silent">Add it to that ticket automatically</option><option value="confirm">Ask the person "Same issue?" first</option></select></div>`;
   api('/merge-mode').then(m => { $('#mm').value = m.mode; });
   $('#mm').onchange = async e => { try { await api('/merge-mode', { method: 'PUT', body: { mode: e.target.value } }); toast('Saved'); } catch (er) { toast(er.message); } };
-  $('#add').onclick = () => dlg(`<h2>New tenant</h2><label>Code</label><input name="code" required placeholder="SMRU"><label>Name</label><input name="name" required>
-    <label>Slug (URL)</label><input name="slug" required placeholder="smru"><label>Reopen window days</label><input name="reopen_window_days" type="number" value="7">`,
-    async f => { const t = await api('/tenants', { method: 'POST', body: formVals(f) }); S.tenant = t.id; S.me = null; route(); });
+  $('#addorg').onclick = () => dlg(`<h2>New tenant</h2><p class="muted small" style="margin-top:0">An organisation, e.g. a university. Add its campuses next.</p><label>Code</label><input name="code" required placeholder="SMRU" maxlength="10"><label>Name</label><input name="name" required placeholder="St. Mary's Rehabilitation University">`,
+    async f => { await api('/orgs', { method: 'POST', body: formVals(f) }); toast('Tenant added'); tenants(main); });
+  main.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => { const o = orgs.find(x => x.id === b.dataset.ren);
+    dlg(`<h2>Rename tenant</h2><label>Name</label><input name="name" required value="${esc(o.name)}">`, async f => { await api('/orgs/' + o.id, { method: 'PATCH', body: formVals(f) }); toast('Saved'); tenants(main); }); });
+  // a new campus in a tenant, optionally starting with departments reused from one of its campuses (their people are picked per campus)
+  main.querySelectorAll('[data-addc]').forEach(b => b.onclick = () => { const o = orgs.find(x => x.id === b.dataset.addc);
+    const d = dlg(`<h2>New campus · ${esc(o.name)}</h2><label>Code</label><input name="code" required placeholder="HYD" maxlength="10"><label>Name</label><input name="name" required placeholder="${esc(o.name)} - Hyderabad">
+      <label>Slug (URL)</label><input name="slug" required placeholder="hyd"><label>Reopen window days</label><input name="reopen_window_days" type="number" value="7">
+      ${o.campuses.length ? `<label>Departments</label><select name="copy_from"><option value="">Start empty</option>${o.campuses.map(c => `<option value="${c.id}">Reuse from ${esc(c.name)}</option>`).join('')}</select><div id="dpk"></div>` : ''}`,
+      async f => { const ids = [...f.querySelectorAll('[name=dsv]:checked')].map(x => x.value), v = formVals(f);
+        const t = await api('/tenants', { method: 'POST', body: { code: v.code, name: v.name, slug: v.slug, reopen_window_days: v.reopen_window_days, org_id: o.id, ...(v.copy_from && ids.length ? { copy_from: v.copy_from, service_ids: ids } : {}) } });
+        toast(ids.length ? `Campus added with ${ids.length} department${ids.length === 1 ? '' : 's'}: pick their people under Services` : 'Campus added'); S.tenant = t.id; S.me = null; route(); }, 'Add campus');
+    const cf = d.querySelector('[name=copy_from]'); if (cf) cf.onchange = () => deptPicker(d.querySelector('#dpk'), cf.value); });
+  main.querySelectorAll('[data-move]').forEach(b => b.onclick = () => { const t = list.find(x => x.id === b.dataset.move);
+    dlg(`<h2>Move ${esc(t.name)}</h2><p class="muted small" style="margin-top:0">The campus and the people whose home campus it is move to the other tenant.</p><label>Tenant</label><select name="org_id">${orgs.map(o => `<option value="${o.id}" ${o.id === t.org_id ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select>`,
+      async f => { await api('/tenants/' + t.id, { method: 'PATCH', body: { org_id: f.org_id.value } }); toast('Moved'); S.me = null; tenants(main); }, 'Move'); });
   main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const off = b.dataset.a === '0', nm = list.find(x => x.id === b.dataset.t)?.name || 'this campus';
     dlg(`<h2>${off ? 'Deactivate' : 'Activate'} ${esc(nm)}?</h2><p class="muted">${off ? 'Its portal closes: nobody can raise or track a ticket there, and its staff cannot work tickets, until you activate it again. Nothing is deleted.' : 'Its portal opens again and its staff can work tickets.'}</p>`,
       async () => { await api('/tenants/' + b.dataset.t, { method: 'PATCH', body: { is_active: Number(b.dataset.a) } }); toast(off ? 'Campus deactivated' : 'Campus activated'); tenants(main); }, off ? 'Deactivate' : 'Activate'); });
@@ -1494,6 +1520,13 @@ async function tenants(main) {
       async f => { const cf = [...f.querySelectorAll('[name=cf]')];
         await api('/tenants/' + t.id, { method: 'PATCH', body: { features_off: cf.filter(x => !x.checked).map(x => x.value), features_on: cf.filter(x => x.checked).map(x => x.value) } });
         toast('Saved for ' + t.name); S.me = null; S.foodFor = S.canteenFor = S.mailFor = null; await route(); }); }); // the Mail tab and the others are asked for again
+}
+// the main departments of a campus as checkboxes (to reuse them on another campus); their sub-teams come with them
+async function deptPicker(box, fromId, taken = []) {
+  if (!fromId) { box.innerHTML = ''; return; } box.innerHTML = '<p class="muted small">Loading…</p>';
+  const svcs = (await api('/services', { tenant: fromId })).filter(x => !x.parent_id);
+  box.innerHTML = svcs.length ? `<div class="svcpick">${svcs.map(x => `<label><input type="checkbox" name="dsv" value="${x.id}" ${taken.includes(x.code) ? 'disabled' : 'checked'}> ${esc(x.name)} <span class="mono muted small">${esc(x.code)}</span>${taken.includes(x.code) ? ' <span class="muted small">(already here)</span>' : ''}</label>`).join('')}</div>
+    <p class="muted small">Copied: form, SLA targets, hours and sub-teams. Not copied: the people and escalation person (pick this campus's own under Services).</p>` : '<p class="muted small">That campus has no departments yet.</p>';
 }
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
