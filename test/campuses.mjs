@@ -39,7 +39,7 @@ const start = async () => {
   for (let i = 0; i < 80; i++) { await sleep(100); try { if ((await fetch(API + '/health')).ok) return; } catch { /* not up yet */ } }
   throw new Error('server did not start\n' + out);
 };
-const stop = () => new Promise(r => { if (!server) return r(); const p = server; server = null; p.on('exit', () => r()); p.kill(); });
+const stop = () => new Promise(r => { if (!server) return r(); const p = server; server = null; if (p.exitCode !== null || p.signalCode) return r(); p.on('exit', () => r()); p.kill(); });
 const login = async (email, password) => (await api('/auth/login', { method: 'POST', body: { email, password } })).data?.token;
 const own = async (email, temp) => { await q('UPDATE users SET must_change_pw=0 WHERE email=?', email); return login(email, temp); };
 
@@ -93,7 +93,7 @@ try {
   await ok('CHE admin still opens CHE', '/tickets', { token: CHI });
 
   sec('4. All my campuses');
-  const raise = async (slug, service_id, subject) => api(`/public/${slug}/tickets`, { method: 'POST', body: { service_id, subject, description: 'Please fix this soon', name: 'Stu Dent', email: `stu${slug}@example.com`, phone: '9000012345', requestor_type: 'student', identifier: 'S1', department: 'Physio' } });
+  const raise = async (slug, service_id, subject) => api(`/public/${slug}/tickets`, { method: 'POST', body: { service_id, subject, description: 'Please fix this soon', name: 'Stu Dent', email: `stu${slug}@example.com`, phone: '9000012345', requestor_type: 'student', identifier: 'S1', department: 'Physio', location: 'Room 1' } });
   const tH = await raise('hyd', elecH.id, 'Fan not working in room 1'), tC = await raise('che', itC.id, 'Wifi down in lab 2');
   check('tickets raised on both campuses', tH.status < 400 && tC.status < 400, `${tH.status} ${tH.error?.message} / ${tC.status} ${tC.error?.message}`);
   const onlyC = await ok('CHE list', '/tickets?status=all', { token: RAVI, tenant: c2.id });

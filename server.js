@@ -130,7 +130,9 @@ const auth = mw(async (req, _res, next) => {
   req.user = u;
   const hdr = req.headers['x-tenant-id'];
   if (u.role === 'super_admin') req.tenantId = hdr || null;
-  else { if (hdr && hdr !== u.tenant_id) return next(forbid()); req.tenantId = u.tenant_id; }
+  // a provider works on any active campus of their tenant (the tenant of their home campus); a campus admin on their own campus
+  else if (hdr && hdr !== u.tenant_id) { if (u.role !== 'provider' || !await one(`SELECT 1 x FROM tenants WHERE id=? AND is_active=1 AND ${SAME_ORG('id')}`, hdr, u.tenant_id)) return next(forbid()); req.tenantId = hdr; }
+  else req.tenantId = u.tenant_id;
   next();
 });
 const needTenant = mw(async (req, _r, next) => next(req.tenantId && await one('SELECT 1 FROM tenants WHERE id=?', req.tenantId) ? undefined : bad('Pick a tenant first')));
@@ -142,6 +144,14 @@ const noFeature = k => new HttpErr(403, 'FORBIDDEN', `${featureName(k)} is turne
 const may = k => (req, _r, next) => next(canUse(req.user, k) ? undefined : req.user.role === 'provider' ? forbid() : noFeature(k));
 // for routes that providers also use: a campus admin without the feature is stopped, providers carry on
 const adminMay = (req, k) => { if (req.user.role === 'tenant_admin' && !canUse(req.user, k)) throw noFeature(k); };
+// the campuses a person works on: their home campus first, then every campus where they are on a team, an escalation
+// person, a lead caller, canteen staff or a mailbox officer (a provider may be put on any campus of their tenant)
+const workOf = async u => { if (!u.tenant_id) return [];
+  const rows = await all(`SELECT tenant_id id FROM service_members WHERE user_id=? UNION SELECT s.tenant_id FROM service_escalations e JOIN services s ON s.id=e.service_id WHERE e.user_id=?
+    UNION SELECT tenant_id FROM lead_callers WHERE user_id=? UNION SELECT tenant_id FROM canteen_managers WHERE user_id=?
+    UNION SELECT c.tenant_id FROM mail.mailbox_officers o JOIN mail.channels c ON c.id=o.channel_id WHERE o.user_id=? OR o.backup_user_id=?`, u.id, u.id, u.id, u.id, u.id, u.id).catch(() => []);
+  const live = new Set((await all(`SELECT id FROM tenants WHERE is_active=1 AND ${SAME_ORG('id')}`, u.tenant_id)).map(r => r.id));
+  return [u.tenant_id, ...new Set(rows.map(r => r.id).filter(id => id !== u.tenant_id && live.has(id)))]; };
 const myServiceIds = async (u, tenantId) => isAdmin(u)
   ? (await all('SELECT id FROM services WHERE tenant_id=?', tenantId)).map(r => r.id)
   : (await all(`SELECT service_id id FROM service_members WHERE tenant_id=? AND user_id=?
@@ -480,7 +490,7 @@ async function sendBriefs(tn, { force } = {}) {
   if (admins.length) { const b = await briefFor(tn, null);
     if (b.any || force) for (const u of admins) await post(u, 'digest_admin', { staff_name: u.name, campus: tn.name, date, count: b.count, open_text: b.open_text, counts: b.counts, ticket_list: b.list }); }
   // service providers: their own team(s) only
-  for (const u of await all(`SELECT DISTINCT u.* FROM users u JOIN service_members m ON m.user_id=u.id WHERE u.tenant_id=? AND u.is_active=1 AND u.role='provider'`, tn.id)) {
+  for (const u of await all(`SELECT DISTINCT u.* FROM users u JOIN service_members m ON m.user_id=u.id WHERE m.tenant_id=? AND u.is_active=1 AND u.role='provider'`, tn.id)) {
     try {
       const sids = await myServiceIds(u, tn.id); if (!sids.length) continue;
       const b = await briefFor(tn, sids); if (!b.count && !force) continue;
@@ -1160,7 +1170,11 @@ const S = express.Router();
 S.use(auth);
 S.get('/me', wrap(async req => {
   const { password_hash, temp_pw_hash, temp_pw_expires, token_v, pw_issued_at, ...u } = req.user; // never a password hash, in any form
-  return { user: u, tenants: u.role === 'super_admin' ? await all('SELECT * FROM tenants ORDER BY name') : await all('SELECT * FROM tenants WHERE id=?', u.tenant_id) };
+  const ORGJ = 'SELECT t.*, o.name org_name, o.code org_code FROM tenants t LEFT JOIN orgs o ON o.id=t.org_id';
+  // a provider sees every active campus of their tenant (and works on the ones in `work`); a campus admin their own campus
+  const tenants = u.role === 'super_admin' ? await all(`${ORGJ} ORDER BY o.name, t.name`) : u.role === 'provider' ? await all(`${ORGJ} WHERE (t.is_active=1 AND ${SAME_ORG('t.id')}) OR t.id=? ORDER BY t.name`, u.tenant_id, u.tenant_id)
+    : await all(`${ORGJ} WHERE t.id=?`, u.tenant_id);
+  return { user: u, tenants, org: u.tenant_id ? await one('SELECT o.* FROM orgs o JOIN tenants t ON t.org_id=o.id WHERE t.id=?', u.tenant_id) || null : null, work: u.role === 'super_admin' ? [] : await workOf(u) };
 }));
 S.post('/me/password', wrap(async req => {
   const pw = String(req.body.password || '');
@@ -1230,17 +1244,25 @@ S.patch('/tenants/:id', role('super_admin'), wrap(async req => {
 S.use(needTenant);
 S.get('/users', may('people'), wrap(async req =>
   await all(`SELECT u.id,u.name,u.email,u.phone,u.role,u.is_active,u.last_login_at,u.must_change_pw,u.perm_off,
-    (SELECT string_agg(s.name, ', ' ORDER BY s.name) FROM service_members m JOIN services s ON s.id=m.service_id WHERE m.user_id=u.id) services
-    FROM users u WHERE u.tenant_id=? ORDER BY u.is_active DESC, u.role DESC, u.name`, req.tenantId)));
+    (SELECT string_agg(s.name, ', ' ORDER BY s.name) FROM service_members m JOIN services s ON s.id=m.service_id WHERE m.user_id=u.id AND m.tenant_id=?) services,
+    (SELECT code FROM tenants h WHERE h.id=u.tenant_id) home_code
+    FROM users u WHERE ${SAME_ORG('u.tenant_id')} AND (u.role='provider' OR u.tenant_id=?) ORDER BY u.is_active DESC, u.role DESC, u.name`, req.tenantId, req.tenantId, req.tenantId)
+  .then(async rows => { const codes = Object.fromEntries((await all('SELECT id, code FROM tenants')).map(t => [t.id, t.code]));
+    for (const r of rows) { r.campuses = (await workOf({ id: r.id, tenant_id: (await one('SELECT tenant_id FROM users WHERE id=?', r.id)).tenant_id })).map(id => codes[id]); r.shared = r.campuses.length > 1; }
+    return rows; })));
 // A staff phone number is shown to requesters (not to students): digits, spaces and hyphens, with an optional + in front
 const staffPhone = v => { const p = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''; if (!/^\+?[0-9][0-9 -]{5,17}[0-9]$/.test(p)) throw bad('Phone: 7 to 15 digits (spaces and hyphens are fine), e.g. 98765 43210'); return p; };
 const tempPw = () => crypto.randomBytes(6).toString('base64url').replace(/[-_]/g, 'x') + Math.floor(10 + Math.random() * 90);
 // a tenant admin manages providers (and edits themselves); only the super admin manages tenant admins
 async function managed(req) {
-  const u = await one('SELECT * FROM users WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!u) throw notFound();
+  const u = await one(`SELECT * FROM users WHERE id=? AND ${SAME_ORG('tenant_id')} AND (role='provider' OR tenant_id=?)`, req.params.id, req.tenantId, req.tenantId); if (!u) throw notFound();
   if (req.user.role !== 'super_admin' && u.role !== 'provider' && u.id !== req.user.id) throw forbid();
   return u;
 }
+// a provider who also works on other campuses of the tenant: only the super admin switches them off, resets their password
+// or changes their email or role (a campus admin takes them off their own campus's teams instead)
+const notShared = async (req, u) => { if (req.user.role === 'super_admin' || u.id === req.user.id) return;
+  if ((await workOf(u)).some(id => id !== req.tenantId)) throw new HttpErr(403, 'FORBIDDEN', `${u.name} also works on other campuses. Ask the super admin to change this; you can take them off your campus's teams.`); };
 S.post('/users', may('people'), wrap(async req => {
   const b = req.body; req_(b.name, 'Name required'); req_(b.email, 'Email required');
   if (typeof b.name !== 'string' || typeof b.email !== 'string') throw bad('Name and email must be text');
@@ -1275,6 +1297,7 @@ S.patch('/users/:id', may('people'), wrap(async req => {
     if (req.user.role !== 'super_admin' || !['provider', 'tenant_admin'].includes(b.role)) throw forbid();
   }
   const email = b.email ? String(b.email).trim() : u.email;
+  if ((b.is_active !== undefined && b.is_active !== u.is_active) || (b.role && b.role !== u.role) || email.toLowerCase() !== u.email.toLowerCase()) await notShared(req, u);
   if (b.email && !isEmail(email)) throw bad('Enter a valid email (one address)');
   if (email.toLowerCase() !== u.email.toLowerCase() && await one('SELECT 1 FROM users WHERE lower(email)=lower(?)', email)) throw new HttpErr(409, 'CONFLICT', 'Email already in use');
   await run('UPDATE users SET name=?, email=?, phone=?, role=?, is_active=? WHERE id=?', String(b.name ?? u.name).trim() || u.name, email, b.phone ?? u.phone, b.role || u.role, b.is_active ?? u.is_active, u.id);
@@ -1289,11 +1312,12 @@ S.patch('/users/:id', may('people'), wrap(async req => {
     await run('UPDATE users SET perm_off=? WHERE id=?', off.length ? JSON.stringify(off) : null, u.id);
   }
   if (b.role === 'provider' && u.role === 'tenant_admin') await run('UPDATE users SET perm_off=NULL WHERE id=?', u.id); // back to provider: nothing to keep
+  if (b.role === 'tenant_admin' && u.role !== 'tenant_admin' && u.tenant_id !== req.tenantId) await run('UPDATE users SET tenant_id=? WHERE id=?', req.tenantId, u.id); // made campus admin of this campus
   if (b.is_active === 0 || (b.role && b.role !== 'provider')) await dropCaller(u.id, b.is_active === 0 ? 'account switched off' : 'no longer a service provider'); // so does a tele-caller's: their open leads go to the others
   await audit(req, 'user.update', 'user', u.id, b); return { ok: true };
 }));
 S.post('/users/:id/reset-password', may('people'), wrap(async req => {
-  const u = await managed(req);
+  const u = await managed(req); await notShared(req, u);
   if (u.id === req.user.id) throw bad('Change your own password from Profile');
   if (!u.is_active) throw bad('Activate this account first');
   const pw = tempPw();
@@ -1306,7 +1330,7 @@ S.post('/users/:id/reset-password', may('people'), wrap(async req => {
 // The escalation person must be an active provider or campus admin of this campus.
 async function escalationUser(req, id) {
   if (!id) return null;
-  if (!await one("SELECT 1 FROM users WHERE id=? AND tenant_id=? AND is_active=1 AND role IN ('provider','tenant_admin')", id, req.tenantId)) throw bad('Pick an escalation person from this campus’s providers');
+  if (!await one(`SELECT 1 FROM users WHERE id=? AND is_active=1 AND ((role='provider' AND ${SAME_ORG('tenant_id')}) OR (role='tenant_admin' AND tenant_id=?))`, id, req.tenantId, req.tenantId)) throw bad('Pick an escalation person from this campus’s providers');
   return id;
 }
 // A sub-team sits under one top-level team of the same campus (one level deep: Maintenance → Electrical)
@@ -1410,7 +1434,7 @@ S.delete('/services/:id', may('services'), wrap(async req => {
 S.put('/services/:id/members', may('services'), wrap(async req => {
   const s = await one('SELECT * FROM services WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!s) throw notFound();
   const ids = [...new Set(req.body.user_ids || [])];
-  for (const id of ids) if (!await one("SELECT 1 FROM users WHERE id=? AND tenant_id=? AND is_active=1 AND role IN ('provider','tenant_admin')", id, req.tenantId)) throw notFound();
+  for (const id of ids) if (!await one(`SELECT 1 FROM users WHERE id=? AND is_active=1 AND ((role='provider' AND ${SAME_ORG('tenant_id')}) OR (role='tenant_admin' AND tenant_id=?))`, id, req.tenantId, req.tenantId)) throw notFound();
   await tx(async () => { await run('DELETE FROM service_members WHERE service_id=?', s.id);
     for (const id of ids) await insert('service_members', { id: uid(), tenant_id: req.tenantId, service_id: s.id, user_id: id, created_at: now() }); });
   await audit(req, 'service.members', 'service', s.id, { user_ids: ids }); return await providersFor(req.tenantId, s.id);
@@ -1550,7 +1574,7 @@ async function staffBot(req, q) {
     return { text: rows.length ? 'Most affected places in the last 7 days:' : 'No tickets with a place in the last 7 days.', items: rows.map(r => ({ title: r.location, sub: `${r.service} · ${r.affected} students · ${r.tickets} ticket${r.tickets === 1 ? '' : 's'}`, href: '#/c/reports' })) }; }
   if (said(q, /workload|load|provider|who has|busy/)) { if (!admin) return { text: 'That one is for admins.', chips };
     const rows = await all(`SELECT u.name, count(t.id)::int open, count(t.id) FILTER (WHERE t.due_at<?)::int late FROM users u JOIN service_members m ON m.user_id=u.id
-      LEFT JOIN tickets t ON t.queued=0 AND t.status IN (${act}) AND (t.service_id=m.service_id OR t.service_id IN (SELECT id FROM services WHERE parent_id=m.service_id)) WHERE u.tenant_id=? AND u.is_active=1 GROUP BY u.name ORDER BY open DESC`, n, ...ACTIVE, tid);
+      LEFT JOIN tickets t ON t.queued=0 AND t.status IN (${act}) AND (t.service_id=m.service_id OR t.service_id IN (SELECT id FROM services WHERE parent_id=m.service_id)) WHERE m.tenant_id=? AND u.is_active=1 GROUP BY u.name ORDER BY open DESC`, n, ...ACTIVE, tid);
     return { text: rows.length ? 'Open tickets in each provider\'s services:' : 'No providers yet.', items: rows.map(r => ({ title: r.name, sub: `${r.open} open${r.late ? ` · ${r.late} overdue` : ''}`, href: '#/c/users' })) }; }
   if (said(q, /summary|today|report|stat|how are we/)) { const day = localDay(tn.timezone || 'Asia/Kolkata');
     const c = await one(`SELECT count(*) FILTER (WHERE t.created_at>=?)::int raised, count(*) FILTER (WHERE t.status='closed' AND t.closed_at>=?)::int closed,
@@ -1621,7 +1645,7 @@ async function fairScores(tid) {
   for (const tm of Object.values(teams)) { const due = tm.tickets.filter(t => t.on !== null);
     tm.onRate = due.length ? due.filter(t => t.on).length / due.length : NONE.onRate; tm.badRate = tm.tickets.length ? tm.bad / tm.tickets.length : 0;
     tm.avgH = tm.hours.size ? [...tm.hours.values()].reduce((a, h) => a + h, 0) / tm.hours.size : 0; }
-  const people = await all(`SELECT u.id, u.name FROM users u WHERE u.tenant_id=? AND u.is_active=1 AND ((u.role='provider' AND NOT EXISTS (SELECT 1 FROM canteen_managers c JOIN tenants ct ON ct.id=c.tenant_id WHERE c.user_id=u.id AND c.tenant_id=u.tenant_id AND ct.canteen_on=1) AND NOT EXISTS (SELECT 1 FROM lead_callers lc JOIN tenants lt ON lt.id=lc.tenant_id WHERE lc.user_id=u.id AND lc.tenant_id=u.tenant_id AND lt.leads_on=1)) OR EXISTS (SELECT 1 FROM service_members m WHERE m.user_id=u.id)) ORDER BY u.name`, tid);
+  const people = await all(`SELECT u.id, u.name FROM users u WHERE (u.tenant_id=? OR EXISTS (SELECT 1 FROM service_members m2 WHERE m2.user_id=u.id AND m2.tenant_id=?)) AND u.is_active=1 AND ((u.role='provider' AND NOT EXISTS (SELECT 1 FROM canteen_managers c JOIN tenants ct ON ct.id=c.tenant_id WHERE c.user_id=u.id AND c.tenant_id=u.tenant_id AND ct.canteen_on=1) AND NOT EXISTS (SELECT 1 FROM lead_callers lc JOIN tenants lt ON lt.id=lc.tenant_id WHERE lc.user_id=u.id AND lc.tenant_id=u.tenant_id AND lt.leads_on=1)) OR EXISTS (SELECT 1 FROM service_members m WHERE m.user_id=u.id)) ORDER BY u.name`, tid, tid);
   const mine = Object.fromEntries(people.map(p => [p.id, []])); for (const t of win) mine[t.closed_by]?.push(t);
   // the team shown beside a name: where they closed most tickets (equal: by name), else the first team they are in
   const firstSvc = Object.fromEntries((await all(`SELECT DISTINCT ON (m.user_id) m.user_id, s.id, s.name FROM service_members m JOIN services s ON s.id=m.service_id WHERE m.tenant_id=? ORDER BY m.user_id, s.name, s.id`, tid)).map(r => [r.user_id, r]));
@@ -1720,16 +1744,16 @@ S.get('/points', wrap(async req => ({
   me: (await one('SELECT coalesce(sum(points),0) total FROM provider_points WHERE tenant_id=? AND user_id=?', req.tenantId, req.user.id)).total,
   history: await all(`SELECT p.points, p.reason, p.created_at, t.ticket_no, t.id ticket_id FROM provider_points p LEFT JOIN tickets t ON t.id=p.ticket_id
     WHERE p.tenant_id=? AND p.user_id=? ORDER BY p.created_at DESC LIMIT 15`, req.tenantId, req.user.id),
-  leaderboard: await all(`SELECT u.id, u.name, coalesce((SELECT sum(points) FROM provider_points p WHERE p.user_id=u.id AND p.tenant_id=u.tenant_id),0) points,
+  leaderboard: await all(`SELECT u.id, u.name, coalesce((SELECT sum(points) FROM provider_points p WHERE p.user_id=u.id AND p.tenant_id=?),0) points,
       (SELECT count(*) FROM tickets t WHERE t.closed_by=u.id AND t.status='closed') closed,
       (SELECT round(100.0*count(*) FILTER (WHERE t.closed_at<=t.due_at)/greatest(1,count(*))) FROM tickets t WHERE t.closed_by=u.id AND t.status='closed' AND t.due_at IS NOT NULL) on_time
-    FROM users u WHERE u.tenant_id=? AND u.is_active=1 AND ((u.role='provider' AND NOT EXISTS (SELECT 1 FROM canteen_managers c JOIN tenants ct ON ct.id=c.tenant_id WHERE c.user_id=u.id AND c.tenant_id=u.tenant_id AND ct.canteen_on=1) AND NOT EXISTS (SELECT 1 FROM lead_callers lc JOIN tenants lt ON lt.id=lc.tenant_id WHERE lc.user_id=u.id AND lc.tenant_id=u.tenant_id AND lt.leads_on=1)) OR EXISTS (SELECT 1 FROM service_members m WHERE m.user_id=u.id))
-    ORDER BY points DESC, closed DESC`, req.tenantId),
+    FROM users u WHERE (u.tenant_id=? OR EXISTS (SELECT 1 FROM service_members m2 WHERE m2.user_id=u.id AND m2.tenant_id=?)) AND u.is_active=1 AND ((u.role='provider' AND NOT EXISTS (SELECT 1 FROM canteen_managers c JOIN tenants ct ON ct.id=c.tenant_id WHERE c.user_id=u.id AND c.tenant_id=u.tenant_id AND ct.canteen_on=1) AND NOT EXISTS (SELECT 1 FROM lead_callers lc JOIN tenants lt ON lt.id=lc.tenant_id WHERE lc.user_id=u.id AND lc.tenant_id=u.tenant_id AND lt.leads_on=1)) OR EXISTS (SELECT 1 FROM service_members m WHERE m.user_id=u.id))
+    ORDER BY points DESC, closed DESC`, req.tenantId, req.tenantId, req.tenantId),
 })));
 
 // tickets
 // May this person open the ticket: it is in one of their teams (admins: any team of the campus), or it is escalated to them
-const canOpen = async (u, t, ids) => !!u && (u.role === 'super_admin' || u.tenant_id === t.tenant_id) && ((ids || await myServiceIds(u, t.tenant_id)).includes(t.service_id) || t.escalated_to === u.id
+const canOpen = async (u, t, ids) => !!u && (u.role === 'super_admin' || u.tenant_id === t.tenant_id || (u.role === 'provider' && await sameOrg(u.tenant_id, t.tenant_id))) && ((ids || await myServiceIds(u, t.tenant_id)).includes(t.service_id) || t.escalated_to === u.id
   || !!(t.escalated_at && await one('SELECT 1 AS x FROM service_escalations e LEFT JOIN services s ON s.id=? WHERE e.user_id=? AND e.service_id IN (s.id, s.parent_id)', t.service_id, u.id)));
 async function loadTicket(req) {
   const t = await one('SELECT * FROM tickets WHERE id=? AND tenant_id=?', req.params.id, req.tenantId);
@@ -2577,6 +2601,8 @@ const OWNER = String(process.env.OWNER_EMAIL ?? 'sriram@smru.edu.in').trim().toL
   if (envEmail) await ensureSuperAdmin(envEmail, envPw);
   if (!OWNER && !envEmail && !await one('SELECT 1 FROM users LIMIT 1')) console.log('No users yet. Set SUPER_ADMIN_EMAIL in .env and restart: the super admin is created and their temporary password emailed.');
 }
+// the tenant that campuses with none go in (every campus from before tenants existed, and ones from provision/ files): St. Mary's, made once
+const defaultOrg = async () => (await one("SELECT id FROM orgs WHERE code='SMRU'") || await insert('orgs', { id: uid(), code: 'SMRU', name: UNIVERSITY, is_active: 1, created_at: now() })).id;
 // ---------- start-up provisioning ----------
 // provision/*.json (committed: campuses and services) and provision/*.private.json (git-ignored: staff and who serves what)
 // are applied on every start. Each item is added once and remembered, so anything an admin later edits or removes in the
@@ -2608,7 +2634,7 @@ async function provision() {
     if (!tn) {
       const c = spec.campus;
       if (!c.name || !/^[a-z0-9-]{2,30}$/.test(c.slug || '') || await one('SELECT 1 FROM tenants WHERE slug=?', c.slug)) { console.error(`provision ${f}: campus ${code} is missing and its name/slug are unusable`); continue; }
-      tn = await insert('tenants', { id: uid(), code, name: c.name, slug: c.slug, timezone: 'Asia/Kolkata', show_provider_contact: 1, reopen_window_days: 7, is_active: 1 });
+      tn = await insert('tenants', { id: uid(), org_id: await defaultOrg(), code, name: c.name, slug: c.slug, timezone: 'Asia/Kolkata', show_provider_contact: 1, reopen_window_days: 7, is_active: 1 });
       for (const [p, h] of Object.entries(DEFAULT_HOURS)) await insert('sla_policies', { id: uid(), tenant_id: tn.id, service_id: null, priority: p, target_hours: h });
       added.push(`campus ${code}`);
     }
@@ -2625,7 +2651,7 @@ async function provision() {
         role: 'provider', password_hash: hashPw(pw), is_active: 1, must_change_pw: 1 });
       invites.push([u, pw]);
     });
-    const userId = async e => e && (await one("SELECT id FROM users WHERE lower(email)=lower(?) AND tenant_id=? AND is_active=1 AND role IN ('provider','tenant_admin')", e, tn.id))?.id;
+    const userId = async e => e && (await one(`SELECT id FROM users WHERE lower(email)=lower(?) AND is_active=1 AND ((role='provider' AND ${SAME_ORG('tenant_id')}) OR (role='tenant_admin' AND tenant_id=?))`, e, tn.id, tn.id))?.id;
     for (const [sc, a] of Object.entries(spec.assign || {})) {
       const svc = await one('SELECT * FROM services WHERE tenant_id=? AND code=?', tn.id, sc); if (!svc) continue;
       await step(`${code}:providers:${sc}`, `providers for ${sc}`, async () => {
@@ -2651,10 +2677,7 @@ async function provision() {
 await provision();
 // Campuses with no tenant yet (every campus before tenants existed, and ones added by provision/ files) go in one tenant,
 // St. Mary's, made once. A campus made in the app always names its tenant (or gets one of its own).
-if (await one('SELECT 1 FROM tenants WHERE org_id IS NULL LIMIT 1')) {
-  const o = await one("SELECT id FROM orgs WHERE code='SMRU'") || await insert('orgs', { id: uid(), code: 'SMRU', name: UNIVERSITY, is_active: 1, created_at: now() });
-  await run('UPDATE tenants SET org_id=? WHERE org_id IS NULL', o.id);
-}
+if (await one('SELECT 1 FROM tenants WHERE org_id IS NULL LIMIT 1')) await run('UPDATE tenants SET org_id=? WHERE org_id IS NULL', await defaultOrg());
 await run('UPDATE services SET dept_key=id WHERE dept_key IS NULL');
 // One time: the campus's FOOD service (set up as a Location form) becomes a Food service, so tapping it offers
 // Share feedback / Report a problem. Only where the campus has no Food service yet; remembered, so an admin's later change stays.

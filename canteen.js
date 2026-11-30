@@ -14,7 +14,7 @@ import { campusOn } from './public/shared.js';
 let qrLib = null;
 const qrSvg = async text => { if (!qrLib) { try { qrLib = (await import('qrcode')).default; } catch { console.error('QR code: the "qrcode" package is not installed. Run: npm ci --omit=dev'); const e = new Error('QR codes need the qrcode package. Run npm ci on the server.'); e.status = 503; e.code = 'QR_MISSING'; throw e; } }
   return qrLib.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0F172A', light: '#FFFFFF' } }); };
-import { pool, one, all, run, uid, now, tx } from './db.js';
+import { pool, one, all, run, uid, now, tx, SAME_ORG } from './db.js';
 import fsp from 'node:fs/promises'; // the menu upload reads files with promises; photos use the plain fs above
 import { Worker } from 'node:worker_threads';
 
@@ -690,20 +690,20 @@ export function canteen(d) {
       perms: Object.fromEntries((await all('SELECT user_id, kind, perms, also FROM canteen_managers WHERE tenant_id=?', req.tenantId)).map(r => [r.user_id, permsOf(r)])),
       also: Object.fromEntries((await all('SELECT user_id, kind, also FROM canteen_managers WHERE tenant_id=? AND also IS NOT NULL', req.tenantId)).map(r => [r.user_id, alsoOf(r)]).filter(([, l]) => l.length)),
       custom: (await all('SELECT user_id FROM canteen_managers WHERE tenant_id=? AND perms IS NOT NULL', req.tenantId)).map(r => r.user_id), features: FEATURES, jobs: JOBS,
-      providers: await all(`SELECT id, name, email FROM users WHERE tenant_id=? AND role='provider' AND is_active=1 ORDER BY name`, req.tenantId), max: MAX_MANAGERS };
+      providers: await all(`SELECT id, name, email FROM users WHERE ${SAME_ORG('tenant_id')} AND role='provider' AND is_active=1 ORDER BY name`, req.tenantId), max: MAX_MANAGERS };
   }));
   S.put('/canteen/setup', wrap(async req => {
     if (req.user.role !== 'super_admin') throw forbid(); if (!req.tenantId) throw bad('Pick a campus first');
     const on = !!req.body.on, ids = [...new Set((req.body.managers || []).map(String))];
     if (ids.length > MAX_MANAGERS) throw bad(`Pick at most ${MAX_MANAGERS} canteen managers`);
     if (on && !ids.length) throw bad('Pick at least one desk provider as canteen manager');
-    const ok = await all(`SELECT id FROM users WHERE tenant_id=? AND role='provider' AND is_active=1 AND id = ANY(?::text[])`, req.tenantId, ids);
+    const ok = await all(`SELECT id FROM users WHERE ${SAME_ORG('tenant_id')} AND role='provider' AND is_active=1 AND id = ANY(?::text[])`, req.tenantId, ids);
     if (ok.length !== ids.length) throw bad('Canteen managers must be active service providers on this campus');
     // kitchen and counter staff: sent together with the managers (leaving one out keeps that list as it is)
     const list = k => req.body[k] === undefined ? null : [...new Set((req.body[k] || []).map(String))];
     const kit = list('kitchen'), ctr = list('counter'), own = list('owner'), inv = list('inventory');
     for (const [l, what] of [[kit, 'kitchen staff'], [ctr, 'counter staff'], [own, 'owners'], [inv, 'inventory staff']]) if (l) { if (l.length > MAX_KITCHEN) throw bad(`Pick at most ${MAX_KITCHEN} ${what}`);
-      const ok2 = await all(`SELECT id FROM users WHERE tenant_id=? AND role='provider' AND is_active=1 AND id = ANY(?::text[])`, req.tenantId, l);
+      const ok2 = await all(`SELECT id FROM users WHERE ${SAME_ORG('tenant_id')} AND role='provider' AND is_active=1 AND id = ANY(?::text[])`, req.tenantId, l);
       if (ok2.length !== l.length) throw bad(`${what[0].toUpperCase() + what.slice(1)} must be active service providers on this campus`); }
     const all3 = [...ids, ...(kit || []), ...(ctr || []), ...(own || []), ...(inv || [])]; if (new Set(all3).size !== all3.length) throw bad('A person can have one canteen job: manager, kitchen staff or counter staff, not both');
     if (!on) { const live = (await one(`SELECT count(*) n FROM canteen_orders WHERE tenant_id=? AND status IN ${LIVE}`, req.tenantId)).n; // checked before anything is saved

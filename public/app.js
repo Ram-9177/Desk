@@ -99,7 +99,7 @@ let saving = 0; // saves on their way to the server (quiet: counters nobody wait
 async function api(path, { method = 'GET', body, raw, quiet } = {}) {
   const h = { 'content-type': 'application/json' }, save = method !== 'GET' && !quiet;
   if (S.token) h.authorization = 'Bearer ' + S.token;
-  if (S.tenant && S.me?.user.role === 'super_admin') h['x-tenant-id'] = S.tenant;
+  if (S.tenant && S.me && (S.me.user.role === 'super_admin' || S.tenant !== S.me.user.tenant_id)) h['x-tenant-id'] = S.tenant; // a provider working on another campus of the tenant
   if (save) saving++;
   try {
     let r;
@@ -636,7 +636,9 @@ async function shell(active, render, title) {
   if (!S.me) S.me = await api('/me');
   if (S.me.user.must_change_pw) return setOwnPassword();
   const u = S.me.user, sa = u.role === 'super_admin', admin = u.role !== 'provider';
-  if (!sa) S.tenant = u.tenant_id;
+  // a provider on teams in several campuses of the tenant picks the campus (or "All my campuses" on Home); everyone else stays on their campus
+  S.work = sa ? [] : (S.me.work || [u.tenant_id]).filter(id => S.me.tenants.some(t => t.id === id)); S.multi = u.role === 'provider' && S.work.length > 1;
+  if (!sa) { if (!S.multi || !S.work.includes(S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') === '1'; }
   else if (!S.tenant || !S.me.tenants.find(t => t.id === S.tenant)) S.tenant = S.me.tenants[0]?.id;
   if (S.tenant) localStorage.setItem('tid', S.tenant);
   if (S.foodFor !== S.tenant) { S.foodFor = S.tenant; S.foodOk = S.tenant ? (await api('/food/access').catch(() => ({ ok: false }))).ok : false; } // food team or admin, and a food service here
@@ -665,7 +667,8 @@ async function shell(active, render, title) {
     <nav aria-label="Main">${navMain.map(([h, l, ic]) => `<a href="#/${h}" ${cur(h)}>${I(ic, 17)}${l}</a>`).join('')}</nav>
     ${navMore.length ? `<div class="navmore"><button type="button" id="navmb" class="${navMore.some(n => n[0] === active) ? 'on' : ''}" aria-haspopup="menu" aria-expanded="false">${I('more', 17)}More</button>
       <div class="navmenu" id="navmm" role="menu" hidden>${navMore.map(([h, l, ic]) => `<a href="#/${h}" role="menuitem" ${cur(h)}>${tile(ic, 16)}${l}</a>`).join('')}</div></div>` : ''}
-    <div class="top-r">${sa ? `<select id="tsw" aria-label="Campus">${S.me.tenants.map(t => `<option value="${t.id}" ${t.id === S.tenant ? 'selected' : ''}>${esc(t.code)}</option>`).join('')}</select>` : ''}
+    <div class="top-r">${sa ? `<select id="tsw" aria-label="Campus">${campusOptions()}</select>`
+      : S.multi ? `<select id="tsw" aria-label="Campus"><option value="all" ${S.campusAll ? 'selected' : ''}>All my campuses</option>${S.work.map(id => S.me.tenants.find(t => t.id === id)).map(t => `<option value="${t.id}" ${!S.campusAll && t.id === S.tenant ? 'selected' : ''}>${esc(t.code)}</option>`).join('')}</select>` : ''}
       <a class="ibtn bell" href="${bellHref}" ${bellAttr} aria-label="Notifications">${I('bell', 20)}<i class="ndot" hidden></i></a>
       <a class="ibtn gear" href="#/settings" aria-label="Settings">${I('settings', 20)}</a><span class="vdiv"></span>
       <a class="melink" href="#/c/me" aria-label="Profile: ${esc(u.name)}">${avatar(u.name, 36, 'dark')}<span class="who"><b>${esc(u.name)}</b><span>${esc(ROLE_LABEL[u.role] || cap(u.role.replace('_', ' ')))}</span></span></a></div></div></header>
@@ -681,7 +684,9 @@ async function shell(active, render, title) {
     if (!S.navDoc) { S.navDoc = true; document.addEventListener('click', e => { const m = document.getElementById('navmm'); if (m && !e.target.closest('.navmore')) { m.hidden = true; document.getElementById('navmb')?.setAttribute('aria-expanded', 'false'); } }); } }
   $('#moreb').onclick = () => moreSheet(all.filter(n => !['c', 'c/new', 'c/attention', 'c/reports'].includes(n[0])));
   bellDot(f('attention'));
-  if ($('#tsw')) $('#tsw').onchange = e => { S.tenant = e.target.value; localStorage.setItem('tid', S.tenant);
+  if ($('#tsw')) $('#tsw').onchange = e => { S.campusAll = e.target.value === 'all'; localStorage.setItem('tall', S.campusAll ? '1' : '0');
+    if (S.campusAll) { S.bell = null; if (location.hash !== '#/c') location.hash = '#/c'; else route(); return; } // every campus: the Home list; other screens stay on one campus
+    S.tenant = e.target.value; localStorage.setItem('tid', S.tenant);
     for (const k of ['qf', 'uf', 'ml', 'nf']) sessionStorage.removeItem(k); // a filter chosen on one campus (a team, a person) means nothing on another
     S.bell = null; route(); };
   const main = $('#main');
@@ -756,6 +761,9 @@ function moreSheet(items) {
   sheet.querySelector('.msheet-x').focus();
 }
 const tenantObj = () => S.me.tenants.find(t => t.id === S.tenant);
+// the super admin's campus picker: campuses grouped by tenant (one tenant: a plain list)
+const campusOptions = () => { const opt = t => `<option value="${t.id}" ${t.id === S.tenant ? 'selected' : ''}>${esc(t.code)}</option>`, orgs = [...new Set(S.me.tenants.map(t => t.org_name || ''))];
+  return orgs.length < 2 ? S.me.tenants.map(opt).join('') : orgs.map(o => `<optgroup label="${esc(o || 'No tenant')}">${S.me.tenants.filter(t => (t.org_name || '') === o).map(opt).join('')}</optgroup>`).join(''); };
 
 // One ticket as a card: state strip, number + labels, subject, service, requestor, location, due / resume time.
 // ---------- tickets as a table (desktop) and as cards (phones) ----------
@@ -1349,11 +1357,13 @@ async function users(main, { sa }) {
           <div class="sub" style="margin-top:4px"><span class="pill ${u.role === 'tenant_admin' ? 'p-int' : 'c4'}">${roleName(u.role)}</span>
             ${u.role === 'tenant_admin' ? (off => off.length ? `<span class="pill p-medium" title="Turned off: ${esc(ADMIN_FEATURES.filter(x => off.includes(x[0])).map(x => x[1]).join(', '))}">Limited · ${ADMIN_FEATURES.length - off.length} of ${ADMIN_FEATURES.length} features</span>` : '<span class="pill p-low">All features</span>')(featuresOff(u)) : ''}
             ${u.must_change_pw ? '<span class="pill p-medium">Must set password</span>' : ''}${!u.is_active ? '<span class="pill s-closed">Inactive</span>' : ''}
-            <span>${u.services ? I('grid', 13) + ' ' + esc(u.services) : u.is_active ? '<span style="color:var(--hold)">No services</span>' : ''}</span>
+            ${u.campuses?.length > 1 ? `<span class="pill p-low" title="Works on these campuses of the tenant">${I('building', 12)} ${esc(u.campuses.join(' · '))}</span>` : u.home_code && u.home_code !== tenantObj()?.code ? `<span class="pill p-low" title="Home campus">${I('building', 12)} ${esc(u.home_code)}</span>` : ''}
+            <span>${u.services ? I('grid', 13) + ' ' + esc(u.services) : u.is_active ? `<span style="color:var(--hold)">No services${u.campuses?.length > 1 ? ' here' : ''}</span>` : ''}</span>
             <span>· last sign-in ${u.last_login_at ? fmt(u.last_login_at) : 'never'}</span></div></div>
         ${canManage(u) ? `<div class="uact"><button class="btn soft" data-e="${u.id}">Edit</button>
-          ${u.id !== me.id && u.is_active ? `<button class="btn" data-r="${u.id}">Reset password</button>` : ''}
-          ${u.id !== me.id ? `<button class="btn ${u.is_active ? 'danger' : ''}" data-a="${u.id}">${u.is_active ? 'Deactivate' : 'Activate'}</button>` : ''}</div>` : ''}
+          ${u.id !== me.id && u.is_active && (sa || !u.shared) ? `<button class="btn" data-r="${u.id}">Reset password</button>` : ''}
+          ${u.id !== me.id && (sa || !u.shared) ? `<button class="btn ${u.is_active ? 'danger' : ''}" data-a="${u.id}">${u.is_active ? 'Deactivate' : 'Activate'}</button>` : ''}
+          ${!sa && u.shared ? '<span class="muted small" style="max-width:180px">Also works on other campuses: the super admin switches them off or resets the password.</span>' : ''}</div>` : ''}
       </div>`).join('') || `<div class="empty card">${I('users', 40)}<p>No one here.</p></div>`}</div>`;
     main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { st.tab = b.dataset.t; save(); draw(); });
     $('#uq').oninput = e => { st.q = e.target.value; save(); const pos = e.target.selectionStart; draw(); $('#uq').focus(); $('#uq').setSelectionRange(pos, pos); };
@@ -1367,7 +1377,7 @@ async function users(main, { sa }) {
         showTemp('Account created', formVals(f), r.temp_password); reload(); });
       if (sa) { const d = document.querySelector('dialog[open]'); wireFeat(d, d.querySelector('[name=role]')); } };
     main.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { const u = rows.find(x => x.id === b.dataset.e);
-      dlg(`<h2>Edit ${esc(u.name)}</h2><label>Full name</label><input name="name" required value="${esc(u.name)}"><label>Email <small>(used to sign in)</small></label><input name="email" type="email" required value="${esc(u.email)}">
+      dlg(`<h2>Edit ${esc(u.name)}</h2><label>Full name</label><input name="name" required value="${esc(u.name)}"><label>Email <small>(used to sign in)</small></label><input name="email" type="email" required value="${esc(u.email)}" ${!sa && u.shared ? 'readonly title="Works on other campuses too: the super admin changes the email"' : ''}>
         <label>Phone</label><input name="phone" type="tel" value="${esc(u.phone || '')}">
         ${sa && u.id !== me.id ? `<label>Role</label><select name="role"><option value="provider" ${u.role === 'provider' ? 'selected' : ''}>Service provider</option><option value="tenant_admin" ${u.role === 'tenant_admin' ? 'selected' : ''}>Campus admin</option></select>${featPick(featuresOff(u))}` : ''}`,
         async f => { const body = { ...formVals(f), feat: undefined }; if (sa && u.id !== me.id && f.role.value === 'tenant_admin') body.features_off = featOffOf(f);

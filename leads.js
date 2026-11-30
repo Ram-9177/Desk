@@ -7,7 +7,7 @@
 // Self-contained: own tables, own routes; wired from server.js with one call.
 import crypto from 'node:crypto';
 import express from 'express';
-import { pool, one, all, run, uid, now, tx } from './db.js';
+import { pool, one, all, run, uid, now, tx, SAME_ORG } from './db.js';
 import { calendar, addWorking, localDay, dateStart } from './sla.js';
 
 await pool.query(`
@@ -146,7 +146,7 @@ const dueFrom = (tn, iso, minutes) => { try { return addWorking(calendar(tn), is
 export const lateOf = (l, t = now()) => l.status === 'new' ? !!l.due_at && l.due_at < t : OPEN.includes(l.status) && !!l.next_call_at && l.next_call_at < new Date(Date.parse(t) - 3600e3).toISOString();
 // the tele-caller with the fewest open leads (then the one who got a lead longest ago)
 async function pickCaller(tid, except = []) {
-  return await one(`SELECT u.id, u.name FROM lead_callers c JOIN users u ON u.id=c.user_id AND u.is_active=1 AND u.role='provider' AND u.tenant_id=c.tenant_id
+  return await one(`SELECT u.id, u.name FROM lead_callers c JOIN users u ON u.id=c.user_id AND u.is_active=1 AND u.role='provider' AND ${SAME_ORG('u.tenant_id', 'c.tenant_id')}
     WHERE c.tenant_id=? AND NOT (u.id = ANY(?::text[]))
     ORDER BY (SELECT count(*) FROM leads l WHERE l.tenant_id=c.tenant_id AND l.assigned_to=u.id AND l.status IN ${OPEN_SQL}),
       (SELECT max(assigned_at) FROM leads l WHERE l.tenant_id=c.tenant_id AND l.assigned_to=u.id) NULLS FIRST, u.name LIMIT 1`, tid, except);
@@ -272,12 +272,12 @@ export function leads(d) {
     const team = new Set((await all('SELECT DISTINCT user_id FROM service_members WHERE tenant_id=?', tn.id)).map(r => r.user_id));
     const counts = await one(`SELECT count(*) FILTER (WHERE status IN ${OPEN_SQL})::int open, count(*) FILTER (WHERE status IN ${OPEN_SQL} AND assigned_to IS NULL)::int unassigned, count(*)::int total FROM leads WHERE tenant_id=?`, tn.id);
     return { on: !!tn.leads_on, link: linkOf(tn), key: tn.leads_key || null, callers: (await all('SELECT user_id FROM lead_callers WHERE tenant_id=?', tn.id)).map(r => r.user_id),
-      providers: (await all("SELECT id, name, email FROM users WHERE tenant_id=? AND role='provider' AND is_active=1 ORDER BY name", tn.id)).map(p => ({ ...p, team: team.has(p.id) })),
+      providers: (await all(`SELECT id, name, email FROM users WHERE ${SAME_ORG('tenant_id')} AND role='provider' AND is_active=1 ORDER BY name`, tn.id)).map(p => ({ ...p, team: team.has(p.id) })),
       cfg: { first_call_min: cfg.first_call_min, retry_min: cfg.retry_min, country_code: cfg.country_code, has_app_secret: !!cfg.app_secret }, counts, max_callers: MAX_CALLERS }; }));
   S.put('/leads/setup', wrap(async req => { const a = await needAdmin(req), tn = a.tenant, b = req.body, cfg = cfgOf(tn);
     const ids = b.callers === undefined ? null : [...new Set((Array.isArray(b.callers) ? b.callers : []).map(String))];
     if (ids) { if (ids.length > MAX_CALLERS) throw bad(`Pick at most ${MAX_CALLERS} tele-callers`);
-      const ok = await all("SELECT id FROM users WHERE tenant_id=? AND role='provider' AND is_active=1 AND id = ANY(?::text[])", tn.id, ids);
+      const ok = await all(`SELECT id FROM users WHERE ${SAME_ORG('tenant_id')} AND role='provider' AND is_active=1 AND id = ANY(?::text[])`, tn.id, ids);
       if (ok.length !== ids.length) throw bad('Tele-callers must be active service providers on this campus'); }
     const on = b.on === undefined ? !!tn.leads_on : !!b.on;
     if (on && !(ids ?? (await all('SELECT user_id FROM lead_callers WHERE tenant_id=?', tn.id))).length) throw bad('Pick at least one tele-caller');
@@ -420,8 +420,8 @@ export function leads(d) {
     const won = L.filter(l => l.status === 'won').length;
     const dayOf = iso => dayStr(r.tz, new Date(iso)), days = []; for (let d = r.from, i = 0; d <= r.to && i < 400; i++) { days.push(d); d = dayStr(r.tz, new Date(Date.parse(dateStart(r.tz, d)) + 36 * 3600e3)); }
     const rec = by(L, l => dayOf(l.created_at)), wonD = by(L.filter(l => l.status === 'won' && l.closed_at), l => dayOf(l.closed_at));
-    const people = a.admin ? await all("SELECT u.id, u.name, (c.user_id IS NOT NULL) caller FROM users u LEFT JOIN lead_callers c ON c.user_id=u.id AND c.tenant_id=u.tenant_id WHERE u.tenant_id=? AND (c.user_id IS NOT NULL OR u.id = ANY(?::text[]))",
-      tn.id, [...new Set([...L.map(l => l.assigned_to), ...C.map(c => c.actor_id), ...O.map(o => o.assigned_to)].filter(Boolean))]) : [{ id: req.user.id, name: req.user.name, caller: true }];
+    const people = a.admin ? await all(`SELECT u.id, u.name, (c.user_id IS NOT NULL) caller FROM users u LEFT JOIN lead_callers c ON c.user_id=u.id AND c.tenant_id=? WHERE ${SAME_ORG('u.tenant_id')} AND (c.user_id IS NOT NULL OR u.id = ANY(?::text[]))`,
+      tn.id, tn.id, [...new Set([...L.map(l => l.assigned_to), ...C.map(c => c.actor_id), ...O.map(o => o.assigned_to)].filter(Boolean))]) : [{ id: req.user.id, name: req.user.name, caller: true }];
     const callers = people.map(p => { const mineL = L.filter(l => l.assigned_to === p.id), calls = C.filter(c => c.actor_id === p.id), w = mineL.filter(l => l.status === 'won').length;
       return { id: p.id, name: p.name, caller: !!p.caller, leads: mineL.length, calls: calls.length, reached: calls.filter(c => c.outcome !== 'no_answer').length, won: w, conv_pct: pct(w, mineL.length),
         open: O.filter(o => o.assigned_to === p.id).length, late: O.filter(o => o.assigned_to === p.id && lateOf(o, t)).length }; }).sort((x, y) => y.won - x.won || y.calls - x.calls || x.name.localeCompare(y.name));

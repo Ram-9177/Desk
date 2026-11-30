@@ -238,7 +238,7 @@ export const trgm = await pool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm').t
 export const uid = () => crypto.randomUUID();
 // A person belongs to the tenant (org) of their home campus (users.tenant_id) and may work on any campus of it.
 // SAME_ORG(col): SQL true when the campus id in col is a campus of the same tenant as the campus given as its one ? parameter.
-export const SAME_ORG = col => `${col} IN (SELECT o2.id FROM tenants o2 WHERE o2.org_id=(SELECT o3.org_id FROM tenants o3 WHERE o3.id=?))`;
+export const SAME_ORG = (col, ref = '?') => `${col} IN (SELECT o2.id FROM tenants o2 WHERE o2.org_id=(SELECT o3.org_id FROM tenants o3 WHERE o3.id=${ref}))`;
 export const orgOf = async tenantId => tenantId ? (await one('SELECT org_id FROM tenants WHERE id=?', tenantId))?.org_id || null : null;
 export const sameOrg = async (a, b) => !!a && !!b && (a === b || (await one(`SELECT 1 x FROM tenants WHERE id=? AND ${SAME_ORG('id')}`, b, a)) != null);
 export const now = () => new Date().toISOString();

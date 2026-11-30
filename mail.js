@@ -13,7 +13,7 @@
 //    the SLA minute tick, renewing the Graph subscription, catch-up) run on timers here, from a job table in Postgres.
 //  • Microsoft Graph and the AI providers are called with fetch: no new packages.
 import crypto from 'node:crypto';
-import { pool, one, all, run, uid, now, tx, insert } from './db.js';
+import { pool, one, all, run, uid, now, tx, insert, SAME_ORG } from './db.js';
 import { polish } from './polish.js'; // the desk's own spelling check (on this server, no AI, no cost)
 import { kindOf } from './images.js'; // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
 import fs from 'node:fs';
@@ -918,9 +918,9 @@ export async function mail(d) {
     const chans = await all('SELECT * FROM mail.channels WHERE tenant_id=? ORDER BY address', tid);
     return { admin: a.admin, graph: { ready: graphReady(), notify_url: notifyUrl() }, auto_reply_paused: (await getSet('auto_reply_paused')) === '1',
       channels: await Promise.all(chans.map(pubChannel)),
-      people: await all("SELECT id, name, email, role FROM users WHERE tenant_id=? AND is_active=1 ORDER BY name", tid),
+      people: await all(`SELECT id, name, email, role FROM users u WHERE u.is_active=1 AND ((u.role='provider' AND ${SAME_ORG('u.tenant_id')}) OR u.tenant_id=?) ORDER BY name`, tid, tid),
       services: await all('SELECT id, name FROM services WHERE tenant_id=? AND is_active=1 ORDER BY sort_order, name', tid),
-      leave: await all('SELECT l.id, l.user_id, u.name, l.from_day, l.to_day FROM mail.officer_leave l JOIN users u ON u.id=l.user_id WHERE u.tenant_id=? AND l.to_day>=? ORDER BY l.from_day', tid, today((await tenantRow(tid))?.timezone)),
+      leave: await all(`SELECT l.id, l.user_id, u.name, l.from_day, l.to_day FROM mail.officer_leave l JOIN users u ON u.id=l.user_id WHERE ${SAME_ORG('u.tenant_id')} AND l.to_day>=? ORDER BY l.from_day`, tid, today((await tenantRow(tid))?.timezone)),
       templates: await all('SELECT id, kind, channel_id, category, thread_status, name, subject, body, active, tenant_id FROM mail.reply_templates WHERE tenant_id=? OR tenant_id IS NULL ORDER BY kind, name', tid),
       rules: await all('SELECT id, channel_id, match, value, action, active FROM mail.rules WHERE tenant_id=? ORDER BY created_at', tid),
       routes: await all('SELECT r.id, r.category, r.service_id, s.name service, r.auto_forward FROM mail.routes r JOIN services s ON s.id=r.service_id WHERE r.tenant_id=? ORDER BY r.category', tid),
@@ -983,7 +983,7 @@ export async function mail(d) {
   S.put('/maildesk/channels/:id/officers', wrap(async req => {
     await needSetup(req); const c = await channelIn(req, req.params.id), b = req.body || {};
     // active staff of the campus, plus anyone already on this mailbox (a deactivated officer stays until removed: their backup covers)
-    const people = new Set([...(await all('SELECT id FROM users WHERE tenant_id=? AND is_active=1', req.tenantId)).map(r => r.id),
+    const people = new Set([...(await all(`SELECT id FROM users u WHERE u.is_active=1 AND ((u.role='provider' AND ${SAME_ORG('u.tenant_id')}) OR u.tenant_id=?)`, req.tenantId, req.tenantId)).map(r => r.id),
       ...(await all('SELECT o.user_id id FROM mail.mailbox_officers o JOIN users u ON u.id=o.user_id WHERE o.channel_id=? AND u.tenant_id=? UNION SELECT o.backup_user_id FROM mail.mailbox_officers o JOIN users u ON u.id=o.backup_user_id WHERE o.channel_id=? AND u.tenant_id=?', c.id, req.tenantId, c.id, req.tenantId)).map(r => r.id)]);
     // { officers: [{ user_id, role: 'nodal' | 'escalation', backup_user_id }] }: any number of each; at least one nodal officer
     const list = (Array.isArray(b.officers) ? b.officers : []).filter(o => o && o.user_id).map(o => ({ user_id: String(o.user_id), role: o.role, backup_user_id: o.backup_user_id ? String(o.backup_user_id) : null }));
@@ -1004,7 +1004,7 @@ export async function mail(d) {
   }));
   S.put('/maildesk/channels/:id/members', wrap(async req => {
     await needSetup(req); const c = await channelIn(req, req.params.id), list = Array.isArray(req.body.members) ? req.body.members.slice(0, 50) : [];
-    const people = new Set((await all('SELECT id FROM users WHERE tenant_id=? AND is_active=1', req.tenantId)).map(r => r.id));
+    const people = new Set((await all(`SELECT id FROM users u WHERE u.is_active=1 AND ((u.role='provider' AND ${SAME_ORG('u.tenant_id')}) OR u.tenant_id=?)`, req.tenantId, req.tenantId)).map(r => r.id));
     if (list.some(m => !people.has(m.user_id) || !['viewer', 'replier', 'hr'].includes(m.role))) throw bad('Members must be staff of this campus, as viewer, replier or hr');
     await tx(async () => { await run('DELETE FROM mail.channel_members WHERE channel_id=?', c.id); for (const m of list) await insert('mail.channel_members', { channel_id: c.id, user_id: m.user_id, role: m.role }); });
     audit(req, 'setting_change', 'channel_members', c.id, { n: list.length }); return pubChannel(c);
@@ -1041,12 +1041,12 @@ export async function mail(d) {
   }));
   S.post('/maildesk/leave', wrap(async req => {
     await needSetup(req); const b = req.body, d = /^\d{4}-\d{2}-\d{2}$/;
-    if (!(await one('SELECT 1 x FROM users WHERE id=? AND tenant_id=?', b.user_id, req.tenantId))) throw bad('Pick a person of this campus');
+    if (!(await one(`SELECT 1 x FROM users u WHERE id=? AND ${SAME_ORG('u.tenant_id')}`, b.user_id, req.tenantId))) throw bad('Pick a person of this campus');
     if (!d.test(b.from_day || '') || !d.test(b.to_day || '') || b.from_day > b.to_day) throw bad('Leave: a start date on or before the end date');
     return insert('mail.officer_leave', { id: uid(), user_id: b.user_id, from_day: b.from_day, to_day: b.to_day, created_at: now() });
   }));
   S.delete('/maildesk/leave/:id', wrap(async req => { await needSetup(req);
-    await run('DELETE FROM mail.officer_leave l USING users u WHERE l.id=? AND u.id=l.user_id AND u.tenant_id=?', req.params.id, req.tenantId); return { ok: true }; }));
+    await run(`DELETE FROM mail.officer_leave l USING users u WHERE l.id=? AND u.id=l.user_id AND ${SAME_ORG('u.tenant_id')}`, req.params.id, req.tenantId); return { ok: true }; }));
   // templates: auto_ack (the "we received it" reply), status, manual (quick answers in the reply box)
   const tplFields = async (req, b, partial) => {
     const f = {};
