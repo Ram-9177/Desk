@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { pool, uid, now, one, all, run, tx, insert, hashPw, checkPw, trgm, afterCommit } from './db.js';
+import { pool, uid, now, one, all, run, tx, insert, hashPw, checkPw, trgm, afterCommit, SAME_ORG, orgOf, sameOrg } from './db.js';
 import { SIMILARITY_STRICT, MERGE_MODES, MERGEABLE, RANK, locationKey, problemOf, dayIn, priorityFor, similarity } from './merge.js';
 import { polish } from './polish.js';
 import { food, foodService, feedbackIn, summarize, mealsFor, goodChipsOf } from './food.js';
@@ -1176,6 +1176,20 @@ S.post('/me/password', wrap(async req => {
 }));
 
 // tenants (super admin)
+// ---- tenants (organisations): each has campuses; people of a tenant work on any of its campuses ----
+const orgCode = c => { const code = String(c || '').trim().toUpperCase(); if (!/^[A-Z0-9]{2,10}$/.test(code)) throw bad('Tenant code: 2–10 letters or digits, e.g. SMRU'); return code; };
+S.get('/orgs', role('super_admin'), wrap(async () => { const orgs = await all('SELECT * FROM orgs ORDER BY name'), tns = await all('SELECT * FROM tenants ORDER BY name');
+  return orgs.map(o => ({ ...o, campuses: tns.filter(t => t.org_id === o.id) })); }));
+S.post('/orgs', role('super_admin'), wrap(async req => { const b = req.body, code = orgCode(b.code), name = oneLine(b.name, 120); req_(name, 'Name required');
+  if (await one('SELECT 1 FROM orgs WHERE code=?', code)) throw new HttpErr(409, 'CONFLICT', 'A tenant with that code already exists');
+  const o = await insert('orgs', { id: uid(), code, name, is_active: 1, created_at: now() }); await audit({ user: req.user, tenantId: null }, 'org.create', 'org', o.id, b); return o; }));
+S.patch('/orgs/:id', role('super_admin'), wrap(async req => { const o = await one('SELECT * FROM orgs WHERE id=?', req.params.id); if (!o) throw notFound(); const b = req.body;
+  const name = b.name !== undefined ? oneLine(b.name, 120) : o.name; req_(name, 'Name required');
+  await run('UPDATE orgs SET name=? WHERE id=?', name, o.id); await audit({ user: req.user, tenantId: null }, 'org.update', 'org', o.id, b); return await one('SELECT * FROM orgs WHERE id=?', o.id); }));
+const orgFor = async (b, code, name) => { // the tenant a new campus goes in: the one named, else a tenant of its own (same code and name)
+  if (b.org_id) { if (!await one('SELECT 1 FROM orgs WHERE id=?', b.org_id)) throw bad('Unknown tenant'); return b.org_id; }
+  let c = code, i = 1; while (await one('SELECT 1 FROM orgs WHERE code=?', c)) c = (code.slice(0, 8) + ++i);
+  return (await insert('orgs', { id: uid(), code: c, name, is_active: 1, created_at: now() })).id; };
 S.post('/tenants', role('super_admin'), wrap(async req => {
   const b = req.body; req_(b.code, 'Code required'); req_(b.name, 'Name required'); req_(b.slug, 'Slug required');
   const code = String(b.code).trim().toUpperCase(), slug = String(b.slug).trim().toLowerCase();
@@ -1184,7 +1198,8 @@ S.post('/tenants', role('super_admin'), wrap(async req => {
   if (await one('SELECT 1 FROM tenants WHERE code=? OR slug=?', code, slug)) throw new HttpErr(409, 'CONFLICT', 'A campus with that code or slug already exists');
   b.code = code; b.slug = slug;
   if (b.timezone !== undefined && b.timezone !== null && !tzOk(b.timezone)) throw bad('Unknown time zone. Use a name like Asia/Kolkata.');
-  const t = await insert('tenants', { id: uid(), code: b.code.toUpperCase(), name: b.name, slug: b.slug.toLowerCase(), timezone: b.timezone || 'Asia/Kolkata',
+  if (b.org_id && !await one('SELECT 1 FROM orgs WHERE id=?', b.org_id)) throw bad('Unknown tenant');
+  const t = await insert('tenants', { id: uid(), org_id: await orgFor(b, code, String(b.name).trim()), code: b.code.toUpperCase(), name: b.name, slug: b.slug.toLowerCase(), timezone: b.timezone || 'Asia/Kolkata',
     show_provider_contact: b.show_provider_contact === false ? 0 : 1, reopen_window_days: Number(b.reopen_window_days) || 7, is_active: 1 });
   for (const [p, h] of Object.entries(DEFAULT_HOURS)) await insert('sla_policies', { id: uid(), tenant_id: t.id, service_id: null, priority: p, target_hours: h });
   await audit({ user: req.user, tenantId: t.id }, 'tenant.create', 'tenant', t.id, b); return t; // in the new campus's own log, not the one that happens to be selected
@@ -1193,8 +1208,9 @@ S.patch('/tenants/:id', role('super_admin'), wrap(async req => {
   const b = req.body, t = await one('SELECT * FROM tenants WHERE id=?', req.params.id); if (!t) throw notFound();
   // a time zone the server does not know would stop every clock of this campus (targets, the morning brief, the food reports)
   if (b.timezone !== undefined && b.timezone !== null && !tzOk(b.timezone)) throw bad('Unknown time zone. Use a name like Asia/Kolkata.');
-  await run('UPDATE tenants SET name=?, timezone=?, show_provider_contact=?, reopen_window_days=?, is_active=? WHERE id=?',
-    b.name ?? t.name, b.timezone ?? t.timezone, b.show_provider_contact ?? t.show_provider_contact, b.reopen_window_days ?? t.reopen_window_days, b.is_active ?? t.is_active, t.id);
+  if (b.org_id !== undefined && !await one('SELECT 1 FROM orgs WHERE id=?', b.org_id)) throw bad('Unknown tenant');
+  await run('UPDATE tenants SET name=?, timezone=?, show_provider_contact=?, reopen_window_days=?, is_active=?, org_id=? WHERE id=?',
+    b.name ?? t.name, b.timezone ?? t.timezone, b.show_provider_contact ?? t.show_provider_contact, b.reopen_window_days ?? t.reopen_window_days, b.is_active ?? t.is_active, b.org_id ?? t.org_id, t.id);
   if (b.features_off !== undefined || b.features_on !== undefined) { // switch parts of the app on or off for this whole campus
     const list = v => [...new Set((Array.isArray(v) ? v : []).map(String))];
     const off = list(b.features_off), on = list(b.features_on);
@@ -1341,7 +1357,7 @@ S.post('/services', may('services'), wrap(async req => {
   if (!/^[A-Z0-9-]{2,12}$/.test(b.code)) throw bad('Code: 2–12 letters or digits (no spaces), e.g. ADM');
   if (await one('SELECT 1 FROM services WHERE tenant_id=? AND code=?', req.tenantId, b.code)) throw new HttpErr(409, 'CONFLICT', 'Code exists');
   await oneFoodTeam(req, cleanSchema(b.form_schema), 1, null);
-  const s = await insert('services', { id: uid(), tenant_id: req.tenantId, code: b.code, name: b.name, description: b.description,
+  const sid = uid(), s = await insert('services', { id: sid, dept_key: sid, tenant_id: req.tenantId, code: b.code, name: b.name, description: b.description,
     form_schema: JSON.stringify(cleanSchema(b.form_schema)), is_active: 1, sort_order: Number(b.sort_order) || 0, escalation_user_id: await escalationUser(req, b.escalation_user_id),
     daily_cap: dailyCap(b.daily_cap), parent_id: await parentTeam(req, b.parent_id, null), escalate_after_hours: escHours(b.escalate_after_hours) });
   if (Array.isArray(b.escalation_user_ids)) await setEscalations(req, s.id, b.escalation_user_ids);
@@ -2633,6 +2649,13 @@ async function provision() {
   if (applied.size !== before) await run("INSERT INTO app_settings (key, value) VALUES ('provision_applied', ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value", JSON.stringify([...applied]));
 }
 await provision();
+// Campuses with no tenant yet (every campus before tenants existed, and ones added by provision/ files) go in one tenant,
+// St. Mary's, made once. A campus made in the app always names its tenant (or gets one of its own).
+if (await one('SELECT 1 FROM tenants WHERE org_id IS NULL LIMIT 1')) {
+  const o = await one("SELECT id FROM orgs WHERE code='SMRU'") || await insert('orgs', { id: uid(), code: 'SMRU', name: UNIVERSITY, is_active: 1, created_at: now() });
+  await run('UPDATE tenants SET org_id=? WHERE org_id IS NULL', o.id);
+}
+await run('UPDATE services SET dept_key=id WHERE dept_key IS NULL');
 // One time: the campus's FOOD service (set up as a Location form) becomes a Food service, so tapping it offers
 // Share feedback / Report a problem. Only where the campus has no Food service yet; remembered, so an admin's later change stays.
 // One time: the super admin account shown as "Digital Services" in emails becomes "ONE DESK"

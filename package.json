@@ -15,7 +15,8 @@
     "test:mail-ui": "GRAPH_MS=30 AI_MS=200 node test/ui-mail-reply.mjs",
     "lint:check": "eslint .",
     "format:check": "node tools/format-changed.mjs",
-    "format": "node tools/format-changed.mjs --write"
+    "format": "node tools/format-changed.mjs --write",
+    "test:campuses": "node --no-warnings test/campuses.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

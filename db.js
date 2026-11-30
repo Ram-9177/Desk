@@ -211,6 +211,13 @@ CREATE INDEX IF NOT EXISTS notices_live ON notices (tenant_id, status, starts_at
 ALTER TABLE notices ADD COLUMN IF NOT EXISTS published_at TEXT;
 UPDATE notices SET published_at=coalesce(created_at, updated_at) WHERE published_at IS NULL AND status='published';
 CREATE TABLE IF NOT EXISTS notice_files (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, notice_id TEXT NOT NULL REFERENCES notices(id), file_name TEXT, mime_type TEXT, size_bytes INT, storage_key TEXT UNIQUE, created_at TEXT);
+-- tenants (organisations) above campuses: a tenants row is a campus; orgs is the tenant it belongs to (e.g. St. Mary's)
+CREATE TABLE IF NOT EXISTS orgs (id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, is_active INT DEFAULT 1, created_at TEXT);
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS org_id TEXT REFERENCES orgs(id);
+CREATE INDEX IF NOT EXISTS tenants_org ON tenants (org_id);
+-- the same department on several campuses of a tenant (a reused department and its copies) shares a key
+ALTER TABLE services ADD COLUMN IF NOT EXISTS dept_key TEXT;
+UPDATE services SET dept_key=id WHERE dept_key IS NULL;
 -- the ticket history and the points ledger are append-only
 CREATE OR REPLACE FUNCTION append_only() RETURNS trigger LANGUAGE plpgsql AS $$
   BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END $$;
@@ -229,6 +236,11 @@ CREATE INDEX IF NOT EXISTS ntf_queue ON notifications (status) WHERE status='que
 export const trgm = await pool.query('CREATE EXTENSION IF NOT EXISTS pg_trgm').then(() => true, e => { console.error('pg_trgm not available, using the built-in similarity:', e.message); return false; });
 
 export const uid = () => crypto.randomUUID();
+// A person belongs to the tenant (org) of their home campus (users.tenant_id) and may work on any campus of it.
+// SAME_ORG(col): SQL true when the campus id in col is a campus of the same tenant as the campus given as its one ? parameter.
+export const SAME_ORG = col => `${col} IN (SELECT o2.id FROM tenants o2 WHERE o2.org_id=(SELECT o3.org_id FROM tenants o3 WHERE o3.id=?))`;
+export const orgOf = async tenantId => tenantId ? (await one('SELECT org_id FROM tenants WHERE id=?', tenantId))?.org_id || null : null;
+export const sameOrg = async (a, b) => !!a && !!b && (a === b || (await one(`SELECT 1 x FROM tenants WHERE id=? AND ${SAME_ORG('id')}`, b, a)) != null);
 export const now = () => new Date().toISOString();
 
 // Queries use ? placeholders (turned into $1, $2 …). Inside tx() every helper runs on the transaction's client.
