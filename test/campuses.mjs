@@ -145,6 +145,22 @@ try {
   await q("INSERT INTO mail.user_roles (user_id, role) VALUES (?, 'manager')", ravi.id);
   const mh = await ok('Ravi mail access on HYD (home)', '/maildesk/me', { token: RAVI }), mc = await ok('Ravi mail access on CHE', '/maildesk/me', { token: RAVI, tenant: c2.id });
   check('…manager on HYD, not on CHE', mh?.role === 'manager' && mc?.role !== 'manager' && mc?.role !== 'admin', JSON.stringify([mh?.role, mc?.role]));
+  // a mailbox on CHE with Ravi (home HYD) as nodal officer: his mail shows on All my campuses, and opens on CHE
+  const chId = 'ch-che-1', thId = 'th-che-1', T0 = new Date().toISOString();
+  await q("INSERT INTO mail.channels (id, tenant_id, address, mode, created_at) VALUES (?, ?, 'reach@che.example.com', 'live', ?)", chId, c2.id, T0);
+  await q("INSERT INTO mail.mailbox_officers (channel_id, user_id, role, created_at) VALUES (?, ?, 'nodal', ?)", chId, ravi.id, T0);
+  await q("INSERT INTO mail.threads (id, channel_id, ref, subject, requester_email, lane, status, created_at, updated_at) VALUES (?, ?, 'CHE-0001', 'Fee receipt', 'parent@example.com', 'needs_reply', 'open', ?, ?)", thId, chId, T0, T0);
+  check('my mail on HYD alone: none', (await ok('my-work on HYD', '/maildesk/my-work', { token: RAVI })).length === 0);
+  const mwAll = await ok('my-work on all my campuses', '/maildesk/my-work?campus=all', { token: RAVI });
+  check('…the CHE mail, with its campus', mwAll.length === 1 && mwAll[0].ref === 'CHE-0001' && mwAll[0].campus_code === 'CHE', JSON.stringify(mwAll));
+  await ok('the CHE mail opens on CHE', '/maildesk/threads/CHE-0001', { token: RAVI, tenant: c2.id });
+  await fails('…and not on HYD', '/maildesk/threads/CHE-0001', { token: RAVI }, 404);
+  await fails('Xavier (other tenant) cannot open it', '/maildesk/threads/CHE-0001', { token: (await own('xavier@example.com', xp.temp)) }, 404);
+  // an officer from another campus of the tenant, switched off, stays on the mailbox until removed (their backup covers)
+  const deepa = await mk(H, 'Deepa Escalation', 'deepa@example.com', 'provider');
+  await q("INSERT INTO mail.mailbox_officers (channel_id, user_id, role, created_at) VALUES (?, ?, 'escalation', ?)", chId, deepa.id, T0);
+  await q('UPDATE users SET is_active=0 WHERE id=?', deepa.id);
+  await ok('CHE admin saves the officers with the switched-off HYD officer still on', `/maildesk/channels/${chId}/officers`, { token: CHI, method: 'PUT', body: { officers: [{ user_id: ravi.id, role: 'nodal' }, { user_id: deepa.id, role: 'escalation' }] } });
   // a new campus that reuses departments it may not reuse is not created at all
   await fails('new campus copying from another tenant is refused', '/tenants', { method: 'POST', token: SA, body: { code: 'ZZZ', name: 'Zed', slug: 'zzz', org_id: org.id, copy_from: x1.id, service_ids: [elecH.id] } }, 400);
   check('…and the campus was not made', (await q("SELECT 1 FROM tenants WHERE code='ZZZ'")).length === 0);

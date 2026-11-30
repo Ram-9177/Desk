@@ -641,9 +641,9 @@ async function shell(active, render, title) {
   S.work = sa ? [] : (S.me.work || [u.tenant_id]).filter(id => S.me.tenants.some(t => t.id === id)); S.multi = u.role === 'provider' && S.work.length > 1;
   if (!sa) { if (!S.multi || !S.me.tenants.some(t => t.id === S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') !== '0'; // the dashboard opens on all their campuses until they pick one
     // on "All my campuses" a ticket opens on its own campus; every other screen stays on the campus last picked (else the home campus)
-    if (S.campusAll && title !== 'Ticket') { const k = localStorage.getItem('tid'); S.tenant = S.work.includes(k) ? k : u.tenant_id; } }
+    if (S.campusAll && !['Ticket', 'Mail'].includes(title)) { const k = localStorage.getItem('tid'); S.tenant = S.work.includes(k) ? k : u.tenant_id; } }
   else if (!S.tenant || !S.me.tenants.find(t => t.id === S.tenant)) S.tenant = S.me.tenants[0]?.id;
-  if (S.tenant && !(S.campusAll && title === 'Ticket')) localStorage.setItem('tid', S.tenant);
+  if (S.tenant && !(S.campusAll && ['Ticket', 'Mail'].includes(title))) localStorage.setItem('tid', S.tenant);
   if (S.foodFor !== S.tenant) { S.foodFor = S.tenant; S.foodOk = S.tenant ? (await api('/food/access').catch(() => ({ ok: false }))).ok : false; } // food team or admin, and a food service here
   if (S.canteenFor !== S.tenant) { S.canteenFor = S.tenant; const c = S.tenant ? await api('/canteen/access').catch(() => ({})) : {}; S.canteenOk = !!(c.manage || c.setup || c.kitchen || c.counter || c.owner || c.inventory || c.reports || c.rename || Object.values(c.can || {}).some(Boolean)); S.canteenOnly = S.canteenOk && c.desk === false; } // canteen managers, admins of a campus with the canteen on, super admins
   if (S.mailFor !== S.tenant) { S.mailFor = S.tenant; const m = S.tenant ? await api('/maildesk/me').catch(() => ({})) : {}; S.mailOk = !!m?.role || !!(m?.off && m?.can_turn_on); S.mailOffHere = !!m?.off; S.mailOpen = m?.open || 0; } // mail desk: nodal officers, mail managers, admins (only when it is on)
@@ -764,6 +764,9 @@ function moreSheet(items) {
   sheet.querySelector('.msheet-x').focus();
 }
 const tenantObj = () => S.me.tenants.find(t => t.id === S.tenant);
+// a provider on several campuses viewing "All my campuses" (known before the first screen has worked it out): a link that opens another
+// campus's ticket or mail does not change the campus their other screens open on
+const allView = () => S.campusAll || (S.me?.user.role === 'provider' && (S.me.work || []).length > 1 && localStorage.getItem('tall') !== '0');
 // the super admin's campus picker: campuses grouped by tenant (one tenant: a plain list)
 const campusOptions = () => { const opt = t => `<option value="${t.id}" ${t.id === S.tenant ? 'selected' : ''}>${esc(t.code)}</option>`, orgs = [...new Set(S.me.tenants.map(t => t.org_name || ''))];
   return orgs.length < 2 ? S.me.tenants.map(opt).join('') : orgs.map(o => `<optgroup label="${esc(o || 'No tenant')}">${S.me.tenants.filter(t => (t.org_name || '') === o).map(opt).join('')}</optgroup>`).join(''); };
@@ -821,10 +824,10 @@ async function queue(main) {
     const every = S.campusAll && S.multi, scope = (every ? '&campus=all' : '') + (every && st.dept ? `&dept=${encodeURIComponent(st.dept)}` : '');
     if (every && !S.depts) S.depts = await api('/depts?campus=all').catch(() => []);
     const [rows0, rep, fair, rem, mw] = await Promise.all([api('/tickets?' + qs + scope), api('/reports?days=7&for=home' + scope), api('/fair').catch(() => ({ me: null })), api('/reminders').catch(() => ({ due: [], upcoming: [] })),
-      S.mailOk && !S.mailOffHere ? Promise.all([mailJs(), api('/maildesk/my-work')]).catch(() => null) : null]), fm = fair.me;
+      every || (S.mailOk && !S.mailOffHere) ? Promise.all([mailJs(), api('/maildesk/my-work' + (every ? '?campus=all' : ''))]).catch(() => null) : null]), fm = fair.me;
     // a nodal officer's mail threads sit in the same table and counts as the tickets (marked Mail); off, the Home is as before
     const rows = every && st.campus ? rows0.filter(r => r.tenant_id === st.campus) : rows0;
-    const M = mw?.[0], mailAll = mw?.[1] || [], mailIn = M ? M.mailFilter(mailAll, st) : [], mc = M ? M.mailCounts(mailAll) : {};
+    const M = mw?.[0], mailAll = mw?.[1] || [], mailIn = M && !(every && st.dept) ? M.mailFilter(mailAll, st).filter(w => !(every && st.campus) || w.campus_id === st.campus) : [] /* mail has no department; on All, a campus chip narrows it too */, mc = M ? M.mailCounts(mailAll) : {};
     const c = { ...(rep.counts || {}) }; for (const k of ['open', 'in_progress', 'hold', 'overdue']) if (mc[k]) c[k] = (c[k] || 0) + mc[k];
     const done = c.closed_period || 0, total = done + (c.open || 0) + (c.in_progress || 0) + (c.hold || 0), pct = total ? Math.round(100 * done / total) : 0;
     const now = new Date(), h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(now)), greet = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
@@ -2217,10 +2220,14 @@ async function route() {
       const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage };
       if (page === 'c/inventory') { sessionStorage.setItem('canteen-go', 'inventory'); return location.replace('#/c/canteen'); } // the canteen's Inventory tab
       if (seg[1] === 't') { // a link from an email carries the ticket's campus (?c=): a super admin is switched to it, so the ticket opens
-        if (q.get('c') && q.get('c') !== S.tenant) { S.tenant = q.get('c'); if (!S.campusAll) localStorage.setItem('tid', S.tenant); } // (on "All my campuses" this is not a campus picked)
+        if (q.get('c') && q.get('c') !== S.tenant) { if (!S.me) S.me = await api('/me').catch(() => null); S.tenant = q.get('c'); if (!allView()) localStorage.setItem('tid', S.tenant); } // (on "All my campuses" this is not a campus picked)
         return await shell('c', (m, ctx) => workspace(m, seg[2], ctx), 'Ticket'); }
       const need = NEED_FEATURE[page]; // a campus admin opening a screen that is turned off for them (an old link or bookmark)
       if (need && S.me?.user.role === 'tenant_admin' && !canUse(S.me.user, need)) return await shell(page, noAccess(need), ADMIN_FEATURES.find(x => x[0] === need)[1]);
+      if (seg[1] === 'mail' && seg[2] === 't') { // a mail opens on its mailbox's campus: ?c= (Home), else the campus code in its number (CHE-0001, alert emails)
+        if (!S.me) S.me = await api('/me').catch(() => null);
+        const want = q.get('c') || S.me?.tenants.find(t => t.code === String(seg[3] || '').split('-')[0].toUpperCase())?.id;
+        if (want && want !== S.tenant && S.me?.tenants.some(t => t.id === want)) { S.tenant = want; if (!allView()) localStorage.setItem('tid', want); } }
       if (seg[1] === 'mail') return await shell('c/mail', async m => (await mailJs()).mailPage(m, seg.slice(2), q), seg[2] === 't' ? 'Mail' : undefined);
       return await shell(page, map[page] || queue, page === 'c/me' ? 'Profile' : undefined);
     }

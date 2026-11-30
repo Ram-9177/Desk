@@ -169,7 +169,8 @@ export function toWorkItem(r) {
   if (!ACTIVE_THREAD.includes(r.status)) return null; // forwarded: the desk ticket represents it, never shown twice
   return { kind: 'mail', id: r.id, ref: r.ref, ref_no: r.ref_no, title: r.subject || '(no subject)', requester: r.requester_name || r.requester_email,
     requester_email: r.requester_email, where: r.address, status: r.status, lane: r.lane, sla: r.sla_state || null, due_at: r.first_response_due_at || null,
-    responded: !!r.first_responded_at, updated_at: r.updated_at, my_role: r.my_role || null, link: `#/c/mail/t/${r.ref}` };
+    responded: !!r.first_responded_at, updated_at: r.updated_at, my_role: r.my_role || null, campus_id: r.campus_id || null, campus_code: r.campus_code || null,
+    link: `#/c/mail/t/${r.ref}${r.campus_id ? `?c=${r.campus_id}` : ''}` }; // opens on the mailbox's own campus
 }
 const RANK = { escalated_2: 0, escalated: 1, warning: 2, on_track: 3, met: 4, breached_met: 4 };
 export const mergeWork = (desk, mail) => [...desk, ...mail].sort((a, b) => (RANK[a.sla || 'on_track'] - RANK[b.sla || 'on_track'])

@@ -167,7 +167,7 @@ const DEFAULT_SLA = [{ lane: null, name: 'Needs reply', first_response_mins: 450
 const NO_SLA_LANES = ['auto', 'noise']; // auto-handled and noise mail have no human response target
 
 export async function mail(d) {
-  const { app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base, sendMail, SECRET, createTicket } = d;
+  const { app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base, sendMail, SECRET, createTicket, workOf } = d;
   await pool.query(SCHEMA);
   if (!(await one("SELECT 1 x FROM mail.reply_templates WHERE kind='auto_ack' AND tenant_id IS NULL AND channel_id IS NULL")))
     await insert('mail.reply_templates', { id: uid(), kind: 'auto_ack', name: 'Received (default)', subject: null, body: DEFAULT_ACK, active: 1, created_at: now(), updated_at: now() });
@@ -695,16 +695,18 @@ export async function mail(d) {
     return { role: a.role, setup: a.setup, admin: a.admin, open: mine.n, confirm: confirm.n, hr,
       channels: a.chans.map(c => ({ id: c.id, address: c.address, display_name: c.display_name, mode: c.mode, my_roles: c.my_roles ? c.my_roles.split(',') : [], member: c.member || null })) };
   }));
-  const LIST = `SELECT t.*, c.address, c.display_name, c.mode,
+  const LIST = `SELECT t.*, c.address, c.display_name, c.mode, c.tenant_id campus_id, (SELECT code FROM public.tenants ct WHERE ct.id=c.tenant_id) campus_code,
       (SELECT o.role FROM mail.mailbox_officers o WHERE o.channel_id=t.channel_id AND (o.user_id=? OR o.backup_user_id=?) ORDER BY o.role DESC LIMIT 1) my_role,
       (SELECT body_text FROM mail.inbound_emails i WHERE i.thread_id=t.id ORDER BY received_at DESC LIMIT 1) last_text,
       (SELECT count(*)::int FROM mail.inbound_emails i WHERE i.thread_id=t.id) n_in
     FROM mail.threads t JOIN mail.channels c ON c.id=t.channel_id`;
   // one dashboard: the mail work of a nodal or escalation officer, in the desk's row shape (the desk dashboard merges it)
   S.get('/maildesk/my-work', wrap(async req => {
-    const a = await access(req), mine = [];
-    // on my Home: mailboxes where I am an available officer, or where I am covering for one on leave (a backup who is not covering only reads)
-    for (const c of a.chans.filter(c => c.my_roles && c.mode === 'live')) { const o = await officersOf(c); if ([...L.queueFor(o), ...L.escalationFor(o)].includes(req.user.id)) mine.push(c.id); }
+    // "All my campuses" (a provider working on several campuses of the tenant): the mailboxes of every one of them
+    const camps = req.query.campus === 'all' && req.user.role === 'provider' ? await workOf(req.user) : [req.tenantId], mine = [];
+    for (const tid of camps) { const a = await access({ user: req.user, tenantId: tid });
+      // on my Home: mailboxes where I am an available officer, or where I am covering for one on leave (a backup who is not covering only reads)
+      for (const c of a.chans.filter(c => c.my_roles && c.mode === 'live')) { const o = await officersOf(c); if ([...L.queueFor(o), ...L.escalationFor(o)].includes(req.user.id)) mine.push(c.id); } }
     if (!mine.length) return [];
     const rows = await all(`${LIST} WHERE t.channel_id = ANY(?::text[]) AND t.status IN ('open','in_progress','hold') AND t.lane NOT IN ('noise','auto') ORDER BY t.updated_at DESC LIMIT 300`, req.user.id, req.user.id, mine);
     return rows.map(L.toWorkItem).filter(Boolean);
@@ -986,7 +988,7 @@ export async function mail(d) {
     await needSetup(req); const c = await channelIn(req, req.params.id), b = req.body || {};
     // active staff of the campus, plus anyone already on this mailbox (a deactivated officer stays until removed: their backup covers)
     const people = new Set([...(await all(`SELECT id FROM users u WHERE u.is_active=1 AND ((u.role='provider' AND ${SAME_ORG('u.tenant_id')}) OR u.tenant_id=?)`, req.tenantId, req.tenantId)).map(r => r.id),
-      ...(await all('SELECT o.user_id id FROM mail.mailbox_officers o JOIN users u ON u.id=o.user_id WHERE o.channel_id=? AND u.tenant_id=? UNION SELECT o.backup_user_id FROM mail.mailbox_officers o JOIN users u ON u.id=o.backup_user_id WHERE o.channel_id=? AND u.tenant_id=?', c.id, req.tenantId, c.id, req.tenantId)).map(r => r.id)]);
+      ...(await all(`SELECT o.user_id id FROM mail.mailbox_officers o JOIN users u ON u.id=o.user_id WHERE o.channel_id=? AND ${SAME_ORG('u.tenant_id')} UNION SELECT o.backup_user_id FROM mail.mailbox_officers o JOIN users u ON u.id=o.backup_user_id WHERE o.channel_id=? AND ${SAME_ORG('u.tenant_id')}`, c.id, req.tenantId, c.id, req.tenantId)).map(r => r.id)]);
     // { officers: [{ user_id, role: 'nodal' | 'escalation', backup_user_id }] }: any number of each; at least one nodal officer
     const list = (Array.isArray(b.officers) ? b.officers : []).filter(o => o && o.user_id).map(o => ({ user_id: String(o.user_id), role: o.role, backup_user_id: o.backup_user_id ? String(o.backup_user_id) : null }));
     if (list.length > 50) throw bad('At most 50 officers on one mailbox');

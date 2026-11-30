@@ -2618,7 +2618,7 @@ canteen({ app, P, S, wrap, bad, notFound, HttpErr, limit, tenantBySlug, tenantRo
 // super admin turns it on (Tenants → Features → Mail desk). MAIL_ENABLED=false (or 0/no/off) is the emergency off: the file is never loaded.
 // Fenced off: if the mail desk cannot start (a database or file problem), it says why and the desk starts without it.
 if (/^(0|false|no|off)$/i.test(String(process.env.MAIL_ENABLED || '').trim())) console.log('Mail desk off (MAIL_ENABLED=false)');
-else try { await (await import('./mail.js')).mail({ app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base, SECRET, createTicket,
+else try { await (await import('./mail.js')).mail({ app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base, SECRET, createTicket, workOf,
   sendMail: async (tenant_id, to, key, subject, html, text) => { for (const r of [...new Set(to)]) { const id = uid();
     await insert('notifications', { id, tenant_id, recipient: r, template_key: key, subject, body: text, html, text_body: text, status: 'queued', created_at: now() }); queue.push(id); } } }); }
 catch (e) { console.error('Mail desk NOT started (the desk runs without it):', e.message); }
