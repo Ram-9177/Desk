@@ -110,6 +110,12 @@ ALTER TABLE canteen_inv_moves DROP CONSTRAINT IF EXISTS canteen_inv_moves_kind_c
 ALTER TABLE canteen_inv_moves ADD CONSTRAINT canteen_inv_moves_kind_check CHECK (kind IN ('in','use','waste','count','return'));
 -- running numbers (a day's tokens 't:<day>', the bill number 'bill'): taken in one atomic step, so a lunch rush never collides
 CREATE TABLE IF NOT EXISTS canteen_counters (tenant_id TEXT NOT NULL, k TEXT NOT NULL, last INT NOT NULL, PRIMARY KEY (tenant_id, k));
+-- the student's feedback on a collected / delivered order: 1-5 stars per item taken, an optional comment each, and one note for the order
+CREATE TABLE IF NOT EXISTS canteen_ratings (tenant_id TEXT NOT NULL, order_id TEXT NOT NULL REFERENCES canteen_orders(id) ON DELETE CASCADE, item_id TEXT NOT NULL, item_name TEXT NOT NULL,
+  stars INT NOT NULL CHECK (stars BETWEEN 1 AND 5), comment TEXT, day TEXT NOT NULL, created_at TEXT, PRIMARY KEY (order_id, item_id));
+CREATE INDEX IF NOT EXISTS crat_t ON canteen_ratings(tenant_id, day);
+ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS feedback_note TEXT;
+ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS rated_at TEXT;
 `);
 
 export const STATUS = { placed: 'Waiting for payment', accepted: 'Being prepared', rejected: 'Rejected', ready: 'Ready to collect', out: 'Out for delivery', collected: 'Collected', cancelled: 'Cancelled' };
@@ -451,7 +457,7 @@ export function canteen(d) {
     return { categories: cats.map(c => ({ ...c, items: items.filter(i => i.category_id === c.id) })).filter(c => all_ || c.items.length),
       uncategorised: items.filter(i => !i.category_id || !cats.some(c => c.id === i.category_id)) };
   };
-  const pub = o => ({ id: o.id, token: tokenLabel(o.token_no), token_no: o.token_no, day: o.day, status: o.status, status_text: STATUS[o.status], reject_reason: o.reject_reason,
+  const pub = o => ({ id: o.id, token: tokenLabel(o.token_no), token_no: o.token_no, day: o.day, status: o.status, status_text: STATUS[o.status], reject_reason: o.reject_reason, rated: !!o.rated_at,
     items: JSON.parse(o.items), total_paise: o.total_paise, total: rupees(o.total_paise), name: o.name, note: o.note, created_at: o.created_at,
     accepted_at: o.accepted_at, ready_at: o.ready_at, collected_at: o.collected_at, out_at: o.out_at, kot_started_at: o.kot_started_at, has_booked: !!o.has_booked, channel: o.channel || 'online', cash_tendered_paise: o.cash_tendered_paise, bill_prints: o.bill_prints || 0, kot_prints: o.kot_prints || 0, bill_no: o.bill_no, service: o.service || (o.fulfil === 'delivery' ? 'delivery' : o.channel === 'counter' ? 'takeaway' : 'pickup'), table_no: o.table_no, cashier: o.cashier_name || null,
     pay_mode: o.pay_mode || 'cash', pay_status: o.pay_status || 'unpaid', upi_ref: o.upi_ref, paid_at: o.paid_at,
@@ -465,9 +471,9 @@ export function canteen(d) {
     if (!r || Date.parse(r.created_at) < Date.now() - DEVICE_DAYS * 864e5) return null;
     return r;
   };
-  const mail = async (tn, to, key, subject, lines, link) => {
+  const mail = async (tn, to, key, subject, lines, link, label = 'Open my order') => {
     if (!to) return; // a walk-in at the counter left no email
-    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2937;max-width:520px">${lines.map(l => `<p>${l}</p>`).join('')}${link ? `<p><a href="${esc(link)}" style="display:inline-block;background:#1E4B8F;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none">Open my order</a></p>` : ''}<p style="color:#6b7280;font-size:13px">${esc(canteenName(tn))} · ONE Desk</p></div>`;
+    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2937;max-width:520px">${lines.map(l => `<p>${l}</p>`).join('')}${link ? `<p><a href="${esc(link)}" style="display:inline-block;background:#1E4B8F;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none">${esc(label)}</a></p>` : ''}<p style="color:#6b7280;font-size:13px">${esc(canteenName(tn))} · ONE Desk</p></div>`;
     const text = lines.map(l => l.replace(/<[^>]+>/g, '')).join('\n\n') + (link ? `\n\n${link}` : '');
     try { await sendMail(tn.id, [to], key, subject, html, text); } catch (e) { console.error('canteen mail', e.message); }
   };
@@ -496,7 +502,9 @@ export function canteen(d) {
   const prepMin = async tid => { const r = await one(`SELECT avg(EXTRACT(EPOCH FROM (ready_at::timestamptz - accepted_at::timestamptz)) / 60) m FROM canteen_orders WHERE tenant_id=? AND ready_at IS NOT NULL AND accepted_at IS NOT NULL AND created_at > ?`, tid, new Date(Date.now() - 7 * 864e5).toISOString());
     return r?.m == null ? null : Math.max(1, Math.round(r.m)); };
   const shortLink = tn => `${base()}/${tn.slug}/cafeteria`;
-  const orderLink = (tn, o) => `${base()}/#/d/${tn.slug}/canteen/o/${o.id}?k=${o.view_key}`;
+  const orderLink = (tn, o, rate) => `${base()}/#/d/${tn.slug}/canteen/o/${o.id}?k=${o.view_key}${rate ? '&rate=1' : ''}`;
+  const RATE_DAYS = 7; // feedback is taken for a week after the food was collected
+  const canRate = o => o.status === 'collected' && !!o.collected_at && Date.parse(o.collected_at) > Date.now() - RATE_DAYS * 864e5;
 
   // ================= short link + QR =================
   // https://<site>/<campus>/cafeteria opens the canteen menu (the link printed under the QR code at the counter)
@@ -618,7 +626,8 @@ export function canteen(d) {
     const pay = payOf(tn), upi = o.status === 'placed' && o.pay_mode === 'upi' && pay.upi_id ? { link: upiLink(pay, o), id: pay.upi_id, name: pay.upi_name } : null;
     const pay_by = o.status === 'placed' && o.pay_status === 'unpaid' ? new Date(Date.parse(o.created_at) + pay.pay_window_min * 6e4).toISOString() : null;
     const ahead = ['placed', 'accepted'].includes(o.status) ? (await one(`SELECT count(*) n FROM canteen_orders WHERE tenant_id=? AND day=? AND token_no<? AND status='accepted'`, tn.id, o.day, o.token_no)).n : 0;
-    return { ...pub(o), canteen: canteenName(tn), ahead, wait_min: await prepMin(tn.id), upi, pay_by, server_time: now(), check: o.pay_status === 'paid' ? { ...dayCheck(tn.id, dayOf(tn.timezone)), code: checkCode(o) } : null }; }));
+    const ratings = o.status === 'collected' ? await all('SELECT item_id, stars, comment FROM canteen_ratings WHERE order_id=?', o.id) : [];
+    return { ...pub(o), canteen: canteenName(tn), can_rate: canRate(o), rated: !!o.rated_at, ratings, feedback_note: o.feedback_note || '', ahead, wait_min: await prepMin(tn.id), upi, pay_by, server_time: now(), check: o.pay_status === 'paid' ? { ...dayCheck(tn.id, dayOf(tn.timezone)), code: checkCode(o) } : null }; }));
   // the student paid by UPI: they send the reference number (UTR) from their UPI app; staff check it and send the order to the kitchen
   P.post('/:slug/canteen/orders/:id/upi-ref', wrap(async req => {
     const { tn } = await orderByKey(req); await expire(tn); const o = await one('SELECT * FROM canteen_orders WHERE id=?', req.params.id); // past the pay time: already cancelled
@@ -629,6 +638,21 @@ export function canteen(d) {
     const ru = await run(`UPDATE canteen_orders SET upi_ref=?, pay_status='claimed' WHERE id=? AND status='placed' AND coalesce(pay_status,'unpaid')<>'paid'`, ref, o.id);
     if (!ru.changes) throw bad('This order is no longer waiting for payment. Please refresh.');
     return { ok: true, pay_status: 'claimed' };
+  }));
+  // feedback on a collected / delivered order: stars (1-5) for each item taken, an optional comment each, a note. Sent again it replaces the earlier one.
+  P.post('/:slug/canteen/orders/:id/feedback', wrap(async req => {
+    const { tn, o } = await orderByKey(req); limit('crate:' + o.id, 20);
+    if (o.status !== 'collected') throw bad('You can rate your food once you have it');
+    if (!canRate(o)) throw bad(`Feedback is open for ${RATE_DAYS} days after the order`);
+    const taken = JSON.parse(o.items), got = Array.isArray(req.body.items) ? req.body.items : [], rows = [];
+    for (const it of taken) { const g = got.find(x => x && String(x.id) === it.id); if (!g || g.stars == null || g.stars === '') continue;
+      const st = Math.round(Number(g.stars)); if (!(st >= 1 && st <= 5)) throw bad('Stars are 1 to 5');
+      if (!rows.some(r => r.id === it.id)) rows.push({ id: it.id, name: it.name, stars: st, comment: str(g.comment, 300) || null }); }
+    if (!rows.length) throw bad('Tap the stars for at least one item');
+    await tx(async () => { await run('DELETE FROM canteen_ratings WHERE order_id=?', o.id);
+      for (const r of rows) await run('INSERT INTO canteen_ratings (tenant_id, order_id, item_id, item_name, stars, comment, day, created_at) VALUES (?,?,?,?,?,?,?,?)', tn.id, o.id, r.id, r.name, r.stars, r.comment, o.day, now());
+      await run('UPDATE canteen_orders SET rated_at=?, feedback_note=? WHERE id=?', now(), str(req.body.note, 500) || null, o.id); });
+    return { ok: true, rated: rows.length };
   }));
   // the same UPI payment as a QR code (for paying from another phone or a laptop screen)
   P.get('/:slug/canteen/orders/:id/upi.svg', async (req, res, next) => { try { const { tn, o } = await orderByKey(req), pay = payOf(tn);
@@ -1013,6 +1037,8 @@ export function canteen(d) {
     if (to === 'rejected' && o.stock_out === 1 && o.status === 'accepted' && !o.kot_started_at) await stockBack(req.tenantId, o, req.user); // not cooked yet: the stock goes back (ready / out / not collected was cooked: it stays used)
     const n = { ...o, status: to, reject_reason: to === 'rejected' ? reason : o.reject_reason }, tk = tokenLabel(o.token_no);
     if (to === 'ready' && o.fulfil !== 'delivery') await mail(a.tenant, o.email, 'canteen_ready', `Order ${tk} is ready to collect`, [`Hi ${esc(o.name)},`, `Your order <b>${tk}</b> is ready. Show the token at the counter to collect it.`], orderLink(a.tenant, o));
+    if (to === 'collected') await mail(a.tenant, o.email, 'canteen_feedback', `How was your food? Order ${tk}`, [`Hi ${esc(o.name)},`, `Your order <b>${tk}</b> was ${o.fulfil === 'delivery' ? 'delivered' : 'collected'}. Enjoy your food!`,
+      `How was it? Rate ${JSON.parse(o.items).length === 1 ? 'the item' : 'each item'} you took: it takes a few seconds and helps the canteen get better.`], orderLink(a.tenant, o, true), 'Rate my food');
     if (to === 'out') await mail(a.tenant, o.email, 'canteen_out', `Order ${tk} is on its way`, [`Hi ${esc(o.name)},`, `Your order <b>${tk}</b> is out for delivery to ${esc(o.deliver_to)}.`], orderLink(a.tenant, o));
     if (to === 'rejected') await mail(a.tenant, o.email, 'canteen_rejected', `Order ${tk} could not be accepted`, [`Hi ${esc(o.name)},`, `Sorry, the canteen could not take your order <b>${tk}</b>.`, `Reason: ${esc(reason)}`,
       ...(o.pay_status === 'paid' || o.pay_status === 'claimed' ? [`If you already paid ${rupees(o.total_paise)}, please collect your refund at the counter with this token.`] : [])], orderLink(a.tenant, o));
@@ -1322,6 +1348,12 @@ export function canteen(d) {
     const back = { day: 0, week: 6, month: 29 }[req.query.range]; // a range is worked out on the campus's own calendar
     const from = back != null ? addDays(today, -back) : /^\d{4}-\d{2}-\d{2}$/.test(req.query.from || '') ? req.query.from : addDays(today, -6), to = back != null ? today : /^\d{4}-\d{2}-\d{2}$/.test(req.query.to || '') ? req.query.to : today;
     const rows = await all('SELECT * FROM canteen_orders WHERE tenant_id=? AND day>=? AND day<=? ORDER BY day, token_no', req.tenantId, from, to);
+    const rt = await all('SELECT r.*, o.token_no, o.name FROM canteen_ratings r JOIN canteen_orders o ON o.id=r.order_id WHERE r.tenant_id=? AND r.day>=? AND r.day<=? ORDER BY r.created_at DESC', req.tenantId, from, to);
+    const byItem = {}; for (const r of rt) { const e = byItem[r.item_name] ||= { name: r.item_name, n: 0, sum: 0, low: 0 }; e.n++; e.sum += r.stars; if (r.stars <= 2) e.low++; }
+    const feedback = { count: rt.length, orders: new Set(rt.map(r => r.order_id)).size, avg: rt.length ? Math.round(rt.reduce((x, r) => x + r.stars, 0) / rt.length * 10) / 10 : null,
+      items: Object.values(byItem).map(e => ({ name: e.name, ratings: e.n, avg: Math.round(e.sum / e.n * 10) / 10, low: e.low })).sort((x, y) => x.avg - y.avg || y.ratings - x.ratings),
+      comments: rt.filter(r => r.comment).slice(0, 20).map(r => ({ item: r.item_name, stars: r.stars, comment: r.comment, token: tokenLabel(r.token_no), name: r.name, day: r.day })),
+      notes: rows.filter(o => o.feedback_note).sort((x, y) => (y.rated_at || '').localeCompare(x.rated_at || '')).slice(0, 20).map(o => ({ note: o.feedback_note, token: tokenLabel(o.token_no), name: o.name, day: o.day })) };
     const done = rows.filter(o => o.status === 'collected'), items = {}, cats = {}, hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, orders: 0, paise: 0 })), kinds = {};
     const catNow = Object.fromEntries((await all('SELECT i.id, c.name FROM canteen_items i LEFT JOIN canteen_categories c ON c.id=i.category_id WHERE i.tenant_id=?', req.tenantId)).map(r => [r.id, r.name]));
     const hourOf = iso => +new Intl.DateTimeFormat('en-GB', { timeZone: a.tenant.timezone || 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
@@ -1335,7 +1367,7 @@ export function canteen(d) {
       days.push({ day: d, orders: x.length, paise: x.reduce((s, o) => s + o.total_paise, 0), rejected: rows.filter(o => o.day === d && o.status === 'rejected').length }); }
     const prep = done.filter(o => o.accepted_at && o.ready_at).map(o => (Date.parse(o.ready_at) - Date.parse(o.accepted_at)) / 6e4);
     const revenue = done.reduce((s, o) => s + o.total_paise, 0), taken = rows.filter(o => o.pay_status === 'paid' && !['rejected', 'cancelled'].includes(o.status));
-    return { tz: a.tenant.timezone || 'Asia/Kolkata', today, from, to, collected: done.length, revenue_paise: revenue, aov_paise: done.length ? Math.round(revenue / done.length) : 0, discount_paise: discount,
+    return { tz: a.tenant.timezone || 'Asia/Kolkata', today, from, to, feedback, collected: done.length, revenue_paise: revenue, aov_paise: done.length ? Math.round(revenue / done.length) : 0, discount_paise: discount,
       customers: Object.keys(per).length, repeat_customers: Object.values(per).filter(n => n > 1).length, pickups: done.filter(o => o.fulfil !== 'delivery').length,
       delivery_fee_paise: done.reduce((s, o) => s + (o.delivery_fee_paise || 0), 0), hours: hours.filter(h => h.orders), categories: Object.values(cats).sort((x, y) => y.paise - x.paise),
       items_all: Object.values(items).sort((x, y) => y.paise - x.paise), deals: Object.values(kinds),

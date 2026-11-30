@@ -177,10 +177,10 @@ export async function studentCanteen(slug, view, id, q) {
     <div id="cnlive"></div>
     ${c.popular?.length && c.open ? `<div class="cn-picks"><b>Popular this week</b><div>${c.popular.map(k => items.get(k)).filter(Boolean).map(it => `<button type="button" class="cn-pick" ${it.sold_out ? 'disabled' : `data-inc="${it.id}"`}><b>${esc(it.name)}</b><span>${it.sold_out ? 'Sold out' : rupees(it.price_now) + ' · Add'}</span></button>`).join('')}</div></div>` : ''}
     <div class="cn-search">${I('search', 18)}<input id="cnq" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off"></div>
-    <div class="cn-filters" role="group" aria-label="Filters">${[...items.values()].some(i => i.deal) ? '<button type="button" class="tab cn-offf" data-f="deal">🏷️ Offers</button>' : ''}<button type="button" class="tab" data-f="veg">🟢 Veg only</button><button type="button" class="tab" data-f="cheap">Under ₹50</button><button type="button" class="tab" data-f="avail">Available now</button><button type="button" class="tab" data-f="sort">Price: low to high</button></div>
+    <div class="cn-filters" role="group" aria-label="Filters"><button type="button" class="tab cn-fclear" id="cnfclear" hidden>✕ Clear filters</button>${[...items.values()].some(i => i.deal) ? '<button type="button" class="tab cn-offf" data-f="deal">🏷️ Offers</button>' : ''}<button type="button" class="tab" data-f="veg">🟢 Veg only</button><button type="button" class="tab" data-f="cheap">Under ₹50</button><button type="button" class="tab" data-f="avail">Available now</button><button type="button" class="tab" data-f="sort">Price: low to high</button></div>
     ${mine ? `<a class="svc" href="#/d/${slug}/canteen/mine"><span class="chip c2">${I('ticket', 22)}</span><span class="t"><b>My orders</b><span class="muted small">Tokens and live status</span></span><span class="chev">${I('chev')}</span></a>` : ''}
     ${groups.length > 1 ? `<div class="tabs cn-cats">${groups.map(g => `<a class="tab" href="#" data-go="${g.id}">${esc(g.name)}</a>`).join('')}</div>` : ''}
-    <p class="muted" id="cnnone" hidden ${groups.length ? '' : 'data-empty="1"'}>Nothing on the menu matches. Try clearing a filter.</p>
+    <p class="muted" id="cnnone" hidden ${groups.length ? '' : 'data-empty="1"'}>Nothing on the menu matches. <button type="button" class="linkbtn" id="cnfclear2">Clear filters</button></p>
     ${groups.map(g => `<section class="cn-cat" id="cat-${g.id}"><h2>${esc(g.name)} <span class="muted small">${g.items.length} item${g.items.length === 1 ? '' : 's'}</span></h2><div class="card cn-list">${g.items.map(row).join('')}</div></section>`).join('') || '<div class="card empty"><span class="et">The menu is being prepared</span><span>Please check back soon.</span></div>'}
     </div><div class="cn-bar" id="cnbar" hidden></div>`;
   app.querySelectorAll('[data-go]').forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById('cat-' + a.dataset.go)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
@@ -196,7 +196,9 @@ export async function studentCanteen(slug, view, id, q) {
       [...list.children].sort((a, b) => F.has('sort') ? a.dataset.price - b.dataset.price : a.dataset.i - b.dataset.i || a.dataset.name.localeCompare(b.dataset.name)).forEach(r => list.append(r));
       list.querySelectorAll('.cn-item').forEach(r => { const hit = (!v || r.dataset.name.includes(v)) && (!F.has('veg') || r.dataset.veg === '1') && (!F.has('cheap') || +r.dataset.price < 5000) && (!F.has('avail') || !r.classList.contains('off')) && (!F.has('deal') || r.dataset.deal === '1'); r.hidden = !hit; any ||= hit; });
       sec.hidden = !any; });
-    const nm = document.getElementById('cnnone'); if (nm) nm.hidden = !!nm.dataset.empty || !!app.querySelector('.cn-cat:not([hidden])'); };
+    const nm = document.getElementById('cnnone'); if (nm) nm.hidden = !!nm.dataset.empty || !!app.querySelector('.cn-cat:not([hidden])');
+    document.getElementById('cnfclear').hidden = !F.size && !v; };
+  const clearF = () => { F.clear(); ls.set('canteen-filters', []); qi.value = ''; apply(); };
   // a pop-up for a live flash or end-of-day sale, once per sale on this phone
   const sale = [...items.values()].filter(i => i.deal && i.deal.kind !== 'discount' && !i.sold_out), sk = sale.length ? 'canteen-sale:' + slug + ':' + sale[0].deal.kind + sale[0].deal.until : '';
   if (sale.length && c.open && !ls.get(sk, false)) { ls.set(sk, true); const best = Math.max(...sale.map(i => i.deal.pct)), d = sale[0].deal, pop_ = document.createElement('div');
@@ -206,12 +208,13 @@ export async function studentCanteen(slug, view, id, q) {
     document.body.append(pop_); const shut = () => { pop_.remove(); removeEventListener('hashchange', shut); }; addEventListener('hashchange', shut); pop_.querySelector('.cn-px').onclick = shut; setTimeout(shut, 15000);
     pop_.querySelector('#cnseeoff').onclick = () => { shut(); F.add('deal'); ls.set('canteen-filters', [...F]); apply(); document.querySelector('.cn-filters')?.scrollIntoView({ behavior: 'smooth' }); }; }
   if (sale.length) every(60000, () => !count() && !document.getElementById('cnq')?.value && document.activeElement?.id !== 'cnq' && studentCanteen(slug, view, id, q), location.hash.split('?')[0]); // keep countdowns fresh (not while a cart is being built)
-  qi.oninput = apply; app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { F.has(b.dataset.f) ? F.delete(b.dataset.f) : F.add(b.dataset.f); ls.set('canteen-filters', [...F]); apply(); }); apply();
+  qi.oninput = apply; document.getElementById('cnfclear').onclick = clearF; document.getElementById('cnfclear2').onclick = clearF; app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { F.has(b.dataset.f) ? F.delete(b.dataset.f) : F.add(b.dataset.f); ls.set('canteen-filters', [...F]); apply(); }); apply();
   // a live order on this phone sits on top; the last collected one can be ordered again in one tap
   const dev0 = localStorage.getItem(devKey);
   if (dev0) H.api(`/public/${slug}/canteen/mine`, { method: 'POST', body: { device: dev0 } }).then(rows => { const el = document.getElementById('cnlive'); if (!el) return;
     const live = rows.filter(o => ['placed', 'accepted', 'ready', 'out'].includes(o.status)), last = rows.find(o => o.status === 'collected');
     el.innerHTML = live.map(o => `<a class="cn-livecard s-${o.status}" href="#/d/${slug}/canteen/o/${o.id}?k=${o.key}"><span class="cn-tk s-${o.status}">${o.token}</span><span><b>${esc(o.status_text)}</b><span class="muted small">${o.status === 'placed' ? (o.pay_mode === 'cash' ? `Pay ${o.total} at the counter with this token` : o.pay_status === 'claimed' ? 'Payment being checked' : `Pay ${o.total} by UPI`) : o.status === 'ready' && o.fulfil !== 'delivery' ? 'Show the token at the counter' : 'Tap to follow it live'}</span></span>${I('chev', 18)}</a>`).join('')
+      + (last && !last.rated && !live.length ? `<a class="cn-livecard s-collected" href="#/d/${slug}/canteen/o/${last.id}?k=${last.key}&rate=1"><span class="cn-tk s-collected">${last.token}</span><span><b>How was your food?</b><span class="muted small">Rate ${last.items.map(i => esc(i.name)).join(', ')}</span></span>${I('chev', 18)}</a>` : '')
       + (last && c.open ? `<button type="button" class="cn-again" id="cnagain">${I('history', 18)}<span><b>Order again</b><span class="muted small">${last.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ')}</span></span></button>` : '');
     const ag = document.getElementById('cnagain'); if (ag) ag.onclick = () => { let n = 0; for (const i of last.items) { const it = items.get(i.id); if (it && !it.sold_out) { cart[i.id] = Math.min(20, (cart[i.id] || 0) + i.qty); n++; } }
       save(); if (!n) return H.toast('Those items are not available right now'); location.hash = `#/d/${slug}/canteen/cart`; };
@@ -225,7 +228,8 @@ export async function studentCanteen(slug, view, id, q) {
       <div class="card cn-list">${Object.entries(cart).map(([k, n]) => { const it = items.get(k); return `<div class="cn-item"><div class="cn-in">${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.sold_out ? ' <span class="cn-oos">Out of stock · booked</span>' : ''}<div class="muted small">${n} × ${priceHtml(it)}${it.deal ? ' ' + dealBadge(it.deal) : ''}</div></div></div><b>${rupees(n * it.price_now)}</b></div>`; }).join('')}
         ${Object.keys(cart).some(k => items.get(k).sold_out) ? '<div class="cn-note">Some items are out of stock right now. You can still book them: the canteen confirms they can make them before cooking, or rejects with a reason (any payment is refunded at the counter).</div>' : ''}
         <div class="cn-item" id="feerow" hidden><span>Delivery</span><b>${rupees(c.pay.delivery_fee_paise)}</b></div>
-        <div class="cn-item cn-tot"><b>Total</b><b id="cntot">${rupees(total())}</b></div></div>
+        <div class="cn-item cn-tot"><b>Total</b><b id="cntot">${rupees(total())}</b></div>
+        <div class="cn-cartacts"><a class="btn soft" href="#/d/${slug}/canteen">${I('plus', 16)} Add more</a><button type="button" class="btn" id="cnclear">${I('x', 16)} Clear cart</button></div></div>
       <form id="cnf" class="card">
         ${c.pay.delivery ? `<b>How do you want it?</b><div class="cn-opts"><label class="cn-opt"><input type="radio" name="fulfil" value="pickup" ${who.fulfil !== 'delivery' ? 'checked' : ''}><span>${I('utensils', 18)}<b>Pickup</b><small>Collect at the counter</small></span></label>
           <label class="cn-opt"><input type="radio" name="fulfil" value="delivery" ${who.fulfil === 'delivery' ? 'checked' : ''}><span>${I('pin', 18)}<b>Deliver to me</b><small>${c.pay.delivery_fee_paise ? rupees(c.pay.delivery_fee_paise) + ' delivery' : 'Free delivery'}</small></span></label></div>
@@ -243,6 +247,7 @@ export async function studentCanteen(slug, view, id, q) {
         <label>Note for the canteen <span class="muted small">(optional)</span></label><input name="note" maxlength="200" placeholder="e.g. less spicy">
         <div id="vbox"></div><div class="err" id="cnerr"></div>
         <button class="btn primary big" id="cnplace">${I('check', 18)} Place order</button></form></div>`;
+    document.getElementById('cnclear').onclick = () => { if (!confirm('Remove everything from your cart?')) return; cart = {}; save(); H.toast('Cart cleared'); location.replace(`#/d/${slug}/canteen`); };
     const f = document.getElementById('cnf'), err = document.getElementById('cnerr'), vbox = document.getElementById('vbox');
     const sync = () => { const del = f.fulfil && f.fulfil.value === 'delivery'; const db = document.getElementById('dbox'); if (db) db.hidden = !del; if (f.a_block) { f.a_block.required = del; f.a_room.required = del; }
       f.phone.required = del; document.getElementById('phopt').textContent = del ? '(for the delivery person)' : '(optional)';
@@ -297,7 +302,32 @@ async function orderPage(slug, id, key) {
   // UPI: what the student typed or pasted survives the page refreshing, and leaving for the UPI app and coming back
   let utrDraft = (() => { try { return sessionStorage.getItem('cn-utr:' + id) || ''; } catch { return ''; } })();
   const upiBack = () => { try { const t = +sessionStorage.getItem('cn-upi-go:' + id); return !!t && Date.now() - t < 30 * 6e4; } catch { return false; } };
+  // feedback once the food is collected / delivered: 1-5 stars for each item taken, an optional comment each, a note for the canteen
+  let rateEdit = false; const stars = {};
+  const rateBox = o => { if (o.status !== 'collected' || (!o.can_rate && !o.rated)) return '';
+    const mine = Object.fromEntries((o.ratings || []).map(r => [r.item_id, r]));
+    if (o.rated && !rateEdit) return `<div class="card cn-rate done" id="cnrate"><b>${I('ccheck', 18)} Thanks for your feedback!</b>
+      ${o.items.map(it => mine[it.id] ? `<div class="cn-item"><span>${esc(it.name)}${mine[it.id].comment ? `<span class="muted small" style="display:block">“${esc(mine[it.id].comment)}”</span>` : ''}</span><span class="cn-stars ro" aria-label="${mine[it.id].stars} of 5 stars">${'★'.repeat(mine[it.id].stars)}<i>${'★'.repeat(5 - mine[it.id].stars)}</i></span></div>` : '').join('')}
+      ${o.feedback_note ? `<p class="muted small">Your note: ${esc(o.feedback_note)}</p>` : ''}${o.can_rate ? '<button type="button" class="btn soft" id="cnrateedit">Change my feedback</button>' : ''}</div>`;
+    for (const it of o.items) if (stars[it.id] == null && mine[it.id]) stars[it.id] = mine[it.id].stars;
+    return `<form class="card cn-rate" id="cnrate"><b>How was your food?</b><p class="muted small">Rate each item you took. It helps the canteen know what to keep and what to fix.</p>
+      ${o.items.map(it => `<div class="cn-rit"><div class="cn-in">${thumb(it.img, 'sm')}<b>${esc(it.name)}</b></div>
+        <div class="cn-stars" role="radiogroup" aria-label="Stars for ${esc(it.name)}">${[1, 2, 3, 4, 5].map(n => `<button type="button" role="radio" aria-checked="${stars[it.id] === n}" aria-label="${n} star${n === 1 ? '' : 's'}" data-star="${n}" data-it="${it.id}" class="${(stars[it.id] || 0) >= n ? 'on' : ''}">★</button>`).join('')}</div>
+        <input name="c_${it.id}" maxlength="300" placeholder="Add a comment on ${esc(it.name)}" value="${esc(mine[it.id]?.comment || '')}" autocomplete="off"></div>`).join('')}
+      <label>Anything else for the canteen?</label><input name="note" maxlength="500" value="${esc(o.feedback_note || '')}" placeholder="e.g. great taste, a bit cold" autocomplete="off">
+      <div class="err" id="cnrerr"></div><button class="btn primary big">${I('check', 18)} Send feedback</button></form>`; };
+  const wireRate = o => { const f = document.getElementById('cnrate'), ed = document.getElementById('cnrateedit');
+    if (ed) ed.onclick = () => { rateEdit = true; draw(); };
+    if (!f || f.tagName !== 'FORM') return;
+    f.querySelectorAll('[data-star]').forEach(b => b.onclick = () => { const k = b.dataset.it, n = +b.dataset.star; stars[k] = n;
+      f.querySelectorAll(`[data-it="${k}"]`).forEach(x => { x.classList.toggle('on', +x.dataset.star <= n); x.setAttribute('aria-checked', String(+x.dataset.star === n)); }); });
+    f.onsubmit = async e => { e.preventDefault(); const err = document.getElementById('cnrerr'), btn = f.querySelector('button.primary'); err.textContent = '';
+      const items = o.items.filter(it => stars[it.id]).map(it => ({ id: it.id, stars: stars[it.id], comment: f['c_' + it.id]?.value || '' }));
+      if (!items.length) { err.textContent = 'Tap the stars for at least one item'; return; }
+      btn.disabled = true; try { await H.api(`/public/${slug}/canteen/orders/${id}/feedback`, { method: 'POST', body: { k: key, items, note: f.note.value } }); rateEdit = false; H.toast('Thanks for your feedback!'); await draw(); }
+      catch (er) { err.textContent = er.message; btn.disabled = false; } }; };
   const draw = async () => {
+    if (document.getElementById('cnrate')?.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // keep a comment being typed
     if (document.activeElement?.id === 'cnutr' || document.getElementById('cnutr')?.value || document.querySelector('.cn-qrpay[open]')) return; // keep a typed reference and an open UPI QR
     let o; try { o = await H.api(`/public/${slug}/canteen/orders/${id}?k=${encodeURIComponent(key || '')}`); rcLast = Date.now(); } catch (e) { app.innerHTML = `<div class="wrap"><h1>Order not found</h1><p class="muted">${esc(e.message)}</p><a href="#/d/${slug}/canteen">Back to the menu</a></div>`; return clearInterval(timer); }
     const del = o.fulfil === 'delivery', steps = [['placed', o.status === 'placed' ? 'Payment' : 'Paid'], ['accepted', 'Preparing'], del ? ['out', 'On the way'] : ['ready', 'Ready'], ['collected', del ? 'Delivered' : 'Collected']];
@@ -328,8 +358,10 @@ async function orderPage(slug, id, key) {
         ${o.delivery_fee_paise ? `<div class="cn-item"><span>Delivery</span><b>${rupees(o.delivery_fee_paise)}</b></div>` : ''}
         <div class="cn-item cn-tot"><b>Total${o.pay_status === 'paid' ? ' · paid' : ''}</b><b>${o.total}</b></div>${o.note ? `<div class="muted small" style="padding-top:8px">Note: ${esc(o.note)}</div>` : ''}</div>
       ${o.status === 'placed' && o.pay_status === 'unpaid' ? '<p><button class="btn danger" id="cncancel">Cancel order</button></p>' : ''}
+      ${rateBox(o)}
       <p><a class="btn" href="#/d/${slug}/canteen">${I('utensils', 18)} Back to the menu</a></p></div>`;
     if (o.check) rcStart();
+    wireRate(o);
     const cb = document.getElementById('cncancel');
     if (cb) cb.onclick = async () => { if (!confirm('Cancel this order?')) return; try { await H.api(`/public/${slug}/canteen/orders/${id}/cancel`, { method: 'POST', body: { k: key } }); H.toast('Order cancelled'); draw(); } catch (e) { H.toast(e.message); draw(); } };
     const uf = document.getElementById('cnutrf');
@@ -352,6 +384,7 @@ async function orderPage(slug, id, key) {
     return o;
   };
   const o = await draw(); if (o && new URLSearchParams(location.hash.split('?')[1]).get('new')) H.toast(`Order placed. Your token is ${o.token}.`);
+  if (o && new URLSearchParams(location.hash.split('?')[1]).get('rate')) document.getElementById('cnrate')?.scrollIntoView({ block: 'start' }); // from the "Rate my food" email
   if (o && !['collected', 'rejected', 'cancelled'].includes(o.status)) every(8000, () => document.activeElement?.id !== 'cnutr' && draw(), hash); // never while the UTR is being typed
   // back from the UPI app: show the page fresh, with the "Paid? paste the UTR" help
   const onBack = () => { if (document.visibilityState === 'visible' && location.hash.split('?')[0] === hash && upiBack()) draw().then(() => document.getElementById('cnutrf')?.scrollIntoView({ block: 'center' })); };
@@ -367,7 +400,7 @@ async function minePage(slug) {
   const draw = async () => {
     const rows = await H.api(`/public/${slug}/canteen/mine`, { method: 'POST', body: { device: localStorage.getItem('canteen-dev:' + slug) } }).catch(() => []);
     app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="#/d/${slug}/canteen" aria-label="Back">${I('back')}</a><h1>My orders</h1></div>
-      ${rows.map(o => `<a class="svc" href="#/d/${slug}/canteen/o/${o.id}?k=${o.key}"><span class="cn-tk s-${o.status}">${o.token}</span><span class="t"><b>${esc(o.status_text)}</b><span class="muted small">${o.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ')} · ${o.total}</span></span><span class="chev">${I('chev')}</span></a>`).join('')
+      ${rows.map(o => `<a class="svc" href="#/d/${slug}/canteen/o/${o.id}?k=${o.key}"><span class="cn-tk s-${o.status}">${o.token}</span><span class="t"><b>${esc(o.status_text)}</b><span class="muted small">${o.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ')} · ${o.total}</span>${o.status === 'collected' && !o.rated ? '<span class="cn-ratehint">★ Rate your food</span>' : ''}</span><span class="chev">${I('chev')}</span></a>`).join('')
         || '<div class="card empty"><span class="et">No recent orders on this phone</span></div>'}</div>`;
   };
   await draw(); every(15000, draw, hash);
@@ -784,6 +817,10 @@ export async function canteenPage(main, { sa }) {
       <div class="card"><b>Cash drawer by staff</b><div class="muted small">Payments each person confirmed (counter sales and online orders), without refunded orders: match against the cash drawer and the UPI app.</div>
         <table class="cn-itab"><thead><tr><th>Staff</th><th>Orders</th><th>Counter</th><th>Cash</th><th>UPI</th></tr></thead><tbody>${r.staff.map(x => `<tr><td>${esc(x.name)}</td><td>${x.orders}</td><td>${x.counter}</td><td>${rupees(x.cash_paise)}</td><td>${rupees(x.upi_paise)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No payments yet.</td></tr>'}</tbody></table></div>
       <div class="cn-two"><div class="card"><b>Deals</b>${r.deals.map(t => `<div class="cn-item"><span>${esc(t.name)}</span><span><b>${t.qty}</b> sold <span class="muted small">· ${rupees(t.paise)} · −${rupees(t.discount_paise)}</span></span></div>`).join('') || '<p class="muted small">No deals sold in this period.</p>'}</div></div>
+      ${(() => { const fb = r.feedback; if (!fb) return ''; const st = n => `<span class="cn-stars ro" aria-label="${n} of 5">${'★'.repeat(Math.round(n))}<i>${'★'.repeat(5 - Math.round(n))}</i></span>`;
+        return `<div class="card"><b>Student feedback</b> <span class="muted small">${fb.count ? `${fb.count} rating${fb.count === 1 ? '' : 's'} on ${fb.orders} order${fb.orders === 1 ? '' : 's'} · average <b>${fb.avg}</b> / 5` : 'Students rate each item after they collect their order (the email has a link).'}</span>
+          ${fb.items.length ? `<table class="cn-itab"><thead><tr><th>Item</th><th>Average</th><th>Ratings</th><th>1–2 stars</th></tr></thead><tbody>${fb.items.map(t => `<tr><td>${esc(t.name)}</td><td>${st(t.avg)} ${t.avg}</td><td>${t.ratings}</td><td>${t.low ? `<b class="err">${t.low}</b>` : '0'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No ratings in this period yet.</p>'}
+          ${fb.comments.length || fb.notes.length ? `<details><summary class="muted small">Comments (${fb.comments.length + fb.notes.length})</summary>${fb.comments.map(c => `<div class="cn-fb-c">${st(c.stars)} <b>${esc(c.item)}</b> “${esc(c.comment)}” <span class="muted small">· ${esc(c.name)} ${c.token} · ${c.day}</span></div>`).join('')}${fb.notes.map(c => `<div class="cn-fb-c"><b>Note</b> “${esc(c.note)}” <span class="muted small">· ${esc(c.name)} ${c.token} · ${c.day}</span></div>`).join('')}</details>` : ''}</div>`; })()}
       <div class="card"><b>Every item</b><table class="cn-itab"><thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Sales</th><th>Discount</th></tr></thead><tbody>${r.items_all.map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.category)}</td><td>${t.qty}</td><td>${rupees(t.paise)}</td><td>${t.discount_paise ? '−' + rupees(t.discount_paise) : '—'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No collected orders yet.</td></tr>'}</tbody></table></div>
       <div class="cn-two">        ${r.refunds.length ? `<div class="card" style="grid-column:1/-1"><b>Refunds to give</b><div class="muted small">Paid orders that were then rejected: hand the money back at the counter.</div>${r.refunds.map(x => `<div class="cn-item"><span><span class="cn-tk sm">${x.token}</span> ${esc(x.name)} · ${esc(x.day)} · ${x.mode === 'upi' ? 'UPI ' + esc(x.ref || '') : 'Cash'}</span><b>${rupees(x.paise)}</b></div>`).join('')}</div>` : ''}
         <div class="card"><b>Why orders were rejected</b>${r.reasons.map(t => `<div class="cn-item"><span>${esc(t.reason)}</span><b>${t.count}</b></div>`).join('') || '<p class="muted small">None.</p>'}</div></div>`;
