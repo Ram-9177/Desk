@@ -1784,10 +1784,12 @@ async function requesterNote(t, raw, approved, typed) {
 const keepWords = async t => { const r = await one('SELECT name FROM requestors WHERE id=?', t.requestor_id), s = await one('SELECT name FROM services WHERE id=?', t.service_id);
   return [t.location, r?.name, s?.name, (await tenantRow(t.tenant_id))?.name]; }; // names and places of this ticket (not its subject: that is free text, typing slips included)
 const ticketQuery = async (req) => {
-  const sids = await myServiceIds(req.user, req.tenantId);
+  // "All my campuses" (a provider on teams in several campuses of the tenant): their services on every one of them
+  const every = req.query.campus === 'all' && req.user.role === 'provider', camps = every ? await workOf(req.user) : [req.tenantId];
+  const sids = every ? [...new Set((await Promise.all(camps.map(c => myServiceIds(req.user, c)))).flat())] : await myServiceIds(req.user, req.tenantId);
   // my services' tickets, plus any ticket escalated to me
   const esc = `t.escalated_to=? OR (t.escalated_at IS NOT NULL AND EXISTS (SELECT 1 FROM service_escalations e JOIN services sv ON sv.id=t.service_id WHERE e.user_id=? AND e.service_id IN (sv.id, sv.parent_id)))`;
-  const w = [`t.tenant_id=?`, sids.length ? `(t.service_id IN (${sids.map(() => '?').join()}) OR ${esc})` : `(${esc})`], a = [req.tenantId, ...sids, req.user.id, req.user.id], q = req.query;
+  const w = [`t.tenant_id IN (${camps.map(() => '?').join()})`, sids.length ? `(t.service_id IN (${sids.map(() => '?').join()}) OR ${esc})` : `(${esc})`], a = [...camps, ...sids, req.user.id, req.user.id], q = req.query;
   // tickets waiting in a team's daily queue show only under "In queue" until the day they land
   w.push(q.status === 'queued' ? 't.queued=1' : 't.queued=0');
   w.push('t.joined_into IS NULL'); // a ticket joined into another is that one now: it is listed and counted nowhere
@@ -1802,7 +1804,8 @@ const ticketQuery = async (req) => {
   return { sql: w.join(' AND '), args: a };
 };
 const LIST_SQL = `SELECT t.id,t.ticket_no,t.subject,t.status,t.priority,t.channel,t.is_internal,t.location,t.due_at,t.created_at,t.updated_at,t.closed_at,t.hold_due_at,t.hold_reason,
-  t.escalated_at, t.affected_count, t.problem_label, t.queued, t.queue_day, t.lands_at, t.kind, t.reopen_requested_at, r.requestor_type, eu.name escalated_name, s.name service, s.code service_code, r.name requestor
+  t.escalated_at, t.affected_count, t.problem_label, t.queued, t.queue_day, t.lands_at, t.kind, t.reopen_requested_at, r.requestor_type, eu.name escalated_name, s.name service, s.code service_code, r.name requestor,
+  t.tenant_id, (SELECT code FROM tenants ct WHERE ct.id=t.tenant_id) campus_code
   FROM tickets t JOIN services s ON s.id=t.service_id JOIN requestors r ON r.id=t.requestor_id LEFT JOIN users eu ON eu.id=t.escalated_to`;
 S.get('/tickets', wrap(async req => {
   const { sql, args } = await ticketQuery(req);

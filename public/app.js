@@ -96,10 +96,11 @@ const S = { token: localStorage.getItem('tok'), tenant: localStorage.getItem('ti
 const ROLE_LABEL = { super_admin: 'Super admin', tenant_admin: 'Campus admin', provider: 'Service provider' }; // the words the People page uses
 
 let saving = 0; // saves on their way to the server (quiet: counters nobody waits for)
-async function api(path, { method = 'GET', body, raw, quiet } = {}) {
+async function api(path, { method = 'GET', body, raw, quiet, tenant } = {}) { // tenant: this one call is for another campus
   const h = { 'content-type': 'application/json' }, save = method !== 'GET' && !quiet;
   if (S.token) h.authorization = 'Bearer ' + S.token;
   if (S.tenant && S.me && (S.me.user.role === 'super_admin' || S.tenant !== S.me.user.tenant_id)) h['x-tenant-id'] = S.tenant; // a provider working on another campus of the tenant
+  if (tenant) h['x-tenant-id'] = tenant;
   if (save) saving++;
   try {
     let r;
@@ -638,7 +639,7 @@ async function shell(active, render, title) {
   const u = S.me.user, sa = u.role === 'super_admin', admin = u.role !== 'provider';
   // a provider on teams in several campuses of the tenant picks the campus (or "All my campuses" on Home); everyone else stays on their campus
   S.work = sa ? [] : (S.me.work || [u.tenant_id]).filter(id => S.me.tenants.some(t => t.id === id)); S.multi = u.role === 'provider' && S.work.length > 1;
-  if (!sa) { if (!S.multi || !S.work.includes(S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') === '1'; }
+  if (!sa) { if (!S.multi || !S.me.tenants.some(t => t.id === S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') === '1'; }
   else if (!S.tenant || !S.me.tenants.find(t => t.id === S.tenant)) S.tenant = S.me.tenants[0]?.id;
   if (S.tenant) localStorage.setItem('tid', S.tenant);
   if (S.foodFor !== S.tenant) { S.foodFor = S.tenant; S.foodOk = S.tenant ? (await api('/food/access').catch(() => ({ ok: false }))).ok : false; } // food team or admin, and a food service here
@@ -783,17 +784,20 @@ const ticketStatus = r => isOverdue(r) ? 'overdue' : r.status; // an open ticket
 const ticketFlags = r => `${r.kind === 'suggestion' ? `<span class="pill sugg">${I('idea', 12)}Suggestion</span>` : ''}${r.reopen_requested_at && r.status === 'closed' ? '<span class="pill reoq">Reopen requested</span>' : ''}${r.escalated_at && [...ACTIVE, 'hold'].includes(r.status) ? `<span class="pill" title="Escalated to ${esc(r.escalated_name || '')}">Escalated</span>` : ''}${r.queued ? '<span class="pill">In queue</span>' : ''}${r.is_internal ? '<span class="pill">Internal</span>' : ''}`;
 const ticketPeople = r => `${esc(r.requestor)}${r.affected_count > 1 ? ` + ${r.affected_count - 1} more` : ''}${r.requestor_type && r.requestor_type !== 'student' ? ' ' + rtBadge(r.requestor_type) : ''}`;
 // One ticket as a card: one link to the ticket (phones, and the short lists on other screens)
+// on "All my campuses" a ticket shows its campus, and opening it switches to that campus (?c=)
+const allCamps = () => S.campusAll && S.multi, tLink = r => `#/c/t/${r.id}${allCamps() && r.tenant_id && r.tenant_id !== S.tenant ? `?c=${r.tenant_id}` : ''}`;
+const campBadge = r => allCamps() && r.campus_code ? `<span class="campb">${esc(r.campus_code)}</span>` : '';
 function ticketCard(r) {
   const w = ticketWhen(r);
-  return `<a class="tcard ${r.status === 'rejected' ? 'dim' : ''}" href="#/c/t/${r.id}" data-id="${r.id}">
-    <span class="tc-r1"><span class="mono tc-no">#${r.ticket_no}</span>${priorityTag(r.priority)}<span class="sp"></span>${ticketFlags(r)}${pill(ticketStatus(r))}</span>
+  return `<a class="tcard ${r.status === 'rejected' ? 'dim' : ''}" href="${tLink(r)}" data-id="${r.id}">
+    <span class="tc-r1"><span class="mono tc-no">#${r.ticket_no}</span>${campBadge(r)}${priorityTag(r.priority)}<span class="sp"></span>${ticketFlags(r)}${pill(ticketStatus(r))}</span>
     <span class="tc-r2"><b class="tc-title">${esc(r.subject)}</b><span class="tc-loc">${esc([r.service, r.location, r.problem_label].filter(Boolean).join(' · '))}</span></span>
     <span class="tc-r3">${avatar(r.requestor, 24)}<span class="tc-who">${ticketPeople(r)}</span><span class="tc-when ${w[3] ? 'done' : ''}">${I(w[2] === 'xmark' ? 'x' : w[2], 14)}${w[0]} ${shortDate(w[1])}</span></span></a>`;
 }
 function ticketTable(rows, extra = '') { // extra: rows of another kind in the same table (mail threads on the Home)
   return `<div class="tblbox"><table class="ttable"><thead><tr><th>Ticket</th><th>Requester</th><th>Location</th><th>Priority</th><th>Status</th><th>Due / closed</th></tr></thead><tbody>
     ${rows.map(r => { const w = ticketWhen(r); return `<tr data-id="${r.id}" class="${r.status === 'rejected' ? 'dim' : ''}">
-      <td><a href="#/c/t/${r.id}" class="tt-main"><span class="mono tt-no">#${r.ticket_no}</span><b>${esc(r.subject)}</b><span class="tt-svc">${esc(r.service)}</span></a></td>
+      <td><a href="${tLink(r)}" class="tt-main"><span class="mono tt-no">#${r.ticket_no}</span>${campBadge(r)}<b>${esc(r.subject)}</b><span class="tt-svc">${esc(r.service)}</span></a></td>
       <td><span class="tt-req">${avatar(r.requestor, 28)}<span>${ticketPeople(r)}</span></span></td>
       <td class="tt-loc">${esc([r.location, r.problem_label].filter(Boolean).join(' · ')) || '—'}</td>
       <td>${priorityTag(r.priority)}</td><td><span class="tt-st">${pill(ticketStatus(r))}${ticketFlags(r)}</span></td>
@@ -810,10 +814,13 @@ async function queue(main) {
   const st = JSON.parse(sessionStorage.getItem('qf') || '{"status":"open"}');
   const draw = async () => {
     const keep = document.activeElement?.id === 'fq' ? [$('#fq').selectionStart, true] : null, more = $('.mt-more')?.classList.contains('open');
-    const qs = new URLSearchParams(Object.entries(st).filter(([, v]) => v)).toString();
-    const [rows, rep, fair, rem, mw] = await Promise.all([api('/tickets?' + qs), api('/reports?days=7&for=home'), api('/fair').catch(() => ({ me: null })), api('/reminders').catch(() => ({ due: [], upcoming: [] })),
+    const qs = new URLSearchParams(Object.entries(st).filter(([k, v]) => v && k !== 'campus')).toString();
+    // "All my campuses": the tickets of every campus the provider works on, the counts added up (a campus chip narrows the list)
+    const every = S.campusAll && S.multi, homeCounts = () => every ? Promise.all(S.work.map(id => api('/reports?days=7&for=home', { tenant: id }))).then(rs => ({ counts: rs.reduce((m, r) => { for (const [k, v] of Object.entries(r.counts || {})) if (typeof v === 'number') m[k] = (m[k] || 0) + v; return m; }, {}) })) : api('/reports?days=7&for=home');
+    const [rows0, rep, fair, rem, mw] = await Promise.all([api('/tickets?' + qs + (every ? '&campus=all' : '')), homeCounts(), api('/fair').catch(() => ({ me: null })), api('/reminders').catch(() => ({ due: [], upcoming: [] })),
       S.mailOk && !S.mailOffHere ? Promise.all([mailJs(), api('/maildesk/my-work')]).catch(() => null) : null]), fm = fair.me;
     // a nodal officer's mail threads sit in the same table and counts as the tickets (marked Mail); off, the Home is as before
+    const rows = every && st.campus ? rows0.filter(r => r.tenant_id === st.campus) : rows0;
     const M = mw?.[0], mailAll = mw?.[1] || [], mailIn = M ? M.mailFilter(mailAll, st) : [], mc = M ? M.mailCounts(mailAll) : {};
     const c = { ...(rep.counts || {}) }; for (const k of ['open', 'in_progress', 'hold', 'overdue']) if (mc[k]) c[k] = (c[k] || 0) + mc[k];
     const done = c.closed_period || 0, total = done + (c.open || 0) + (c.in_progress || 0) + (c.hold || 0), pct = total ? Math.round(100 * done / total) : 0;
@@ -840,13 +847,14 @@ async function queue(main) {
       <div class="card mt"><div class="mt-h"><div class="mt-t"><h2>My tickets</h2><span class="mt-n">${rows.length} ticket${rows.length === 1 ? '' : 's'}${mailIn.length ? ` · ${mailIn.length} mail${mailIn.length === 1 ? '' : 's'}` : ''}</span>
           <button type="button" class="iconbtn m-only" id="fsvb" aria-label="Filter by service" aria-expanded="${!!more}">${I('filter', 20)}</button></div>
         <div class="mt-tools"><label class="search">${I('search', 18)}<input id="fq" type="search" aria-label="Search tickets" placeholder="Search by ID, subject or person" value="${esc(st.q || '')}"></label>
-          <div class="mt-more ${more ? 'open' : ''}"><select id="fsv" aria-label="Service"><option value="">All my services</option>${services.map(s => `<option value="${s.id}" ${st.service === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+          <div class="mt-more ${more ? 'open' : ''}" ${every ? 'hidden' : ''}><select id="fsv" aria-label="Service"><option value="">All my services</option>${services.map(s => `<option value="${s.id}" ${st.service === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
           <a href="/api/tickets.csv?${qs}" id="csv" class="btn">${I('download', 16)}Export CSV</a></div></div></div>
         <div class="tabs mt-tabs">${tabs.map(([k, l]) => `<button class="tab ${st.status === k ? 'on' : ''}" data-s="${k}"><span>${l}</span>${counts[k] ? `<span class="cnt">${counts[k]}</span>` : ''}</button>`).join('')}</div>
+        ${every ? `<div class="mt-camps" role="group" aria-label="Campus">${[['', 'All campuses', rows0.length], ...S.work.map(id => [id, S.me.tenants.find(t => t.id === id)?.code || '', rows0.filter(r => r.tenant_id === id).length])].map(([id, l, n]) => `<button type="button" class="tab ${(st.campus || '') === id ? 'on' : ''}" data-camp="${id}">${esc(l)} <span class="cnt">${n}</span></button>`).join('')}</div>` : ''}
         ${rows.length || mailIn.length ? `${ticketTable(rows, M ? M.mailRows(mailIn) : '')}<div class="tcards">${rows.map(ticketCard).join('')}${M ? M.mailCards(mailIn) : ''}</div>` : `<div class="mt-empty">${emptyState('No tickets here', 'Nothing matches this filter. Try another status or clear the search.')}</div>`}</div></div>`;
     main.querySelectorAll('.ttable tbody tr').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href || '#/c/t/' + tr.dataset.id; }; });
     const set = (k, v) => { st[k] = v; sessionStorage.setItem('qf', JSON.stringify(st)); draw(); };
-    main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => set('status', b.dataset.s)); $('#fsv').onchange = e => set('service', e.target.value);
+    main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => set('status', b.dataset.s)); main.querySelectorAll('[data-camp]').forEach(b => b.onclick = () => set('campus', b.dataset.camp)); $('#fsv').onchange = e => set('service', e.target.value);
     main.querySelectorAll('[data-remdone]').forEach(b => b.onclick = async () => { try { await api(`/reminders/${b.dataset.remdone}/done`, { method: 'POST' }); S.bell = null; toast('Reminder done'); draw(); bellDot(S.me.user.role !== 'provider'); } catch (er) { toast(er.message); } });
     $('#fq').onchange = e => set('q', e.target.value);
     $('#fsvb').onclick = () => { const on = $('.mt-more').classList.toggle('open'); $('#fsvb').setAttribute('aria-expanded', on); if (on) $('#fsv').focus(); };
