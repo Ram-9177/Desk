@@ -127,6 +127,29 @@ try {
   check('…ELEC adds up its campuses (HYD 1 open, CHE 0, BUD 0)', e?.open === 1 && e.campuses.length === 3, JSON.stringify(e));
   check('…IT has CHE\'s ticket', it?.open === 1 && it.campuses.length === 1, JSON.stringify(it));
   await fails('campus admins cannot see the tenant report', `/group/report/departments?org=${org.id}`, { token: CHI }, 403);
+
+  sec('7. Review fixes');
+  // a mail-desk manager is manager on their home campus only (mail.user_roles has no campus)
+  for (const t of [c1, c2]) await ok(`mail desk on for ${t.code}`, `/tenants/${t.id}`, { method: 'PATCH', token: SA, body: { features_on: ['mail'] } });
+  await q("INSERT INTO mail.user_roles (user_id, role) VALUES (?, 'manager')", ravi.id);
+  const mh = await ok('Ravi mail access on HYD (home)', '/maildesk/me', { token: RAVI }), mc = await ok('Ravi mail access on CHE', '/maildesk/me', { token: RAVI, tenant: c2.id });
+  check('…manager on HYD, not on CHE', mh?.role === 'manager' && mc?.role !== 'manager' && mc?.role !== 'admin', JSON.stringify([mh?.role, mc?.role]));
+  // a new campus that reuses departments it may not reuse is not created at all
+  await fails('new campus copying from another tenant is refused', '/tenants', { method: 'POST', token: SA, body: { code: 'ZZZ', name: 'Zed', slug: 'zzz', org_id: org.id, copy_from: x1.id, service_ids: [elecH.id] } }, 400);
+  check('…and the campus was not made', (await q("SELECT 1 FROM tenants WHERE code='ZZZ'")).length === 0);
+  // moving a campus to another tenant: refused while people of the old tenant work there
+  await fails('moving CHE (Ravi of HYD works there) is refused', `/tenants/${c2.id}`, { method: 'PATCH', token: SA, body: { org_id: x1.org_id } }, 409, 'Ravi');
+  check('…CHE stays in its tenant', (await q('SELECT org_id FROM tenants WHERE id=?', c2.id))[0].org_id === org.id);
+  await ok('moving BUD (nobody from other campuses) is fine', `/tenants/${c3.id}`, { method: 'PATCH', token: SA, body: { org_id: x1.org_id } });
+  check('…its reused ELEC is no longer linked to HYD\'s', (await q("SELECT dept_key FROM services WHERE tenant_id=? AND code='ELEC'", c3.id))[0].dept_key !== (await q('SELECT dept_key FROM services WHERE id=?', elecH.id))[0].dept_key);
+  // upgrade: campuses with no tenant yet are put in one before provision/ files assign people
+  await ok('empty LIB team on CHE', '/services', { ...C, method: 'POST', body: { code: 'LIB', name: 'Library' } });
+  await stop(); await q('UPDATE tenants SET org_id=NULL WHERE id IN (?, ?)', c1.id, c2.id);
+  fs.mkdirSync(path.join(TMP, 'provision'), { recursive: true });
+  fs.writeFileSync(path.join(TMP, 'provision', 'up.private.json'), JSON.stringify({ campus: { code: 'CHE' }, people: [{ name: 'Uma New', email: 'uma@example.com' }], assign: { LIB: { providers: ['uma@example.com', 'ravi@example.com'] } } }));
+  await start();
+  const itm = await q("SELECT u.email FROM service_members m JOIN users u ON u.id=m.user_id JOIN services s ON s.id=m.service_id WHERE s.tenant_id=? AND s.code='LIB'", c2.id);
+  check('upgrade boot: provision assigns people on campuses that had no tenant yet', itm.some(r => r.email === 'uma@example.com') && itm.some(r => r.email === 'ravi@example.com'), JSON.stringify(itm));
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
 finally {
   await stop(); await db.end(); await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`).catch(() => {}); await admin.end(); fs.rmSync(TMP, { recursive: true, force: true });

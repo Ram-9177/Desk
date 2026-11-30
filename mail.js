@@ -223,7 +223,9 @@ export async function mail(d) {
 
   /* ================= who may do what ================= */
   async function access(req) {
-    const u = req.user, tid = req.tenantId, extra = await one('SELECT role FROM mail.user_roles WHERE user_id=?', u.id);
+    // a mail role (admin / manager) is one per person, with no campus: it counts on their home campus only (a provider may open
+    // the tenant's other campuses, where they are an officer of the mailboxes they are put on and nothing more)
+    const u = req.user, tid = req.tenantId, own = await one('SELECT role FROM mail.user_roles WHERE user_id=?', u.id), extra = u.role === 'super_admin' || !tid || tid === u.tenant_id ? own : null;
     const admin = u.role === 'super_admin' || extra?.role === 'admin';
     // Mail switched off for this campus (Tenants → Features): nobody sees its mail, not even the super admin; every mail call answers 404
     if (tid && !campusOn(await tenantRow(tid), 'mail')) return { admin, manager: false, setup: false, chans: [], ids: [], role: null, campusOff: true };

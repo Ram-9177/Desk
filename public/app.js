@@ -639,9 +639,11 @@ async function shell(active, render, title) {
   const u = S.me.user, sa = u.role === 'super_admin', admin = u.role !== 'provider';
   // a provider on teams in several campuses of the tenant picks the campus (or "All my campuses" on Home); everyone else stays on their campus
   S.work = sa ? [] : (S.me.work || [u.tenant_id]).filter(id => S.me.tenants.some(t => t.id === id)); S.multi = u.role === 'provider' && S.work.length > 1;
-  if (!sa) { if (!S.multi || !S.me.tenants.some(t => t.id === S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') === '1'; }
+  if (!sa) { if (!S.multi || !S.me.tenants.some(t => t.id === S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') === '1';
+    // on "All my campuses" a ticket opens on its own campus; every other screen stays on the campus last picked (else the home campus)
+    if (S.campusAll && title !== 'Ticket') { const k = localStorage.getItem('tid'); S.tenant = S.work.includes(k) ? k : u.tenant_id; } }
   else if (!S.tenant || !S.me.tenants.find(t => t.id === S.tenant)) S.tenant = S.me.tenants[0]?.id;
-  if (S.tenant) localStorage.setItem('tid', S.tenant);
+  if (S.tenant && !(S.campusAll && title === 'Ticket')) localStorage.setItem('tid', S.tenant);
   if (S.foodFor !== S.tenant) { S.foodFor = S.tenant; S.foodOk = S.tenant ? (await api('/food/access').catch(() => ({ ok: false }))).ok : false; } // food team or admin, and a food service here
   if (S.canteenFor !== S.tenant) { S.canteenFor = S.tenant; const c = S.tenant ? await api('/canteen/access').catch(() => ({})) : {}; S.canteenOk = !!(c.manage || c.setup || c.kitchen || c.counter || c.owner || c.inventory || c.reports || c.rename || Object.values(c.can || {}).some(Boolean)); S.canteenOnly = S.canteenOk && c.desk === false; } // canteen managers, admins of a campus with the canteen on, super admins
   if (S.mailFor !== S.tenant) { S.mailFor = S.tenant; const m = S.tenant ? await api('/maildesk/me').catch(() => ({})) : {}; S.mailOk = !!m?.role || !!(m?.off && m?.can_turn_on); S.mailOffHere = !!m?.off; S.mailOpen = m?.open || 0; } // mail desk: nodal officers, mail managers, admins (only when it is on)
@@ -2205,7 +2207,7 @@ async function route() {
       const map = { 'c/notices': noticesAdmin, c: queue, 'c/new': newTicket, 'c/attention': attention, 'c/services': services, 'c/users': users, 'c/reports': reports, 'c/sla': slaPage, 'c/email': emailPage, 'c/audit': auditPage, 'c/tenants': tenants, 'c/me': profile, 'c/food': foodPage, 'c/canteen': canteenPage, 'c/leads': leadsPage };
       if (page === 'c/inventory') { sessionStorage.setItem('canteen-go', 'inventory'); return location.replace('#/c/canteen'); } // the canteen's Inventory tab
       if (seg[1] === 't') { // a link from an email carries the ticket's campus (?c=): a super admin is switched to it, so the ticket opens
-        if (q.get('c') && q.get('c') !== S.tenant) { S.tenant = q.get('c'); localStorage.setItem('tid', S.tenant); }
+        if (q.get('c') && q.get('c') !== S.tenant) { S.tenant = q.get('c'); if (!S.campusAll) localStorage.setItem('tid', S.tenant); } // (on "All my campuses" this is not a campus picked)
         return await shell('c', (m, ctx) => workspace(m, seg[2], ctx), 'Ticket'); }
       const need = NEED_FEATURE[page]; // a campus admin opening a screen that is turned off for them (an old link or bookmark)
       if (need && S.me?.user.role === 'tenant_admin' && !canUse(S.me.user, need)) return await shell(page, noAccess(need), ADMIN_FEATURES.find(x => x[0] === need)[1]);

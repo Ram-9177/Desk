@@ -1204,6 +1204,15 @@ const orgFor = async (b, code, name) => { // the tenant a new campus goes in: th
   if (b.org_id) { if (!await one('SELECT 1 FROM orgs WHERE id=?', b.org_id)) throw bad('Unknown tenant'); return b.org_id; }
   let c = code, i = 1; while (await one('SELECT 1 FROM orgs WHERE code=?', c)) c = (code.slice(0, 8) + ++i);
   return (await insert('orgs', { id: uid(), code: c, name, is_active: 1, created_at: now() })).id; };
+// A campus moves to another tenant only when nobody links it to its old tenant: people from its other campuses working here,
+// or people whose home is here working on its other campuses (their home campus decides their tenant)
+async function movable(t) {
+  const here = await all(`SELECT DISTINCT u.name FROM users u WHERE u.tenant_id<>? AND u.id IN (SELECT user_id FROM service_members WHERE tenant_id=? UNION SELECT e.user_id FROM service_escalations e JOIN services s ON s.id=e.service_id WHERE s.tenant_id=?
+      UNION SELECT user_id FROM lead_callers WHERE tenant_id=? UNION SELECT user_id FROM canteen_managers WHERE tenant_id=?)`, t.id, t.id, t.id, t.id, t.id);
+  const away = (await Promise.all((await all("SELECT id, name, tenant_id FROM users WHERE tenant_id=? AND is_active=1 AND role='provider'", t.id)).map(async u => (await workOf(u)).length > 1 ? u.name : null))).filter(Boolean);
+  const names = [...new Set([...here.map(r => r.name), ...away])];
+  if (names.length) throw new HttpErr(409, 'CONFLICT', `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} work${names.length === 1 ? 's' : ''} on this campus and another campus of its tenant. Take them off one of them first.`);
+}
 S.post('/tenants', role('super_admin'), wrap(async req => {
   const b = req.body; req_(b.code, 'Code required'); req_(b.name, 'Name required'); req_(b.slug, 'Slug required');
   const code = String(b.code).trim().toUpperCase(), slug = String(b.slug).trim().toLowerCase();
@@ -1213,18 +1222,21 @@ S.post('/tenants', role('super_admin'), wrap(async req => {
   b.code = code; b.slug = slug;
   if (b.timezone !== undefined && b.timezone !== null && !tzOk(b.timezone)) throw bad('Unknown time zone. Use a name like Asia/Kolkata.');
   if (b.org_id && !await one('SELECT 1 FROM orgs WHERE id=?', b.org_id)) throw bad('Unknown tenant');
+  return await tx(async () => { // the campus, its tenant and any reused departments: all or nothing
   const t = await insert('tenants', { id: uid(), org_id: await orgFor(b, code, String(b.name).trim()), code: b.code.toUpperCase(), name: b.name, slug: b.slug.toLowerCase(), timezone: b.timezone || 'Asia/Kolkata',
     show_provider_contact: b.show_provider_contact === false ? 0 : 1, reopen_window_days: Number(b.reopen_window_days) || 7, is_active: 1 });
   for (const [p, h] of Object.entries(DEFAULT_HOURS)) await insert('sla_policies', { id: uid(), tenant_id: t.id, service_id: null, priority: p, target_hours: h });
   await audit({ user: req.user, tenantId: t.id }, 'tenant.create', 'tenant', t.id, b);
   if (b.copy_from && Array.isArray(b.service_ids) && b.service_ids.length) await copyDepts(req, b.copy_from, t.id, b.service_ids); // a new campus reusing another campus's departments
   return t; // (logged in the new campus's own log, not the one that happens to be selected)
+  });
 }));
 S.patch('/tenants/:id', role('super_admin'), wrap(async req => {
   const b = req.body, t = await one('SELECT * FROM tenants WHERE id=?', req.params.id); if (!t) throw notFound();
   // a time zone the server does not know would stop every clock of this campus (targets, the morning brief, the food reports)
   if (b.timezone !== undefined && b.timezone !== null && !tzOk(b.timezone)) throw bad('Unknown time zone. Use a name like Asia/Kolkata.');
   if (b.org_id !== undefined && !await one('SELECT 1 FROM orgs WHERE id=?', b.org_id)) throw bad('Unknown tenant');
+  if (b.org_id !== undefined && b.org_id !== t.org_id) await movable(t);
   await run('UPDATE tenants SET name=?, timezone=?, show_provider_contact=?, reopen_window_days=?, is_active=?, org_id=? WHERE id=?',
     b.name ?? t.name, b.timezone ?? t.timezone, b.show_provider_contact ?? t.show_provider_contact, b.reopen_window_days ?? t.reopen_window_days, b.is_active ?? t.is_active, b.org_id ?? t.org_id, t.id);
   if (b.features_off !== undefined || b.features_on !== undefined) { // switch parts of the app on or off for this whole campus
@@ -1239,7 +1251,8 @@ S.patch('/tenants/:id', role('super_admin'), wrap(async req => {
     const nowOn = (b.features_on !== undefined ? on : was).filter(k => CAMPUS_OPT_IN.includes(k) && !off.includes(k));
     await run('UPDATE tenants SET features_on=? WHERE id=?', nowOn.length ? JSON.stringify(nowOn) : null, t.id);
   }
-  await audit({ user: req.user, tenantId: t.id }, 'tenant.update', 'tenant', t.id, b); return await one('SELECT * FROM tenants WHERE id=?', t.id);
+  if (b.org_id !== undefined && b.org_id !== t.org_id) await run('UPDATE services SET dept_key=id WHERE tenant_id=?', t.id); // its departments are no longer copies of the old tenant's
+    await audit({ user: req.user, tenantId: t.id }, 'tenant.update', 'tenant', t.id, b); return await one('SELECT * FROM tenants WHERE id=?', t.id);
 }));
 
 // everything below is tenant scoped
@@ -2718,11 +2731,10 @@ async function provision() {
   }
   if (applied.size !== before) await run("INSERT INTO app_settings (key, value) VALUES ('provision_applied', ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value", JSON.stringify([...applied]));
 }
-await provision();
-// Campuses with no tenant yet (every campus before tenants existed, and ones added by provision/ files) go in one tenant,
-// St. Mary's, made once. A campus made in the app always names its tenant (or gets one of its own).
+// Campuses with no tenant yet (every campus before tenants existed) go in one tenant, St. Mary's, made once; before the
+// provision/ files run, so the people they assign are found on their campus. A campus made in the app always names its tenant.
 if (await one('SELECT 1 FROM tenants WHERE org_id IS NULL LIMIT 1')) await run('UPDATE tenants SET org_id=? WHERE org_id IS NULL', await defaultOrg());
-await run('UPDATE services SET dept_key=id WHERE dept_key IS NULL');
+await provision();
 // One time: the campus's FOOD service (set up as a Location form) becomes a Food service, so tapping it offers
 // Share feedback / Report a problem. Only where the campus has no Food service yet; remembered, so an admin's later change stays.
 // One time: the super admin account shown as "Digital Services" in emails becomes "ONE DESK"
