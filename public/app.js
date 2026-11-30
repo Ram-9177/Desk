@@ -693,7 +693,7 @@ async function shell(active, render, title) {
   const main = $('#main');
   S.nav = all;
   if ($('#bk') && title === 'Ticket') $('#bk').onclick = e => { e.preventDefault(); history.length > 1 ? history.back() : location.hash = '#/c'; };
-  if (!S.tenant && !['c/tenants', 'c/me'].includes(active)) { main.innerHTML = '<p>No tenant yet. <a href="#/c/tenants">Create one</a>.</p>'; return; }
+  if (!S.tenant && !['c/tenants', 'c/me'].includes(active)) { main.innerHTML = '<p>No campus yet. <a href="#/c/tenants">Create a tenant and its first campus</a>.</p>'; return; }
   document.body.classList.add('sn'); watchSubnav(main);
   try { await render(main, { sa, admin, u }); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   syncSubnav();
@@ -832,7 +832,7 @@ async function queue(main) {
     const tabs = [['all', 'All'], ['open', 'Open'], ['in_progress', 'In progress'], ['hold', 'On hold'], ['overdue', 'Overdue'], ['reopen', 'Reopen requests'], ['escalated', 'Escalated'], ['suggestions', 'Suggestions'], ['closed', 'Closed'], ['rejected', 'Rejected'], ['queued', 'In queue']]
       .filter(([k]) => !['reopen'].includes(k) || counts[k] || st.status === k);
     main.innerHTML = `<div class="home">
-      <div class="greet"><div><div class="eyebrow"><span class="d-only">${day({ weekday: 'long', day: 'numeric', month: 'long' })} · ${esc(tn?.name || '')}</span><span class="m-only">${day({ weekday: 'short', day: 'numeric', month: 'short' })} · ${esc(tn?.code || '')}</span></div>
+      <div class="greet"><div><div class="eyebrow"><span class="d-only">${day({ weekday: 'long', day: 'numeric', month: 'long' })} · ${every ? 'All my campuses' : esc(tn?.name || '')}</span><span class="m-only">${day({ weekday: 'short', day: 'numeric', month: 'short' })} · ${every ? 'All' : esc(tn?.code || '')}</span></div>
         <h1>${greet}, ${esc(S.me.user.name.split(' ')[0])} <span class="wave" aria-hidden="true">👋</span></h1></div>
         <div class="greet-r">${fm ? `<a href="#/c/me" class="ptschip" aria-label="Fair Score ${fm.eligible ? fm.score : 'not ranked yet'}. Open my score">${I('star', 16)}<span>${fm.eligible ? `${fm.score.toFixed(0)} · #${fm.rank}` : `${fm.tickets}/${fair.cfg.min_tickets} tickets`}</span></a>` : ''}
           <a href="#/c/new" class="btn primary d-only">${I('plus', 16)}New ticket</a></div></div>
@@ -1430,7 +1430,9 @@ function setOwnPassword() {
 async function reports(main, { sa }) {
   const rd = sessionStorage.getItem('rd') || '30', custom = rd === 'custom', today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const rf = sessionStorage.getItem('rfrom') || today, rt = sessionStorage.getItem('rto') || today;
-  const [r, g] = await Promise.all([api('/reports?' + (custom ? `from=${rf}&to=${rt}` : 'days=' + rd)), sa ? api('/group/report') : null]);
+  // the super admin also sees the tenant of the campus in view: every campus, and each department added up across them
+  const org = sa ? tenantObj()?.org_id : null;
+  const [r, g, gd] = await Promise.all([api('/reports?' + (custom ? `from=${rf}&to=${rt}` : 'days=' + rd)), sa ? api('/group/report' + (org ? `?org=${org}` : '')) : null, sa && org ? api(`/group/report/departments?org=${org}`) : null]);
   const c = r.counts || {}, x = r.extra || {}, dlabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   // every day in the range (weeks when the range is long), with tickets raised and closed
   const days = []; for (let d = new Date(r.days.from + 'T00:00:00Z'), e = new Date(r.days.to + 'T00:00:00Z'); d <= e && days.length < 400; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
@@ -1461,7 +1463,11 @@ async function reports(main, { sa }) {
     <div class="card" id="dlb"></div><div class="card" id="lb"></div>
     ${r.by_location?.length ? `<div class="card"><b>People affected by place</b><div class="muted small">Everyone who reported a ticket raised in this period, per service and location</div><div class="tblbox"><table class="rtable"><thead><tr><th>Service</th><th>Location</th><th>Tickets</th><th>People affected</th></tr></thead><tbody>
       ${r.by_location.map(v => `<tr><td>${esc(v.service)}</td><td>${esc(v.location)}</td><td>${v.tickets}</td><td><b>${v.affected}</b></td></tr>`).join('')}</tbody></table></div></div>` : ''}
-    ${g ? `<div class="card"><b>All campuses</b><div class="muted small">As of now</div><div class="tblbox"><table class="rtable"><thead><tr><th>Campus</th><th>Open</th><th>On hold</th><th>Closed</th><th>Overdue</th></tr></thead><tbody>${g.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${t.open || 0}</td><td>${t.hold || 0}</td><td>${t.closed || 0}</td><td class="${t.overdue > 0 ? 'hot' : ''}">${t.overdue || 0}</td></tr>`).join('')}</tbody></table></div></div>` : ''}</div>`;
+    ${g ? `<div class="card"><b>All campuses${org ? ` · ${esc(tenantObj()?.org_name || '')}` : ''}</b><div class="muted small">As of now</div><div class="tblbox"><table class="rtable"><thead><tr><th>Campus</th><th>Open</th><th>On hold</th><th>Closed</th><th>Overdue</th></tr></thead><tbody>${g.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${t.open || 0}</td><td>${t.hold || 0}</td><td>${t.closed || 0}</td><td class="${t.overdue > 0 ? 'hot' : ''}">${t.overdue || 0}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${gd?.length ? `<div class="card"><b>By department · all campuses</b><div class="muted small">As of now. A department reused on several campuses adds up; tap one for each campus.</div><div class="tblbox"><table class="rtable"><thead><tr><th>Department</th><th>Open</th><th>On hold</th><th>Closed</th><th>Overdue</th></tr></thead><tbody>
+      ${gd.map((d, i) => `<tr class="gd-row" data-gd="${i}" style="cursor:pointer"><td><b>${esc(d.name)}</b> <span class="muted small">${d.campuses.length} campus${d.campuses.length === 1 ? '' : 'es'}</span></td><td>${d.open}</td><td>${d.hold}</td><td>${d.closed}</td><td class="${d.overdue > 0 ? 'hot' : ''}">${d.overdue}</td></tr>
+        ${d.campuses.map(c => `<tr class="gd-sub" data-gds="${i}" hidden><td style="padding-left:24px">${esc(c.campus)}</td><td>${c.open}</td><td>${c.hold}</td><td>${c.closed}</td><td class="${c.overdue > 0 ? 'hot' : ''}">${c.overdue}</td></tr>`).join('')}`).join('')}</tbody></table></div></div>` : ''}</div>`;
+  main.querySelectorAll('[data-gd]').forEach(tr => tr.onclick = () => main.querySelectorAll(`[data-gds="${tr.dataset.gd}"]`).forEach(x => { x.hidden = !x.hidden; }));
   api('/fair').then(f => { if ($('#dlb')) $('#dlb').innerHTML = deptBoard(f); if ($('#lb')) wireFairBoard($('#lb'), f); });
   $('#rd').onchange = e => { sessionStorage.setItem('rd', e.target.value); reports(main, { sa }); };
   $('#rcsv').onclick = () => { const cell = v => { const x = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(x) ? "'" + x : x).replace(/"/g, '""')}"`; }, cols = ['name', 'raised', 'open', 'in_progress', 'hold', 'closed', 'rejected', 'overdue', 'on_time_pct', 'avg_hours'];

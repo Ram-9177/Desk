@@ -135,7 +135,7 @@ const auth = mw(async (req, _res, next) => {
   else req.tenantId = u.tenant_id;
   next();
 });
-const needTenant = mw(async (req, _r, next) => next(req.tenantId && await one('SELECT 1 FROM tenants WHERE id=?', req.tenantId) ? undefined : bad('Pick a tenant first')));
+const needTenant = mw(async (req, _r, next) => next(req.tenantId && await one('SELECT 1 FROM tenants WHERE id=?', req.tenantId) ? undefined : bad('Pick a campus first')));
 const role = (...r) => (req, _r, next) => next(r.includes(req.user.role) ? undefined : forbid());
 const isAdmin = u => u.role !== 'provider';
 // a campus-admin feature (People → Edit → Features): the super admin always may; a campus admin unless it was turned off for them
@@ -2564,9 +2564,20 @@ M.post('/resend', wrap(async req => {
 }));
 app.use('/api/mail', M);
 
-app.get('/api/group/report', auth, role('super_admin'), wrap(async () =>
-  await all(`SELECT tn.name, tn.code, count(*) FILTER (WHERE t.status IN ('open','in_progress')) open, count(*) FILTER (WHERE t.status='hold') hold, count(*) FILTER (WHERE t.status='closed') closed, count(*) FILTER (WHERE t.status IN ('open','in_progress') AND t.due_at<?) overdue
-    FROM tenants tn LEFT JOIN tickets t ON t.tenant_id=tn.id AND t.joined_into IS NULL GROUP BY tn.id ORDER BY tn.name`, now())));
+const GROUP_COUNTS = `count(t.id) FILTER (WHERE t.status IN ('open','in_progress'))::int open, count(t.id) FILTER (WHERE t.status='hold')::int hold, count(t.id) FILTER (WHERE t.status='closed')::int closed,
+  count(t.id) FILTER (WHERE t.status IN ('open','in_progress') AND t.due_at<?)::int overdue`;
+// every campus (or one tenant's: ?org=), as of now
+app.get('/api/group/report', auth, role('super_admin'), wrap(async req => req.query.org
+  ? await all(`SELECT tn.name, tn.code, tn.org_id, ${GROUP_COUNTS} FROM tenants tn LEFT JOIN tickets t ON t.tenant_id=tn.id AND t.joined_into IS NULL WHERE tn.org_id=? GROUP BY tn.id ORDER BY tn.name`, now(), req.query.org)
+  : await all(`SELECT tn.name, tn.code, tn.org_id, ${GROUP_COUNTS} FROM tenants tn LEFT JOIN tickets t ON t.tenant_id=tn.id AND t.joined_into IS NULL GROUP BY tn.id ORDER BY tn.name`, now())));
+// one tenant by department: a reused department and its copies (same dept_key) add up across the tenant's campuses
+app.get('/api/group/report/departments', auth, role('super_admin'), wrap(async req => { if (!req.query.org) throw bad('Pick a tenant');
+  const rows = await all(`SELECT coalesce(s.dept_key, s.id) k, s.code, s.name, tn.code campus, ${GROUP_COUNTS}
+    FROM services s JOIN tenants tn ON tn.id=s.tenant_id LEFT JOIN tickets t ON t.joined_into IS NULL AND t.service_id IN (SELECT c.id FROM services c WHERE c.id=s.id OR c.parent_id=s.id)
+    WHERE tn.org_id=? AND s.parent_id IS NULL GROUP BY s.id, tn.code ORDER BY s.name, tn.code`, now(), req.query.org);
+  const by = new Map(); for (const r of rows) { const d = by.get(r.k) || { code: r.code, name: r.name, open: 0, hold: 0, closed: 0, overdue: 0, campuses: [] }; by.set(r.k, d);
+    for (const k of ['open', 'hold', 'closed', 'overdue']) d[k] += r[k]; d.campuses.push({ campus: r.campus, open: r.open, hold: r.hold, closed: r.closed, overdue: r.overdue }); }
+  return [...by.values()].sort((x, y) => y.open - x.open || x.name.localeCompare(y.name)); }));
 
 // Food & catering: rate a meal (feedback) or report a problem (ticket); kitchen dashboard; scheduled reports (food.js)
 food({ adminMay, app, P, S, wrap, bad, notFound, HttpErr, limit, tenantBySlug, createTicket, tenantRow, base, SECRET, getSettings, setSetting, providersFor, queueInfo, audit,

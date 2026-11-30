@@ -1320,3 +1320,4 @@ dialog.cn-odlg .cn-oh{padding-right:46px}
 .mt-camps{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
 /* Tenants & campuses: one card per tenant, its campuses in a table */
 .tn-org{margin:0 0 14px}.tn-orgh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.tn-orgh .sp{flex:1}.tn-org .tblbox{margin:0}
+.tt-main .campb{align-self:flex-start;margin:2px 0 0}
