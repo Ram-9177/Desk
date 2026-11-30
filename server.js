@@ -1826,10 +1826,23 @@ async function requesterNote(t, raw, approved, typed) {
 }
 const keepWords = async t => { const r = await one('SELECT name FROM requestors WHERE id=?', t.requestor_id), s = await one('SELECT name FROM services WHERE id=?', t.service_id);
   return [t.location, r?.name, s?.name, (await tenantRow(t.tenant_id))?.name]; }; // names and places of this ticket (not its subject: that is free text, typing slips included)
-const ticketQuery = async (req) => {
-  // "All my campuses" (a provider on teams in several campuses of the tenant): their services on every one of them
+// What a person's lists and reports cover: the campus of the request, or (?campus=all, a provider on teams in several campuses
+// of the tenant) every campus they work on; their services there; and, with ?dept=, one department (a reused department's
+// copies on every campus, with their sub-teams)
+const DEPT_SQL = col => `${col} IN (SELECT d.id FROM services d WHERE coalesce(d.dept_key, d.id)=? OR d.parent_id IN (SELECT p.id FROM services p WHERE coalesce(p.dept_key, p.id)=?))`;
+async function scopeOf(req) {
   const every = req.query.campus === 'all' && req.user.role === 'provider', camps = every ? await workOf(req.user) : [req.tenantId];
   const sids = every ? [...new Set((await Promise.all(camps.map(c => myServiceIds(req.user, c)))).flat())] : await myServiceIds(req.user, req.tenantId);
+  const dept = typeof req.query.dept === 'string' && req.query.dept ? req.query.dept : null;
+  return { camps, sids, dept, campsIn: col => `${col} IN (${camps.map(() => '?').join()})` };
+}
+// the departments in that scope, for the filters: one entry per department (a reused one once, whatever campus it is on)
+S.get('/depts', wrap(async req => { const { camps, sids } = await scopeOf(req); if (!sids.length) return [];
+  const rows = await all(`SELECT coalesce(s.dept_key, s.id) k, s.name, s.tenant_id FROM services s WHERE s.id = ANY(?::text[]) AND s.parent_id IS NULL AND s.tenant_id = ANY(?::text[]) ORDER BY s.name`, sids, camps);
+  const by = new Map(); for (const r of rows) if (!by.has(r.k)) by.set(r.k, { key: r.k, name: r.name }); return [...by.values()]; }));
+const ticketQuery = async (req) => {
+  // "All my campuses" (a provider on teams in several campuses of the tenant): their services on every one of them
+  const { camps, sids, dept } = await scopeOf(req);
   // my services' tickets, plus any ticket escalated to me
   const esc = `t.escalated_to=? OR (t.escalated_at IS NOT NULL AND EXISTS (SELECT 1 FROM service_escalations e JOIN services sv ON sv.id=t.service_id WHERE e.user_id=? AND e.service_id IN (sv.id, sv.parent_id)))`;
   const w = [`t.tenant_id IN (${camps.map(() => '?').join()})`, sids.length ? `(t.service_id IN (${sids.map(() => '?').join()}) OR ${esc})` : `(${esc})`], a = [...camps, ...sids, req.user.id, req.user.id], q = req.query;
@@ -1842,6 +1855,7 @@ const ticketQuery = async (req) => {
   else if (q.status === 'escalated') w.push("t.escalated_at IS NOT NULL AND t.status IN ('open','in_progress','hold')");
   else if (q.status && !['all', 'queued', 'reopen', 'suggestions'].includes(q.status)) { w.push('t.status=?'); a.push(q.status); }
   if (q.service) { w.push('t.service_id=?'); a.push(q.service); }
+  if (dept) { w.push(DEPT_SQL('t.service_id')); a.push(dept, dept); }
   if (q.internal === '0') w.push('t.is_internal=0');
   if (q.q) { w.push('(t.ticket_no ILIKE ? OR t.subject ILIKE ? OR r.name ILIKE ? OR EXISTS (SELECT 1 FROM ticket_requestors tr WHERE tr.ticket_id=t.id AND tr.detached_at IS NULL AND tr.ticket_no ILIKE ?))'); a.push(...Array(4).fill(`%${q.q}%`)); } // a student's own number finds the ticket they are on
   return { sql: w.join(' AND '), args: a };
@@ -2445,11 +2459,11 @@ const resent = id => run(`UPDATE users SET pw_issued_at=? WHERE must_change_pw=1
   AND lower(email)=(SELECT lower(recipient) FROM notifications WHERE id=? AND template_key IN ('invite','password_reset') AND secret IS NOT NULL)`, now(), id);
 S.get('/reports', wrap(async req => { if (req.query.for !== 'home') adminMay(req, 'reports'); // Home's own counts stay
   // my services' tickets plus any escalated to me
-  const sids = await myServiceIds(req.user, req.tenantId);
+  const { camps, sids, dept, campsIn } = await scopeOf(req); // one campus, or a provider's every campus (?campus=all); ?dept= one department
   // …and, like the ticket list, tickets escalated to a team this person is an escalation officer of (so Home's numbers and the bell match the list)
-  const off = (await all('SELECT s.id FROM services s JOIN service_escalations e ON e.service_id IN (s.id, s.parent_id) WHERE e.user_id=? AND s.tenant_id=?', req.user.id, req.tenantId)).map(x => x.id);
+  const off = (await all('SELECT s.id FROM services s JOIN service_escalations e ON e.service_id IN (s.id, s.parent_id) WHERE e.user_id=? AND s.tenant_id = ANY(?::text[])', req.user.id, camps)).map(x => x.id);
   const mine = [sids.length ? `service_id IN (${sids.map(() => '?').join()})` : '', 'escalated_to=?', off.length ? `(escalated_at IS NOT NULL AND service_id IN (${off.map(() => '?').join()}))` : ''].filter(Boolean);
-  const inS = `((${mine.join(' OR ')}) AND joined_into IS NULL)`, base = [req.tenantId, ...sids, req.user.id, ...off];
+  const inS = `((${mine.join(' OR ')}) AND joined_into IS NULL${dept ? ` AND ${DEPT_SQL('service_id')}` : ''})`, base = [...camps, ...sids, req.user.id, ...off, ...(dept ? [dept, dept] : [])];
   const n = now(), tz = (await tenantRow(req.tenantId))?.timezone || 'Asia/Kolkata', ymd = /^\d{4}-\d{2}-\d{2}$/;
   let from = addH(n, -24 * (Number(req.query.days) || 30)), to = '9999';
   if (req.query.from || req.query.to) {
@@ -2463,26 +2477,26 @@ S.get('/reports', wrap(async req => { if (req.query.for !== 'home') adminMay(req
       round(avg(CASE WHEN status='closed' AND due_at IS NOT NULL AND closed_at>=? AND closed_at<? THEN extract(epoch FROM closed_at::timestamptz - created_at::timestamptz)/3600 - held_minutes/60.0 END),1) avg_hours,
       round(100.0*count(*) FILTER (WHERE status='closed' AND closed_at>=? AND closed_at<? AND closed_at<=due_at)/greatest(1,count(*) FILTER (WHERE status='closed' AND due_at IS NOT NULL AND closed_at>=? AND closed_at<?)),0) on_time_pct,
       count(*) FILTER (WHERE status='closed' AND reopen_requested_at IS NOT NULL)::int reopen_requests, count(*) FILTER (WHERE kind='suggestion' AND status IN ('open','in_progress','hold'))::int suggestions
-      FROM tickets WHERE tenant_id=? AND ${inS}`, n, from, to, from, to, from, to, from, to, from, to, ...base),
+      FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS}`, n, from, to, from, to, from, to, from, to, from, to, ...base),
     by_service: await all(`SELECT s.name, count(*)::int raised, count(*) FILTER (WHERE t.status='open') open, count(*) FILTER (WHERE t.status='in_progress') in_progress, count(*) FILTER (WHERE t.status='hold') hold, count(*) FILTER (WHERE t.status='closed') closed, count(*) FILTER (WHERE t.status='rejected') rejected,
       count(*) FILTER (WHERE t.status IN ('open','in_progress') AND t.due_at<?) overdue,
       CASE WHEN count(*) FILTER (WHERE t.status='closed' AND t.due_at IS NOT NULL)>0 THEN round(100.0*count(*) FILTER (WHERE t.status='closed' AND t.closed_at<=t.due_at)/count(*) FILTER (WHERE t.status='closed' AND t.due_at IS NOT NULL),0) END on_time_pct,
       count(*) FILTER (WHERE t.kind='suggestion')::int suggestions,
       round(avg(CASE WHEN t.status='closed' AND t.due_at IS NOT NULL THEN extract(epoch FROM t.closed_at::timestamptz - t.created_at::timestamptz)/3600 - t.held_minutes/60.0 END),1) avg_hours
-      FROM tickets t JOIN services s ON s.id=t.service_id WHERE t.tenant_id=? AND ${inS} AND t.created_at>=? AND t.created_at<? GROUP BY s.name ORDER BY raised DESC, s.name`, n, ...base, from, to),
+      FROM tickets t JOIN services s ON s.id=t.service_id WHERE ${campsIn('t.tenant_id')} AND ${inS} AND t.created_at>=? AND t.created_at<? GROUP BY s.name ORDER BY raised DESC, s.name`, n, ...base, from, to),
     // per campus-local day (not UTC): tickets raised, and tickets closed, on that day
-    daily: await all(`SELECT to_char((created_at::timestamptz AT TIME ZONE ?)::date, 'YYYY-MM-DD') d, count(*)::int c FROM tickets WHERE tenant_id=? AND ${inS} AND created_at>=? AND created_at<? GROUP BY 1 ORDER BY 1`, tz, ...base, from, to),
-    daily_closed: await all(`SELECT to_char((closed_at::timestamptz AT TIME ZONE ?)::date, 'YYYY-MM-DD') d, count(*)::int c FROM tickets WHERE tenant_id=? AND ${inS} AND status='closed' AND closed_at>=? AND closed_at<? GROUP BY 1 ORDER BY 1`, tz, ...base, from, to),
+    daily: await all(`SELECT to_char((created_at::timestamptz AT TIME ZONE ?)::date, 'YYYY-MM-DD') d, count(*)::int c FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND created_at>=? AND created_at<? GROUP BY 1 ORDER BY 1`, tz, ...base, from, to),
+    daily_closed: await all(`SELECT to_char((closed_at::timestamptz AT TIME ZONE ?)::date, 'YYYY-MM-DD') d, count(*)::int c FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND status='closed' AND closed_at>=? AND closed_at<? GROUP BY 1 ORDER BY 1`, tz, ...base, from, to),
     days: { from: dayIn(tz, from), to: dayIn(tz, new Date(Math.min(Date.now(), new Date(to === '9999' ? n : to).getTime() - 1)).toISOString()) },
     extra: await one(`SELECT count(*) FILTER (WHERE reopen_count>0)::int reopened, count(*) FILTER (WHERE escalated_at IS NOT NULL OR EXISTS (SELECT 1 FROM ticket_events e WHERE e.ticket_id=tickets.id AND e.event_type='escalated'))::int escalated,
-      count(*) FILTER (WHERE status='rejected')::int rejected FROM tickets WHERE tenant_id=? AND ${inS} AND created_at>=? AND created_at<?`, ...base, from, to),
+      count(*) FILTER (WHERE status='rejected')::int rejected FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND created_at>=? AND created_at<?`, ...base, from, to),
     // people affected: every requestor of every ticket raised in the range, per service and place
-    affected: (await one(`SELECT coalesce(sum(affected_count),0)::int n FROM tickets WHERE tenant_id=? AND ${inS} AND created_at>=? AND created_at<?`, ...base, from, to)).n,
+    affected: (await one(`SELECT coalesce(sum(affected_count),0)::int n FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND created_at>=? AND created_at<?`, ...base, from, to)).n,
     by_location: await all(`SELECT s.name service, t.location, count(*)::int tickets, sum(t.affected_count)::int affected FROM tickets t JOIN services s ON s.id=t.service_id
-      WHERE t.tenant_id=? AND ${inS} AND t.created_at>=? AND t.created_at<? AND coalesce(t.location,'')<>'' GROUP BY s.name, t.location ORDER BY affected DESC, tickets DESC LIMIT 25`, ...base, from, to),
-    by_priority: await all(`SELECT priority k, count(*) c FROM tickets WHERE tenant_id=? AND ${inS} AND created_at>=? AND created_at<? GROUP BY priority`, ...base, from, to),
+      WHERE ${campsIn('t.tenant_id')} AND ${inS} AND t.created_at>=? AND t.created_at<? AND coalesce(t.location,'')<>'' GROUP BY s.name, t.location ORDER BY affected DESC, tickets DESC LIMIT 25`, ...base, from, to),
+    by_priority: await all(`SELECT priority k, count(*) c FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND created_at>=? AND created_at<? GROUP BY priority`, ...base, from, to),
     aging: await all(`SELECT CASE WHEN extract(epoch FROM ?::timestamptz - created_at::timestamptz)/86400<1 THEN '<1d' WHEN extract(epoch FROM ?::timestamptz - created_at::timestamptz)/86400<3 THEN '1-3d'
-      WHEN extract(epoch FROM ?::timestamptz - created_at::timestamptz)/86400<7 THEN '3-7d' ELSE '7d+' END k, count(*) c FROM tickets WHERE tenant_id=? AND ${inS} AND status IN ('open','in_progress','hold') GROUP BY k`, n, n, n, ...base),
+      WHEN extract(epoch FROM ?::timestamptz - created_at::timestamptz)/86400<7 THEN '3-7d' ELSE '7d+' END k, count(*) c FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND status IN ('open','in_progress','hold') GROUP BY k`, n, n, n, ...base),
   };
 }));
 // duplicate merge mode: silent (join automatically) or confirm (ask "Same issue?" first); only the super admin changes it

@@ -639,7 +639,7 @@ async function shell(active, render, title) {
   const u = S.me.user, sa = u.role === 'super_admin', admin = u.role !== 'provider';
   // a provider on teams in several campuses of the tenant picks the campus (or "All my campuses" on Home); everyone else stays on their campus
   S.work = sa ? [] : (S.me.work || [u.tenant_id]).filter(id => S.me.tenants.some(t => t.id === id)); S.multi = u.role === 'provider' && S.work.length > 1;
-  if (!sa) { if (!S.multi || !S.me.tenants.some(t => t.id === S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') === '1';
+  if (!sa) { if (!S.multi || !S.me.tenants.some(t => t.id === S.tenant)) S.tenant = u.tenant_id; S.campusAll = S.multi && localStorage.getItem('tall') !== '0'; // the dashboard opens on all their campuses until they pick one
     // on "All my campuses" a ticket opens on its own campus; every other screen stays on the campus last picked (else the home campus)
     if (S.campusAll && title !== 'Ticket') { const k = localStorage.getItem('tid'); S.tenant = S.work.includes(k) ? k : u.tenant_id; } }
   else if (!S.tenant || !S.me.tenants.find(t => t.id === S.tenant)) S.tenant = S.me.tenants[0]?.id;
@@ -687,7 +687,7 @@ async function shell(active, render, title) {
     if (!S.navDoc) { S.navDoc = true; document.addEventListener('click', e => { const m = document.getElementById('navmm'); if (m && !e.target.closest('.navmore')) { m.hidden = true; document.getElementById('navmb')?.setAttribute('aria-expanded', 'false'); } }); } }
   $('#moreb').onclick = () => moreSheet(all.filter(n => !['c', 'c/new', 'c/attention', 'c/reports'].includes(n[0])));
   bellDot(f('attention'));
-  if ($('#tsw')) $('#tsw').onchange = e => { S.campusAll = e.target.value === 'all'; localStorage.setItem('tall', S.campusAll ? '1' : '0');
+  if ($('#tsw')) $('#tsw').onchange = e => { S.campusAll = e.target.value === 'all'; S.depts = null; localStorage.setItem('tall', S.campusAll ? '1' : '0');
     if (S.campusAll) { S.bell = null; if (location.hash !== '#/c') location.hash = '#/c'; else route(); return; } // every campus: the Home list; other screens stay on one campus
     S.tenant = e.target.value; localStorage.setItem('tid', S.tenant);
     for (const k of ['qf', 'uf', 'ml', 'nf']) sessionStorage.removeItem(k); // a filter chosen on one campus (a team, a person) means nothing on another
@@ -787,8 +787,8 @@ const ticketFlags = r => `${r.kind === 'suggestion' ? `<span class="pill sugg">$
 const ticketPeople = r => `${esc(r.requestor)}${r.affected_count > 1 ? ` + ${r.affected_count - 1} more` : ''}${r.requestor_type && r.requestor_type !== 'student' ? ' ' + rtBadge(r.requestor_type) : ''}`;
 // One ticket as a card: one link to the ticket (phones, and the short lists on other screens)
 // on "All my campuses" a ticket shows its campus, and opening it switches to that campus (?c=)
-const allCamps = () => S.campusAll && S.multi, tLink = r => `#/c/t/${r.id}${allCamps() && r.tenant_id && r.tenant_id !== S.tenant ? `?c=${r.tenant_id}` : ''}`;
-const campBadge = r => allCamps() && r.campus_code ? `<span class="campb">${esc(r.campus_code)}</span>` : '';
+const allCamps = () => S.campusAll && S.multi, tLink = r => `#/c/t/${r.id}${S.multi && r.tenant_id && r.tenant_id !== S.tenant ? `?c=${r.tenant_id}` : ''}`;
+const campBadge = r => S.multi && r.campus_code ? `<span class="campb">${esc(r.campus_code)}</span>` : ''; // anyone working on several campuses always sees whose ticket it is
 function ticketCard(r) {
   const w = ticketWhen(r);
   return `<a class="tcard ${r.status === 'rejected' ? 'dim' : ''}" href="${tLink(r)}" data-id="${r.id}">
@@ -816,10 +816,11 @@ async function queue(main) {
   const st = JSON.parse(sessionStorage.getItem('qf') || '{"status":"open"}');
   const draw = async () => {
     const keep = document.activeElement?.id === 'fq' ? [$('#fq').selectionStart, true] : null, more = $('.mt-more')?.classList.contains('open');
-    const qs = new URLSearchParams(Object.entries(st).filter(([k, v]) => v && k !== 'campus')).toString();
+    const qs = new URLSearchParams(Object.entries(st).filter(([k, v]) => v && k !== 'campus' && k !== 'dept')).toString();
     // "All my campuses": the tickets of every campus the provider works on, the counts added up (a campus chip narrows the list)
-    const every = S.campusAll && S.multi, homeCounts = () => every ? Promise.all(S.work.map(id => api('/reports?days=7&for=home', { tenant: id }))).then(rs => ({ counts: rs.reduce((m, r) => { for (const [k, v] of Object.entries(r.counts || {})) if (typeof v === 'number') m[k] = (m[k] || 0) + v; return m; }, {}) })) : api('/reports?days=7&for=home');
-    const [rows0, rep, fair, rem, mw] = await Promise.all([api('/tickets?' + qs + (every ? '&campus=all' : '')), homeCounts(), api('/fair').catch(() => ({ me: null })), api('/reminders').catch(() => ({ due: [], upcoming: [] })),
+    const every = S.campusAll && S.multi, scope = (every ? '&campus=all' : '') + (every && st.dept ? `&dept=${encodeURIComponent(st.dept)}` : '');
+    if (every && !S.depts) S.depts = await api('/depts?campus=all').catch(() => []);
+    const [rows0, rep, fair, rem, mw] = await Promise.all([api('/tickets?' + qs + scope), api('/reports?days=7&for=home' + scope), api('/fair').catch(() => ({ me: null })), api('/reminders').catch(() => ({ due: [], upcoming: [] })),
       S.mailOk && !S.mailOffHere ? Promise.all([mailJs(), api('/maildesk/my-work')]).catch(() => null) : null]), fm = fair.me;
     // a nodal officer's mail threads sit in the same table and counts as the tickets (marked Mail); off, the Home is as before
     const rows = every && st.campus ? rows0.filter(r => r.tenant_id === st.campus) : rows0;
@@ -849,6 +850,7 @@ async function queue(main) {
       <div class="card mt"><div class="mt-h"><div class="mt-t"><h2>My tickets</h2><span class="mt-n">${rows.length} ticket${rows.length === 1 ? '' : 's'}${mailIn.length ? ` · ${mailIn.length} mail${mailIn.length === 1 ? '' : 's'}` : ''}</span>
           <button type="button" class="iconbtn m-only" id="fsvb" aria-label="Filter by service" aria-expanded="${!!more}">${I('filter', 20)}</button></div>
         <div class="mt-tools"><label class="search">${I('search', 18)}<input id="fq" type="search" aria-label="Search tickets" placeholder="Search by ID, subject or person" value="${esc(st.q || '')}"></label>
+          ${every ? `<select id="fdp" aria-label="Department"><option value="">All my departments</option>${(S.depts || []).map(d => `<option value="${esc(d.key)}" ${st.dept === d.key ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>` : ''}
           <div class="mt-more ${more ? 'open' : ''}" ${every ? 'hidden' : ''}><select id="fsv" aria-label="Service"><option value="">All my services</option>${services.map(s => `<option value="${s.id}" ${st.service === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
           <a href="/api/tickets.csv?${qs}" id="csv" class="btn">${I('download', 16)}Export CSV</a></div></div></div>
         <div class="tabs mt-tabs">${tabs.map(([k, l]) => `<button class="tab ${st.status === k ? 'on' : ''}" data-s="${k}"><span>${l}</span>${counts[k] ? `<span class="cnt">${counts[k]}</span>` : ''}</button>`).join('')}</div>
@@ -856,7 +858,7 @@ async function queue(main) {
         ${rows.length || mailIn.length ? `${ticketTable(rows, M ? M.mailRows(mailIn) : '')}<div class="tcards">${rows.map(ticketCard).join('')}${M ? M.mailCards(mailIn) : ''}</div>` : `<div class="mt-empty">${emptyState('No tickets here', 'Nothing matches this filter. Try another status or clear the search.')}</div>`}</div></div>`;
     main.querySelectorAll('.ttable tbody tr').forEach(tr => { tr.onclick = e => { if (!e.target.closest('a')) location.hash = tr.dataset.href || '#/c/t/' + tr.dataset.id; }; });
     const set = (k, v) => { st[k] = v; sessionStorage.setItem('qf', JSON.stringify(st)); draw(); };
-    main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => set('status', b.dataset.s)); main.querySelectorAll('[data-camp]').forEach(b => b.onclick = () => set('campus', b.dataset.camp)); $('#fsv').onchange = e => set('service', e.target.value);
+    main.querySelectorAll('[data-s]').forEach(b => b.onclick = () => set('status', b.dataset.s)); main.querySelectorAll('[data-camp]').forEach(b => b.onclick = () => set('campus', b.dataset.camp)); if ($('#fdp')) $('#fdp').onchange = e => set('dept', e.target.value); $('#fsv').onchange = e => set('service', e.target.value);
     main.querySelectorAll('[data-remdone]').forEach(b => b.onclick = async () => { try { await api(`/reminders/${b.dataset.remdone}/done`, { method: 'POST' }); S.bell = null; toast('Reminder done'); draw(); bellDot(S.me.user.role !== 'provider'); } catch (er) { toast(er.message); } });
     $('#fq').onchange = e => set('q', e.target.value);
     $('#fsvb').onclick = () => { const on = $('.mt-more').classList.toggle('open'); $('#fsvb').setAttribute('aria-expanded', on); if (on) $('#fsv').focus(); };
@@ -1434,7 +1436,11 @@ async function reports(main, { sa }) {
   const rf = sessionStorage.getItem('rfrom') || today, rt = sessionStorage.getItem('rto') || today;
   // the super admin also sees the tenant of the campus in view: every campus, and each department added up across them
   const org = sa ? tenantObj()?.org_id : null;
-  const [r, g, gd] = await Promise.all([api('/reports?' + (custom ? `from=${rf}&to=${rt}` : 'days=' + rd)), sa ? api('/group/report' + (org ? `?org=${org}` : '')) : null, sa && org ? api(`/group/report/departments?org=${org}`) : null]);
+  // filters: a provider on several campuses picks all of them or one; anyone picks one department (a reused one counts on every campus)
+  const rc = S.multi ? (sessionStorage.getItem('rcamp') || 'all') : '', rdp = sessionStorage.getItem('rdept') || '', one_ = rc && rc !== 'all' ? { tenant: rc } : {};
+  const scope = (rc === 'all' ? '&campus=all' : '') + (rdp ? `&dept=${encodeURIComponent(rdp)}` : '');
+  const depts = await api('/depts' + (rc === 'all' ? '?campus=all' : ''), one_).catch(() => []);
+  const [r, g, gd] = await Promise.all([api('/reports?' + (custom ? `from=${rf}&to=${rt}` : 'days=' + rd) + scope, one_), sa ? api('/group/report' + (org ? `?org=${org}` : '')) : null, sa && org ? api(`/group/report/departments?org=${org}`) : null]);
   const c = r.counts || {}, x = r.extra || {}, dlabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   // every day in the range (weeks when the range is long), with tickets raised and closed
   const days = []; for (let d = new Date(r.days.from + 'T00:00:00Z'), e = new Date(r.days.to + 'T00:00:00Z'); d <= e && days.length < 400; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
@@ -1451,6 +1457,8 @@ async function reports(main, { sa }) {
   const pct = v => v == null ? '—' : v + '%';
   main.innerHTML = `<div class="repp">
     <div class="rep-h"><div class="filters rfil" style="margin:0"><select id="rd" aria-label="Period">${[7, 30, 90, 365].map(d => `<option value="${d}" ${String(d) === rd ? 'selected' : ''}>Last ${d} days</option>`).join('')}<option value="custom" ${custom ? 'selected' : ''}>Custom dates…</option></select>
+      ${S.multi ? `<select id="rcamp" aria-label="Campus"><option value="all">All my campuses</option>${S.work.map(id => S.me.tenants.find(t => t.id === id)).filter(Boolean).map(t => `<option value="${t.id}" ${rc === t.id ? 'selected' : ''}>${esc(t.code)}</option>`).join('')}</select>` : ''}
+      ${depts.length > 1 || rdp ? `<select id="rdept" aria-label="Department"><option value="">All ${sa || S.me.user.role === 'tenant_admin' ? '' : 'my '}departments</option>${depts.map(d => `<option value="${esc(d.key)}" ${rdp === d.key ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>` : ''}
       ${custom ? `<label class="dfield">From<input type="date" id="rfrom" value="${rf}" max="${today}"></label><label class="dfield">To<input type="date" id="rto" value="${rt}" max="${today}"></label><button class="btn primary" id="rgo">Show</button>` : ''}</div>
       <button class="btn" id="rcsv">${I('download', 16)}Export CSV</button></div>
     <div class="muted small">Tickets raised from <b>${dlabel(r.days.from)}</b> to <b>${dlabel(r.days.to)}</b>. Open, on hold and overdue are as of now.</div>
@@ -1472,6 +1480,8 @@ async function reports(main, { sa }) {
   main.querySelectorAll('[data-gd]').forEach(tr => tr.onclick = () => main.querySelectorAll(`[data-gds="${tr.dataset.gd}"]`).forEach(x => { x.hidden = !x.hidden; }));
   api('/fair').then(f => { if ($('#dlb')) $('#dlb').innerHTML = deptBoard(f); if ($('#lb')) wireFairBoard($('#lb'), f); });
   $('#rd').onchange = e => { sessionStorage.setItem('rd', e.target.value); reports(main, { sa }); };
+  if ($('#rcamp')) $('#rcamp').onchange = e => { sessionStorage.setItem('rcamp', e.target.value); reports(main, { sa }); };
+  if ($('#rdept')) $('#rdept').onchange = e => { sessionStorage.setItem('rdept', e.target.value); reports(main, { sa }); };
   $('#rcsv').onclick = () => { const cell = v => { const x = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(x) ? "'" + x : x).replace(/"/g, '""')}"`; }, cols = ['name', 'raised', 'open', 'in_progress', 'hold', 'closed', 'rejected', 'overdue', 'on_time_pct', 'avg_hours'];
     const csv = [`"Report","${r.days.from} to ${r.days.to}"`, '', ['Service', 'Raised', 'Open', 'In progress', 'On hold', 'Closed', 'Rejected', 'Overdue', 'On time %', 'Avg hours to close'].map(cell).join(','), ...r.by_service.map(s2 => cols.map(k => cell(s2[k])).join(',')),
       '', ['Day', 'Raised', 'Closed'].map(cell).join(','), ...days.map(d => [d, rm[d] || 0, cm[d] || 0].map(cell).join(','))].join('\n');

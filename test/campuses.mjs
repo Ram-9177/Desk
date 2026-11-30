@@ -102,6 +102,17 @@ try {
   check('…both tickets, each with its campus', all.length === 2 && all.every(t => t.campus_code && t.tenant_id), JSON.stringify(all.map(t => [t.subject, t.campus_code])));
   const cTicket = all.find(t => t.campus_code === 'CHE');
   await ok('…the CHE ticket opens on CHE', `/tickets/${cTicket.id}`, { token: RAVI, tenant: c2.id });
+  const itKey = (await q('SELECT coalesce(dept_key, id) k FROM services WHERE id=?', itC.id))[0].k;
+  const deps = await ok('Ravi\'s departments across his campuses', '/depts?campus=all', { token: RAVI });
+  check('…Electrical and IT support, each once', deps.length === 2 && deps.some(d => d.name === 'Electrical') && deps.some(d => d.key === itKey), JSON.stringify(deps));
+  const byDept = await ok('All my campuses, IT only', `/tickets?status=all&campus=all&dept=${itKey}`, { token: RAVI });
+  check('…only the CHE IT ticket', byDept.length === 1 && byDept[0].campus_code === 'CHE');
+  const rAll = await ok('Reports on all my campuses', '/reports?days=30&campus=all', { token: RAVI });
+  check('…counts add up both campuses', Number(rAll.counts.open) === 2 && rAll.by_service.length === 2, JSON.stringify([rAll.counts.open, rAll.by_service.map(x => x.name)]));
+  const rIt = await ok('Reports, IT only', `/reports?days=30&campus=all&dept=${itKey}`, { token: RAVI });
+  check('…IT alone', Number(rIt.counts.open) === 1 && rIt.by_service.length === 1 && rIt.by_service[0].name === 'IT support', JSON.stringify(rIt.by_service));
+  const rC = await ok('Reports on CHE only', '/reports?days=30', { token: RAVI, tenant: c2.id });
+  check('…one campus', Number(rC.counts.open) === 1);
   check('a campus admin cannot use campus=all', (await api('/tickets?campus=all', { token: CHI })).data?.every?.(t => t.campus_code === 'CHE') ?? true);
 
   sec('5. Reusing departments');
