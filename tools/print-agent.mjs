@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 const ESC = 0x1b, GS = 0x1d;
 // text the printer can show: plain letters (₹ as Rs, other symbols dropped); its default code page is Latin
-const plain = s => String(s ?? '').replace(/₹/g, 'Rs ').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e]/g, '');
+const plain = s => String(s ?? '').replace(/₹/g, 'Rs ').replace(/[·•–—]/g, '-').replace(/[×]/g, 'x').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e]/g, '');
 const wrap = (s, w) => { const out = []; let line = '';
   for (const word of s.split(/\s+/).filter(Boolean)) { if (word.length > w) { if (line) out.push(line); for (let i = 0; i < word.length; i += w) out.push(word.slice(i, i + w)); line = ''; continue; }
     if ((line ? line.length + 1 : 0) + word.length > w) { out.push(line); line = word; } else line = line ? line + ' ' + word : word; }

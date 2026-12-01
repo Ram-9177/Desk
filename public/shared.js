@@ -163,4 +163,4 @@ const matchEmoji = s => { const vegName = veggie.test(s) && !/chicken|mutton|egg
   for (const [re, e] of EMOJI_RULES) if (e && re.test(s) && !(vegName && MEAT.has(e))) return e; return null; };
 export const emojiFor = (name = '', cat = '') => matchEmoji(String(name).toLowerCase()) || matchEmoji(String(cat).toLowerCase()) || '🍽️';
 // what an item shows: the creator's pick, else from its name and category
-export const itemEmoji = (it, cat = '') => (it?.emoji && ITEM_EMOJIS.includes(it.emoji) ? it.emoji : emojiFor(it?.name, cat || it?.catName || it?.cat || ''));
+export const itemEmoji = (it, cat = '') => (it?.emoji && ITEM_EMOJIS.includes(it.emoji) ? it.emoji : it?.is_combo ? '🍱' : emojiFor(it?.name, cat || it?.catName || it?.cat || '')); // a combo on automatic: a meal box
