@@ -12079,3 +12079,11 @@ dialog.cn-odlg .cn-oc {
   color: #b54708;
   font-weight: 600;
 }
+/* Reports: the campus in view (its row = the cards) and the totals row */
+.rtable tr.rep-me td {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.rtable tfoot tr.rep-tot td {
+  border-top: 2px solid var(--line, #ddd);
+  font-weight: 700;
+}

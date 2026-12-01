@@ -3573,10 +3573,12 @@ async function reports(main, { sa }) {
     one_ = rc && rc !== 'all' ? { tenant: rc } : {};
   const scope = (rc === 'all' ? '&campus=all' : '') + (rdp ? `&dept=${encodeURIComponent(rdp)}` : '');
   const depts = await api('/depts' + (rc === 'all' ? '?campus=all' : ''), one_).catch(() => []);
+  // the tables below the cards use the cards' period and department, so they add up to the same numbers
+  const gq = (custom ? `from=${rf}&to=${rt}` : 'days=' + rd) + (rdp ? `&dept=${encodeURIComponent(rdp)}` : '');
   const [r, g, gd] = await Promise.all([
     api('/reports?' + (custom ? `from=${rf}&to=${rt}` : 'days=' + rd) + scope, one_),
-    sa ? api('/group/report' + (org ? `?org=${org}` : '')) : null,
-    sa && org ? api(`/group/report/departments?org=${org}`) : null,
+    sa ? api('/group/report?' + gq + (org ? `&org=${org}` : '')) : null,
+    sa && org ? api(`/group/report/departments?org=${org}&` + gq) : null,
   ]);
   const c = r.counts || {},
     x = r.extra || {},
@@ -3638,6 +3640,14 @@ async function reports(main, { sa }) {
   const kpi = (label, val, sub = '', hot = false, ic = 'ticket') =>
     `<div class="kpi2"><span class="kl">${tile(ic, 14)}${label}</span><b class="${hot ? 'hot' : ''}">${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const pct = v => (v == null ? '—' : v + '%');
+  // the campus and department tables: the same counts, period and department as the cards (a campus's row = its cards)
+  const GK = ['raised', 'closed', 'open', 'in_progress', 'hold', 'queued', 'overdue'],
+    gsum = rows => Object.fromEntries(GK.map(k => [k, rows.reduce((a, v) => a + (v[k] || 0), 0)])),
+    ghead = first =>
+      `<tr><th>${first}</th><th>Raised</th><th>Closed</th><th>Open</th><th>In progress</th><th>On hold</th><th>In queue</th><th>Overdue</th></tr>`,
+    grow = (label, v, attrs = '', tdAttrs = '') =>
+      `<tr ${attrs}><td ${tdAttrs}>${label}</td>${GK.map(k => `<td class="${k === 'overdue' && v[k] > 0 ? 'hot' : ''}">${v[k] || 0}</td>`).join('')}</tr>`,
+    gnote = `Raised and Closed: ${dlabelY(r.days.from)} to ${dlabelY(r.days.to)}${rdp ? ', the department picked' : ''}. Open, in progress, on hold, in queue and overdue: as of now`;
   main.innerHTML = `<div class="repp">
     <div class="rep-h"><div class="filters rfil" style="margin:0"><select id="rd" aria-label="Period">${[7, 30, 90, 365].map(d => `<option value="${d}" ${String(d) === rd ? 'selected' : ''}>Last ${d} days</option>`).join('')}<option value="custom" ${custom ? 'selected' : ''}>Custom dates…</option></select>
       ${
@@ -3692,19 +3702,20 @@ async function reports(main, { sa }) {
       ${r.by_location.map(v => `<tr><td>${esc(v.service)}</td><td>${esc(v.location)}</td><td>${v.tickets}</td><td><b>${v.affected}</b></td></tr>`).join('')}</tbody></table></div></div>`
         : ''
     }
-    ${g ? `<div class="card"><b>All campuses${org ? ` · ${esc(tenantObj()?.org_name || '')}` : ''}</b><div class="muted small">As of now</div><div class="tblbox"><table class="rtable"><thead><tr><th>Campus</th><th>Open</th><th>On hold</th><th>Closed</th><th>Overdue</th></tr></thead><tbody>${g.map(t => `<tr><td><b>${esc(t.name)}</b></td><td>${t.open || 0}</td><td>${t.hold || 0}</td><td>${t.closed || 0}</td><td class="${t.overdue > 0 ? 'hot' : ''}">${t.overdue || 0}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${g ? `<div class="card"><b>All campuses${org ? ` · ${esc(tenantObj()?.org_name || '')}` : ''}</b><div class="muted small">${gnote}. The row for ${esc(tenantObj()?.code || 'this campus')} is the cards above.</div><div class="tblbox"><table class="rtable"><thead>${ghead('Campus')}</thead><tbody>${g.map(t => grow(`<b>${esc(t.name)}</b>`, t, t.id === S.tenant ? 'class="rep-me"' : '')).join('')}</tbody><tfoot>${grow('<b>Total</b>', gsum(g), 'class="rep-tot"')}</tfoot></table></div></div>` : ''}
     ${
       gd?.length
-        ? `<div class="card"><b>By department · all campuses</b><div class="muted small">As of now. A department reused on several campuses adds up; tap one for each campus.</div><div class="tblbox"><table class="rtable"><thead><tr><th>Department</th><th>Open</th><th>On hold</th><th>Closed</th><th>Overdue</th></tr></thead><tbody>
+        ? `<div class="card"><b>By department · all campuses</b><div class="muted small">${gnote}. A department reused on several campuses adds up; tap one for each campus. The total equals the All campuses total.</div><div class="tblbox"><table class="rtable"><thead>${ghead('Department')}</thead><tbody>
       ${gd
         .map(
-          (
-            d,
-            i,
-          ) => `<tr class="gd-row" data-gd="${i}" style="cursor:pointer"><td><b>${esc(d.name)}</b> <span class="muted small">${d.campuses.length} campus${d.campuses.length === 1 ? '' : 'es'}</span></td><td>${d.open}</td><td>${d.hold}</td><td>${d.closed}</td><td class="${d.overdue > 0 ? 'hot' : ''}">${d.overdue}</td></tr>
-        ${d.campuses.map(c => `<tr class="gd-sub" data-gds="${i}" hidden><td style="padding-left:24px">${esc(c.campus)}</td><td>${c.open}</td><td>${c.hold}</td><td>${c.closed}</td><td class="${c.overdue > 0 ? 'hot' : ''}">${c.overdue}</td></tr>`).join('')}`,
+          (d, i) =>
+            grow(
+              `<b>${esc(d.name)}</b> <span class="muted small">${d.campuses.length} campus${d.campuses.length === 1 ? '' : 'es'}</span>`,
+              d,
+              `class="gd-row" data-gd="${i}" style="cursor:pointer"`,
+            ) + d.campuses.map(c => grow(esc(c.campus), c, `class="gd-sub" data-gds="${i}" hidden`, 'style="padding-left:24px"')).join(''),
         )
-        .join('')}</tbody></table></div></div>`
+        .join('')}</tbody><tfoot>${grow('<b>Total</b>', gsum(gd), 'class="rep-tot"')}</tfoot></table></div></div>`
         : ''
     }</div>`;
   main.querySelectorAll('[data-gd]').forEach(

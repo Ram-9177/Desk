@@ -308,6 +308,47 @@ try {
   check('…ELEC adds up its campuses (HYD 1 open, CHE 0, BUD 0)', e?.open === 1 && e.campuses.length === 3, JSON.stringify(e));
   check("…IT has CHE's ticket", it?.open === 1 && it.campuses.length === 1, JSON.stringify(it));
   await fails('campus admins cannot see the tenant report', `/group/report/departments?org=${org.id}`, { token: CHI }, 403);
+  // the tables match the cards: same period, same counts. HYD's row is HYD's cards; the departments add up to the campuses
+  const K = ['raised', 'closed', 'open', 'in_progress', 'hold', 'queued', 'overdue'],
+    card = c => ({
+      raised: +c.created_period,
+      closed: +c.closed_period,
+      open: +c.open,
+      in_progress: +c.in_progress,
+      hold: +c.hold,
+      queued: +c.queued,
+      overdue: +c.overdue,
+    }),
+    pick = r => Object.fromEntries(K.map(k => [k, r?.[k]])),
+    sum = rows => Object.fromEntries(K.map(k => [k, rows.reduce((a, r) => a + (r[k] || 0), 0)]));
+  const rep30 = await ok('tenant report, last 30 days', `/group/report?org=${org.id}&days=30`, { token: SA });
+  check(
+    "…HYD's row equals HYD's report cards (Raised, Closed, Open, In progress, On hold, In queue, Overdue)",
+    JSON.stringify(pick(rep30.find(r => r.code === 'HYD'))) === JSON.stringify(card(rh.counts)),
+    JSON.stringify([pick(rep30.find(r => r.code === 'HYD')), card(rh.counts)]),
+  );
+  const dep30 = await ok('by department, last 30 days', `/group/report/departments?org=${org.id}&days=30`, { token: SA });
+  check('…the departments add up to the campuses', JSON.stringify(sum(dep30)) === JSON.stringify(sum(rep30)), JSON.stringify([sum(dep30), sum(rep30)]));
+  check(
+    "…each department's campuses add up to it",
+    dep30.every(d => JSON.stringify(sum(d.campuses)) === JSON.stringify(pick(d))),
+    JSON.stringify(dep30),
+  );
+  const rhE = await ok('HYD report, ELEC only', `/reports?days=30&dept=${encodeURIComponent(dep30.find(d => d.code === 'ELEC').key)}`, H);
+  const repE = await ok('tenant report, ELEC only', `/group/report?org=${org.id}&days=30&dept=${encodeURIComponent(dep30.find(d => d.code === 'ELEC').key)}`, {
+    token: SA,
+  });
+  check(
+    "…with a department picked, HYD's row equals HYD's cards for that department",
+    JSON.stringify(pick(repE.find(r => r.code === 'HYD'))) === JSON.stringify(card(rhE.counts)),
+    JSON.stringify([pick(repE.find(r => r.code === 'HYD')), card(rhE.counts)]),
+  );
+  const old = await ok('tenant report, a period with no tickets', `/group/report?org=${org.id}&from=2020-01-01&to=2020-01-31`, { token: SA });
+  check(
+    '…Raised and Closed follow the period (none in Jan 2020)',
+    old.every(r => r.raised === 0 && r.closed === 0),
+    JSON.stringify(old),
+  );
 
   sec('7. Review fixes');
   // a mail-desk manager is manager on their home campus only (mail.user_roles has no campus)
