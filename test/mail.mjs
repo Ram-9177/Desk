@@ -313,6 +313,37 @@ const stub = http.createServer((req, res) => {
       return u.pathname === '/app' ? send(200, { ok: true }) : send(503, { error: 'busy' });
     }
     if (u.pathname.endsWith('/oauth2/v2.0/token')) return send(200, { access_token: 'tok', expires_in: 3600 });
+    // a stand-in for the Claude (Anthropic) Messages API: keeps each request; /claude-refuse declines like a safety refusal
+    if (u.pathname === '/claude/v1/messages' || u.pathname === '/claude-refuse/v1/messages') {
+      (G.claude ||= []).push({ path: u.pathname, headers: req.headers, body: JSON.parse(b) });
+      const reading = {
+        lane: 'needs_reply',
+        category: 'Admissions',
+        name: null,
+        course: 'B.Tech',
+        campus: null,
+        post: null,
+        urgency: 'normal',
+        summary: 'Asks about fees',
+        confidence: 0.9,
+      };
+      return send(200, {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: JSON.parse(b).model,
+        content:
+          u.pathname === '/claude-refuse/v1/messages'
+            ? []
+            : [
+                { type: 'thinking', thinking: '', signature: 'sig' },
+                { type: 'text', text: '```json\n' + JSON.stringify(reading) + '\n```' },
+              ],
+        stop_reason: u.pathname === '/claude-refuse/v1/messages' ? 'refusal' : 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 420, output_tokens: 130 },
+      });
+    }
     if (u.pathname === '/ai-down/chat/completions') {
       AI.calls++;
       return send(500, { error: { message: 'no credit' } });
@@ -741,6 +772,71 @@ try {
     method: 'POST',
     body: { name: 'Groq', baseURL: STUB + '/ai', model: 'llama', apiKey: 'sk-secret-123', priority: 2, active: true },
   });
+  // Claude: the Anthropic Messages API (its own format and key header), added like any provider
+  const claudeP = await ok('super admin adds Claude (Anthropic) as an AI provider', '/maildesk/integrations', {
+    ...A,
+    method: 'POST',
+    body: { name: 'Claude', provider: 'anthropic', baseURL: STUB + '/claude', model: 'claude-opus-5-5', apiKey: 'sk-ant-test-1', priority: 9, active: false },
+  });
+  const tc = await ok('…Test sorts a sample mail through Claude', `/maildesk/integrations/${claudeP?.id}/test`, { ...A, method: 'POST' });
+  check('…works', tc?.ok && /Works/.test(tc.message), tc?.message);
+  const creq = (G.claude || []).at(-1);
+  check(
+    '…sent to the Messages API by the Anthropic SDK (its key header and API version), the model, effort low, room for thinking, the mail as the user turn, refusal fallbacks on',
+    creq?.path === '/claude/v1/messages' &&
+      creq.headers.authorization === 'Bearer sk-ant-test-1' &&
+      !!creq.headers['anthropic-version'] &&
+      /Anthropic\/JS/.test(creq.headers['user-agent']) &&
+      creq.body.model === 'claude-opus-5-5' &&
+      creq.body.output_config?.effort === 'low' &&
+      creq.body.max_tokens >= 2000 &&
+      /sort emails/.test(JSON.stringify(creq.body.system)) &&
+      creq.body.messages?.[0]?.role === 'user' &&
+      /<mail>/.test(JSON.stringify(creq.body.messages[0].content)) &&
+      creq.body.fallbacks === 'default' &&
+      /server-side-fallback/.test(creq.headers['anthropic-beta'] || ''),
+    JSON.stringify({ h: creq?.headers, b: creq?.body }).slice(0, 600),
+  );
+  const c1 = await ok('Claude saved with an address ending in /v1 (as OpenAI addresses do)', '/maildesk/integrations', {
+    ...A,
+    method: 'POST',
+    body: {
+      name: 'Claude v1',
+      provider: 'anthropic',
+      baseURL: STUB + '/claude/v1/',
+      model: 'claude-opus-5-5',
+      apiKey: 'sk-ant-test-3',
+      priority: 9,
+      active: false,
+    },
+  });
+  check('…still works (the SDK adds /v1 itself)', (await ok('…its Test', `/maildesk/integrations/${c1?.id}/test`, { ...A, method: 'POST' }))?.ok);
+  const cr = await ok('Claude that declines', '/maildesk/integrations', {
+    ...A,
+    method: 'POST',
+    body: {
+      name: 'Claude refuses',
+      provider: 'anthropic',
+      baseURL: STUB + '/claude-refuse',
+      model: 'claude-opus-5-5',
+      apiKey: 'sk-ant-test-2',
+      priority: 9,
+      active: false,
+    },
+  });
+  const trf = await ok('…its Test', `/maildesk/integrations/${cr?.id}/test`, { ...A, method: 'POST' });
+  check('…a refusal is a failure (the next provider is tried), said plainly', trf && !trf.ok && /declined/i.test(trf.message), trf?.message);
+  const cset = (await ok('settings', '/maildesk/settings', A)).integrations.find(i => i.id === claudeP?.id);
+  check(
+    '…the provider shows as Anthropic, its key never sent back',
+    cset?.config.provider === 'anthropic' && cset.has_key && !JSON.stringify(cset).includes('sk-ant-test-1'),
+  );
+  await fails(
+    'a provider must be OpenAI-compatible or Anthropic',
+    '/maildesk/integrations',
+    { ...A, method: 'POST', body: { name: 'x', provider: 'other', baseURL: 'https://x', model: 'm', apiKey: 'k' } },
+    400,
+  );
   const st = await ok('settings', '/maildesk/settings', A);
   check(
     'the key is never sent back',

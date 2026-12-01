@@ -971,7 +971,9 @@ async function settings(main, me) {
       (b.onclick = () => {
         const i = d.integrations.find(x => x.id === b.dataset.ai) || { config: {}, priority: d.integrations.length + 1 };
         const dl = H.dlg(
-          `<h2>${i.id ? 'Edit AI provider' : 'Add AI provider'}</h2><p class="muted small">Any OpenAI-compatible API: OpenAI, Groq, xAI, a local Ollama.</p>
+          `<h2>${i.id ? 'Edit AI provider' : 'Add AI provider'}</h2>
+      <label>Provider</label><select name="provider"><option value="openai" ${i.config.provider !== 'anthropic' ? 'selected' : ''}>OpenAI-compatible (OpenAI, Groq, xAI, a local Ollama…)</option><option value="anthropic" ${i.config.provider === 'anthropic' ? 'selected' : ''}>Anthropic (Claude)</option></select>
+      <p class="muted small" id="aihint"></p>
       <label>Name</label><input name="name" required maxlength="120" value="${e(i.name || '')}" placeholder="OpenAI nano"><label>API address</label><input name="baseURL" required value="${e(i.config.baseURL || '')}" placeholder="https://api.openai.com/v1">
       <label>Model</label><input name="model" required value="${e(i.config.model || '')}" placeholder="gpt-5-nano"><label>Key ${i.has_key ? '<small>(leave empty to keep the saved key)</small>' : ''}</label><input name="apiKey" type="password" autocomplete="off" ${i.id ? '' : 'required'}>
       <div class="row"><div><label>Order</label><input name="priority" type="number" min="1" max="99" value="${i.priority}"></div><div><label>Reasoning effort <small>(optional)</small></label><input name="reasoningEffort" value="${e(i.config.reasoningEffort || '')}" placeholder="minimal"></div></div>
@@ -983,6 +985,7 @@ async function settings(main, me) {
           async f => {
             const body = {
               name: f.name.value,
+              provider: f.provider.value,
               baseURL: f.baseURL.value,
               model: f.model.value,
               priority: Number(f.priority.value),
@@ -998,6 +1001,36 @@ async function settings(main, me) {
             redraw();
           },
         );
+        // the provider decides the address, the model names and what "effort" means; Claude's are filled in when it is picked
+        {
+          const f = dl.querySelector('form'),
+            hint = dl.querySelector('#aihint'),
+            effortLabel = f.reasoningEffort.closest('div').querySelector('label'),
+            noTemp = f.noTemperature.closest('label');
+          const show = fill => {
+            const claude = f.provider.value === 'anthropic';
+            hint.innerHTML = claude
+              ? 'Claude, with the key from <b>platform.claude.com → API keys</b>. Paste the key below: it is stored encrypted and never shown again. Then press <b>Test</b>.'
+              : 'Any OpenAI-compatible API: the address ends in /v1 (e.g. https://api.openai.com/v1).';
+            f.baseURL.placeholder = claude ? 'https://api.anthropic.com' : 'https://api.openai.com/v1';
+            f.model.placeholder = claude ? 'claude-opus-5-5' : 'gpt-5-nano';
+            f.reasoningEffort.placeholder = claude ? 'low' : 'minimal';
+            effortLabel.innerHTML = claude
+              ? 'Effort <small>(low, medium, high, xhigh or max; low suits mail)</small>'
+              : 'Reasoning effort <small>(optional)</small>';
+            noTemp.hidden = claude;
+            if (fill && claude) {
+              if (!f.name.value) f.name.value = 'Claude';
+              if (!f.baseURL.value || /openai|groq|x\.ai|ollama|\/v1\/?$/i.test(f.baseURL.value)) f.baseURL.value = 'https://api.anthropic.com';
+              if (!f.model.value || !/^claude-/.test(f.model.value)) f.model.value = 'claude-opus-5-5';
+              if (!f.reasoningEffort.value || f.reasoningEffort.value === 'minimal') f.reasoningEffort.value = 'low';
+              if (!f.priceIn.value) f.priceIn.value = '4';
+              if (!f.priceOut.value) f.priceOut.value = '20';
+            }
+          };
+          f.provider.onchange = () => show(true);
+          show(false);
+        }
         dl.querySelector('#aidel')?.addEventListener('click', async () => {
           if (!confirm('Delete this AI provider?')) return;
           try {

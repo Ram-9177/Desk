@@ -20,6 +20,7 @@
     "test:print": "node --no-warnings test/canteen-print.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "express": "^4.21.2",
     "fflate": "0.8.3",
     "heic-decode": "^2.1.0",

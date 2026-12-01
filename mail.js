@@ -13,6 +13,7 @@
 //    the SLA minute tick, renewing the Graph subscription, catch-up) run on timers here, from a job table in Postgres.
 //  • Microsoft Graph and the AI providers are called with fetch: no new packages.
 import crypto from 'node:crypto';
+import Anthropic from '@anthropic-ai/sdk'; // Claude (Anthropic) as an AI provider, through its official SDK
 import { pool, one, all, run, uid, now, tx, insert, SAME_ORG } from './db.js';
 import { polish } from './polish.js'; // the desk's own spelling check (on this server, no AI, no cost)
 import { kindOf } from './images.js'; // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
@@ -502,7 +503,19 @@ export async function mail(d) {
   }
   const ACTIVE = L.ACTIVE_THREAD;
 
-  /* ================= AI with fallback (any OpenAI-compatible API) ================= */
+  /* ================= AI with fallback (any OpenAI-compatible API, or Claude) ================= */
+  const CLAUDE_URL = 'https://api.anthropic.com',
+    CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'],
+    CLAUDE_FALLBACK_MODELS = ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1']; // the ones that take fallbacks: 'default'
+  // the JSON in a model's answer: as it is, or inside a ```json block, or between the first { and the last }
+  const jsonIn = t => {
+    const s = String(t || '').trim(),
+      f = /```(?:json)?\s*([\s\S]*?)```/i.exec(s),
+      body = f ? f[1].trim() : s,
+      a = body.indexOf('{'),
+      z = body.lastIndexOf('}');
+    return a >= 0 && z > a ? body.slice(a, z + 1) : body;
+  };
   async function usage(provider, { tin = 0, tout = 0, fail = 0 } = {}) {
     await run(
       `INSERT INTO mail.ai_usage (day, provider, calls, tokens_in, tokens_out, failures) VALUES (?, ?, 1, ?, ?, ?)
@@ -519,6 +532,7 @@ export async function mail(d) {
     const cfg = json(row.config, {}),
       sec = L.unseal(KEY, row.secret_enc);
     if (!cfg.baseURL || !cfg.model || !sec.apiKey) throw new Error('Not set up: address, model and key are needed');
+    if (cfg.provider === 'anthropic') return claudeCall(cfg, sec.apiKey, system, user, maxTokens);
     const r = await fetch(String(cfg.baseURL).replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
       signal: AbortSignal.timeout(30000),
@@ -538,6 +552,34 @@ export async function mail(d) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
     return { content: j.choices?.[0]?.message?.content, tin: j.usage?.prompt_tokens || 0, tout: j.usage?.completion_tokens || 0 };
+  }
+  // ---- one call to Claude (Anthropic's Messages API, official SDK) ----
+  // Current Claude models always think before they answer, so the request leaves room for that (thinking is billed as output);
+  // effort (low … max) sets how much: low by default, enough to sort and draft mail. A model that can fall back to another
+  // Claude model when it declines a request does so (server-side fallbacks); a decline that stands is a failure, and the next
+  // provider in the list is tried.
+  async function claudeCall(cfg, apiKey, system, user, maxTokens) {
+    const client = new Anthropic({ apiKey, baseURL: cfg.baseURL || CLAUDE_URL, timeout: 60000, maxRetries: 1 });
+    const effort = CLAUDE_EFFORTS.includes(cfg.reasoningEffort) ? cfg.reasoningEffort : 'low';
+    const fallbacks = CLAUDE_FALLBACK_MODELS.some(m => cfg.model === m) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {};
+    const r = await client.beta.messages.create({
+      model: cfg.model,
+      max_tokens: Math.max(4096, maxTokens),
+      system,
+      messages: [{ role: 'user', content: user }],
+      output_config: { effort },
+      ...fallbacks,
+    });
+    if (r.stop_reason === 'refusal') throw new Error(`Claude declined this request${r.stop_details?.category ? ` (${r.stop_details.category})` : ''}`);
+    const text = r.content
+      .filter(b => b.type === 'text')
+      .map(b => b.text)
+      .join('');
+    return {
+      content: jsonIn(text),
+      tin: (r.usage?.input_tokens || 0) + (r.usage?.cache_read_input_tokens || 0) + (r.usage?.cache_creation_input_tokens || 0),
+      tout: r.usage?.output_tokens || 0,
+    };
   }
   const askAi = async (row, subject, text) => {
     const o = await aiCall(row, L.MAIL_SYSTEM, `<mail>\nSubject: ${L.maskPII(subject)}\n${L.maskPII(text).slice(0, 1500)}\n</mail>`, 300);
@@ -2371,9 +2413,13 @@ export async function mail(d) {
       f.name = str(b.name, 120);
       if (!f.name) throw bad('Name required');
     }
-    if (!partial || 'baseURL' in b || 'model' in b || 'reasoningEffort' in b || 'noTemperature' in b || 'priceIn' in b || 'priceOut' in b) {
-      const u = str(b.baseURL, 300);
-      if (!/^https?:\/\/\S+$/.test(u)) throw bad('API address, e.g. https://api.openai.com/v1');
+    if (!partial || 'provider' in b || 'baseURL' in b || 'model' in b || 'reasoningEffort' in b || 'noTemperature' in b || 'priceIn' in b || 'priceOut' in b) {
+      // openai: any OpenAI-compatible API (/chat/completions, a Bearer key); anthropic: Claude's own Messages API (its key header)
+      const provider = str(b.provider, 20) || 'openai';
+      if (!['openai', 'anthropic'].includes(provider)) throw bad('Provider: OpenAI-compatible or Anthropic (Claude)');
+      const u0 = str(b.baseURL, 300) || (provider === 'anthropic' ? CLAUDE_URL : ''),
+        u = provider === 'anthropic' ? u0.replace(/\/v1\/?$/, '').replace(/\/+$/, '') : u0; // the Anthropic SDK adds /v1 itself
+      if (!/^https?:\/\/\S+$/.test(u)) throw bad(provider === 'anthropic' ? `API address, e.g. ${CLAUDE_URL}` : 'API address, e.g. https://api.openai.com/v1');
       const m = str(b.model, 120);
       if (!m) throw bad('Model required');
       const price = v => {
@@ -2383,6 +2429,7 @@ export async function mail(d) {
         return n;
       };
       f.config = JSON.stringify({
+        provider,
         baseURL: u,
         model: m,
         reasoningEffort: str(b.reasoningEffort, 20) || undefined,
