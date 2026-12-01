@@ -3580,7 +3580,15 @@ async function reports(main, { sa }) {
   ]);
   const c = r.counts || {},
     x = r.extra || {},
-    dlabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    dlabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+    // with the year when the range is not all in this year (Last 365 days: 1 Dec 2025 to 1 Dec 2026, not "1 Dec to 1 Dec")
+    dlabelY = d =>
+      new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+        ...(r.days.from.slice(0, 4) !== r.days.to.slice(0, 4) || r.days.to.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' } : {}),
+      });
   // every day in the range (weeks when the range is long), with tickets raised and closed
   const days = [];
   for (let d = new Date(r.days.from + 'T00:00:00Z'), e = new Date(r.days.to + 'T00:00:00Z'); d <= e && days.length < 400; d.setUTCDate(d.getUTCDate() + 1))
@@ -3644,7 +3652,23 @@ async function reports(main, { sa }) {
       ${depts.length > 1 || rdp ? `<select id="rdept" aria-label="Department"><option value="">All ${sa || S.me.user.role === 'tenant_admin' ? '' : 'my '}departments</option>${depts.map(d => `<option value="${esc(d.key)}" ${rdp === d.key ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>` : ''}
       ${custom ? `<label class="dfield">From<input type="date" id="rfrom" value="${rf}" max="${today}"></label><label class="dfield">To<input type="date" id="rto" value="${rt}" max="${today}"></label><button class="btn primary" id="rgo">Show</button>` : ''}</div>
       <button class="btn" id="rcsv">${I('download', 16)}Export CSV</button></div>
-    <div class="muted small">Tickets raised from <b>${dlabel(r.days.from)}</b> to <b>${dlabel(r.days.to)}</b>. Open, on hold and overdue are as of now.</div>
+    <div class="muted small">Tickets raised from <b>${dlabelY(r.days.from)}</b> to <b>${dlabelY(r.days.to)}</b>. Open, on hold and overdue are as of now.</div>
+    ${(() => {
+      // where every ticket raised in the period is now: these add up to Raised, so none looks missing between Raised and Closed
+      const rn = r.raised_now || {},
+        parts = [
+          ['closed', 'closed'],
+          ['rejected', 'rejected'],
+          ['open', 'open'],
+          ['in_progress', 'in progress'],
+          ['hold', 'on hold'],
+          ['queued', 'in queue'],
+        ].filter(([k]) => rn[k]);
+      const total = parts.reduce((a, [k]) => a + rn[k], 0);
+      return total
+        ? `<div class="rep-now small"><b>Where the ${total} raised ticket${total === 1 ? ' is' : 's are'} now:</b> ${parts.map(([k, l]) => `<span class="rn-${k}">${rn[k]} ${l}</span>`).join(' · ')}${rn.joined ? `<span class="muted"> · plus ${rn.joined} same-day duplicate report${rn.joined === 1 ? '' : 's'} joined into another ticket (counted there, not again)</span>` : ''}. <span class="muted">Closed above counts tickets closed in the period, including ones raised before it.</span></div>`
+        : '';
+    })()}
     <div class="card kpis2">${kpi('Raised', c.created_period || 0, `${r.affected ?? 0} people affected`, false, 'ticket')}${kpi('Closed', c.closed_period || 0, c.created_period ? `${Math.round((100 * (c.closed_period || 0)) / c.created_period)}% of raised` : '', false, 'ccheck')}
       ${kpi('Closed on time', pct(c.closed_period ? c.on_time_pct : null), 'before the due time', false, 'shield')}${kpi('Avg time to close', c.avg_hours == null ? '—' : c.avg_hours + ' h', 'hold time not counted', false, 'clock')}
       ${kpi('Overdue now', c.overdue || 0, 'past the SLA due time', c.overdue > 0, 'calert')}${kpi('Reopened', x.reopened || 0, 'by the requester or staff', false, 'history')}${kpi('Escalated', x.escalated || 0, 'missed their target', false, 'bell')}${kpi('In queue', c.queued || 0, 'waiting for their day', false, 'users')}</div>

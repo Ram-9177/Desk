@@ -5528,8 +5528,28 @@ S.get(
       from = dateStart(tz, req.query.from);
       to = localDay(tz, dateStart(tz, req.query.to)).next;
     }
+    // where every ticket raised in the period is now (Raised = these added up); duplicates joined into another ticket are counted apart
+    const raisedNow = Object.fromEntries(
+      (
+        await all(
+          `SELECT CASE WHEN status='open' AND queued=1 THEN 'queued' ELSE status END k, count(*)::int n FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS} AND created_at>=? AND created_at<? GROUP BY 1`,
+          ...base,
+          from,
+          to,
+        )
+      ).map(r => [r.k, r.n]),
+    );
+    raisedNow.joined = (
+      await one(
+        `SELECT count(*)::int n FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS.replace('AND joined_into IS NULL', 'AND joined_into IS NOT NULL')} AND created_at>=? AND created_at<?`,
+        ...base,
+        from,
+        to,
+      )
+    ).n;
     return {
       range: { from, to: to === '9999' ? n : to },
+      raised_now: raisedNow,
       counts: await one(
         `SELECT count(*) FILTER (WHERE status='open' AND queued=0) open, count(*) FILTER (WHERE status='open' AND queued=1) queued, count(*) FILTER (WHERE status='in_progress') in_progress, count(*) FILTER (WHERE status='hold') hold, count(*) FILTER (WHERE status IN ('open','in_progress') AND due_at<?) overdue,
       count(*) FILTER (WHERE status='closed' AND closed_at>=? AND closed_at<?) closed_period, count(*) FILTER (WHERE created_at>=? AND created_at<?) created_period,

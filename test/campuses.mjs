@@ -290,6 +290,16 @@ try {
   check('…BUD starts with ELEC', (await q("SELECT 1 FROM services WHERE tenant_id=? AND code='ELEC'", c3.id)).length === 1);
 
   sec('6. Reports');
+  // every ticket raised in the period is accounted for: where each one is now (none goes missing between Raised and Closed)
+  const rh = await ok('HYD report, last 30 days', '/reports?days=30', H);
+  const now_ = rh?.raised_now || {},
+    parts = ['open', 'in_progress', 'hold', 'queued', 'closed', 'rejected'].reduce((a, k) => a + (now_[k] || 0), 0);
+  check(
+    '…the raised tickets split by where they are now add up to Raised',
+    Number(rh?.counts?.created_period) === parts && parts >= 1,
+    JSON.stringify({ raised: rh?.counts?.created_period, now_ }),
+  );
+  check('…same-day duplicates joined into another ticket are counted apart (not in Raised)', typeof now_.joined === 'number', JSON.stringify(now_));
   const rep = await ok('tenant report', `/group/report?org=${org.id}`, { token: SA });
   check("…only this tenant's campuses", rep.length === 3 && !rep.some(r => r.code === 'OTH'), JSON.stringify(rep.map(r => r.code)));
   const dep = await ok('by department', `/group/report/departments?org=${org.id}`, { token: SA });

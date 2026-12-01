@@ -12054,3 +12054,28 @@ dialog.cn-odlg .cn-oc {
     12.5px/1.5 ui-monospace,
     monospace;
 }
+.rep-now {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #eaecf0);
+  line-height: 1.6;
+}
+.rep-now .rn-closed {
+  color: #067647;
+  font-weight: 600;
+}
+.rep-now .rn-rejected {
+  color: #b42318;
+  font-weight: 600;
+}
+.rep-now .rn-open,
+.rep-now .rn-in_progress {
+  color: #175cd3;
+  font-weight: 600;
+}
+.rep-now .rn-hold {
+  color: #b54708;
+  font-weight: 600;
+}
