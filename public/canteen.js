@@ -515,7 +515,9 @@ export async function canteenPage(main) {
     main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openOrder(b.dataset.open));
     const wireOrder = root => {
     root.querySelectorAll('[data-bill]').forEach(b => b.onclick = async () => { await sendPrint('bill', find(b.dataset.bill), d.name, d.print, true); root.dataset.changed = '1'; });
-    root.querySelectorAll('[data-kotp]').forEach(b => b.onclick = () => sendPrint('kot', find(b.dataset.kotp), d.name, d.print, true));
+    // with section printers on, KOT means the order's section slips through the print helper (never a full KOT on this screen)
+    root.querySelectorAll('[data-kotp]').forEach(b => b.onclick = async () => { if (!d.print.sections) return sendPrint('kot', find(b.dataset.kotp), d.name, d.print, true);
+      b.disabled = true; try { const r = await api(`/canteen/orders/${b.dataset.kotp}/kot`, { method: 'POST' }); toast(`KOT sent to ${r.slips} section printer${r.slips === 1 ? '' : 's'}`); } catch (e) { toast(e.message); } b.disabled = false; });
     root.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
       const go = async body => { const r = await api(`/canteen/orders/${b.dataset.id}/${b.dataset.a}`, { method: 'POST', body }); root.dataset.changed = '1'; if (root.close) root.close(); else draw(); return r; };
       if (b.dataset.a === 'accepted' && b.dataset.booked && !confirm('This order has out-of-stock items. Can the kitchen make them? If not, press Cancel and reject the order.')) return;

@@ -94,7 +94,7 @@ ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS delivery_fee_paise INT DEFAU
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS out_at TEXT;
 ALTER TABLE canteen_orders DROP CONSTRAINT IF EXISTS canteen_orders_status_check;
 ALTER TABLE canteen_orders ADD CONSTRAINT canteen_orders_status_check CHECK (status IN ('placed','accepted','rejected','ready','out','collected','cancelled'));
-CREATE UNIQUE INDEX IF NOT EXISTS cord_upi ON canteen_orders(tenant_id, upper(upi_ref)) WHERE upi_ref IS NOT NULL;
+-- (a UTR is guarded across all campuses by cord_upi_held, below)
 -- automatic printing: a computer at the counter or in the kitchen is a print station; a print asked for on another screen waits there for it
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS bill_ask INT DEFAULT 0;
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS kot_ask INT DEFAULT 0;
@@ -139,9 +139,12 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_kot_sections INT DEFAULT 0;
 `);
 // a UPI reference (UTR) pays for one order only, on any campus. Added on its own: a database that already has the same UTR on
 // two campuses still starts (and says so); the checks below refuse new duplicates either way
-await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS cord_upi_all ON canteen_orders (upper(upi_ref)) WHERE upi_ref IS NOT NULL')
+await pool.query(`DROP INDEX IF EXISTS cord_upi; DROP INDEX IF EXISTS cord_upi_all;
+  CREATE UNIQUE INDEX IF NOT EXISTS cord_upi_held ON canteen_orders (upper(upi_ref)) WHERE upi_ref IS NOT NULL AND NOT (status IN ('rejected','cancelled') AND coalesce(pay_status,'unpaid')<>'paid')`)
   .catch(e => console.error('canteen: a UPI reference is already on two orders, so the database cannot guard it (the desk still refuses new duplicates):', e.message));
-export const utrTaken = async (ref, exceptId = '') => !!ref && !!(await one('SELECT 1 x FROM canteen_orders WHERE upper(upi_ref)=upper(?) AND id<>?', ref, exceptId));
+// an order that was rejected or cancelled without being paid (a wrong or made-up UTR) does not hold its UTR; a paid one keeps it, refunded or not
+const UTR_HELD = "NOT (status IN ('rejected','cancelled') AND coalesce(pay_status,'unpaid')<>'paid')";
+export const utrTaken = async (ref, exceptId = '') => !!ref && !!(await one(`SELECT 1 x FROM canteen_orders WHERE upper(upi_ref)=upper(?) AND id<>? AND ${UTR_HELD}`, ref, exceptId));
 
 export const STATUS = { placed: 'Waiting for payment', accepted: 'Being prepared', rejected: 'Rejected', ready: 'Ready to collect', out: 'Out for delivery', collected: 'Collected', cancelled: 'Cancelled' };
 // placed = waiting for payment; accepted = paid and in the kitchen (only staff confirming the payment moves it there)
@@ -1104,7 +1107,7 @@ export function canteen(d) {
       catch (e) { if (e.code === '23505') throw bad('That UPI reference is already used on another order'); throw e; }
       if (!r0.changes) throw bad('Someone else just updated this order. Please refresh.'); Object.assign(o, { pay_mode: pm, upi_ref: ref });
       o.bill_no = await giveBill(req.tenantId, o.id); Object.assign(o, { pay_status: 'paid', paid_at: now(), paid_by: req.user.id, cashier_name: req.user.name, status: 'accepted', accepted_at: now() });
-      await stockOut(req.tenantId, o, req.user); await queueKots(req.tenantId, o); }
+      await stockOut(req.tenantId, o, req.user); await kotsSafe(req.tenantId, o); }
     const col = { accepted: 'accepted_at', ready: 'ready_at', out: 'out_at', collected: 'collected_at', rejected: 'closed_at' }[to];
     const r = to === 'accepted' ? { changes: 1 } : await run(`UPDATE canteen_orders SET status=?, ${col}=?, ${to === 'collected' ? 'closed_at=?,' : ''} reject_reason=?, handled_by=? WHERE id=? AND status=?`,
       to, now(), ...(to === 'collected' ? [now()] : []), to === 'rejected' ? reason : o.reject_reason, req.user.id, o.id, o.status);
@@ -1166,7 +1169,7 @@ export function canteen(d) {
         service, table_no: service === 'dine_in' ? str(b.table_no, 10) || null : null, deliver_to: deliverTo, deliver_addr: addr ? JSON.stringify(addr) : null, delivery_fee_paise: fee };
       try { await run(`INSERT INTO canteen_orders (${Object.keys(o).join(',')}) VALUES (${Object.keys(o).map(() => '?').join(',')})`, ...Object.values(o)); }
       catch (e) { if (e.code !== '23505') throw e; if (/upi/.test(e.constraint || '')) throw bad('That UPI reference is already used on another order'); continue; }
-      o.bill_no = await giveBill(tn.id, o.id); await stockOut(tn.id, o, req.user); await queueKots(tn.id, o);
+      o.bill_no = await giveBill(tn.id, o.id); await stockOut(tn.id, o, req.user); await kotsSafe(tn.id, o);
       return { ...pub({ ...o, cashier_name: req.user.name }), change_paise: tendered != null ? tendered - total : 0 };
     }
     throw new HttpErr(503, 'BUSY', 'Busy, please try again');
@@ -1220,9 +1223,9 @@ export function canteen(d) {
     if (b.is_default) f.is_default = 1;
     const t = (await one('SELECT canteen_kot_sections FROM tenants WHERE id=?', req.tenantId)).canteen_kot_sections;
     if (t && x.is_default && (f.printer_ip === null || f.active === 0)) throw bad('Section printers are on: the default section needs its printer. Make another section the default first, or switch section printers off.');
+    if (t && f.is_default && !x.is_default && (!(f.printer_ip ?? x.printer_ip) || (f.active ?? x.active) === 0)) throw bad('Give this section its printer first (the default section prints whatever has no printer)');
     await tx(async () => { if (f.is_default) await run('UPDATE canteen_sections SET is_default=0 WHERE tenant_id=?', req.tenantId);
       if (Object.keys(f).length) await run(`UPDATE canteen_sections SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=?`, ...Object.values(f), x.id); });
-    if (t && f.is_default && !(await one('SELECT printer_ip FROM canteen_sections WHERE id=?', x.id)).printer_ip) throw bad('Give this section its printer first (the default section prints whatever has no printer)');
     return await one('SELECT * FROM canteen_sections WHERE id=?', x.id); }));
   S.delete('/canteen/sections/:id', wrap(async req => { await needCan(req, 'settings_print'); const x = await secIn(req, req.params.id);
     const t = (await one('SELECT canteen_kot_sections FROM tenants WHERE id=?', req.tenantId)).canteen_kot_sections, rest = (await sectionsOf(req.tenantId)).filter(s => s.id !== x.id);
@@ -1248,9 +1251,10 @@ export function canteen(d) {
     await queueJob(req.tenantId, { section_id: x.id, kind: 'test', title: `Test print · ${x.name}`, lines: [{ t: 'Test print', big: true, center: true }, { t: `${canteenName(a.tenant)} · ${x.name}`, center: true }, { hr: true }, { t: at }, { t: 'If you can read this, the printer works.' }] });
     return { ok: true }; }));
   // the print helper (no sign-in: the campus print key). It takes up to 10 jobs at a time; one taken but not reported in 2 minutes is given out again
-  const helperTenant = async req => { const k = String(req.headers['x-print-key'] || ''); limit('cprint:' + req.ip, 3000);
+  // only wrong keys are counted (a helper polls all day long; a key guesser is stopped after 60 tries an hour from one address)
+  const helperTenant = async req => { const k = String(req.headers['x-print-key'] || '');
     const t = k.length >= 20 ? await one('SELECT * FROM tenants WHERE canteen_print_key_hash=?', sha(k)) : null;
-    if (!t) throw new HttpErr(401, 'UNAUTHORIZED', 'Unknown print key'); await run('UPDATE tenants SET canteen_print_seen=? WHERE id=?', now(), t.id); return t; };
+    if (!t) { limit('cprint-bad:' + req.ip, 60); throw new HttpErr(401, 'UNAUTHORIZED', 'Unknown print key'); } await run('UPDATE tenants SET canteen_print_seen=? WHERE id=?', now(), t.id); return t; };
   app.get('/api/canteen-print/jobs', wrap(async req => { const t = await helperTenant(req), n = now(), stale = new Date(Date.now() - PRINT_CLAIM_MS).toISOString();
     const jobs = await all(`UPDATE canteen_print_jobs SET status='sent', claimed_at=?, tries=tries+1, reprint=CASE WHEN status='sent' THEN 1 ELSE reprint END
       WHERE id IN (SELECT id FROM canteen_print_jobs WHERE tenant_id=? AND ((status='queued' AND (next_at IS NULL OR next_at<=?)) OR (status='sent' AND claimed_at<?)) ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED)
@@ -1262,14 +1266,16 @@ export function canteen(d) {
     return out; }));
   app.post('/api/canteen-print/jobs/:id', wrap(async req => { const t = await helperTenant(req), j = await one('SELECT * FROM canteen_print_jobs WHERE id=? AND tenant_id=?', req.params.id, t.id); if (!j) throw notFound();
     const okd = !!req.body?.ok, err = str(req.body?.error, 300) || 'Could not print', n = now();
+    // only a job still out with a helper takes a report (a late one, after it was given out again and printed, changes nothing)
+    if (j.status !== 'sent' && !(okd && j.status !== 'printed')) return { ok: true, stale: true };
     if (okd) await run("UPDATE canteen_print_jobs SET status='printed', prints=prints+1, printed_at=?, error=NULL WHERE id=?", n, j.id);
-    else if (j.tries < PRINT_TRIES) await run("UPDATE canteen_print_jobs SET status='queued', error=?, next_at=? WHERE id=?", err, new Date(Date.now() + PRINT_RETRY_MS).toISOString(), j.id);
-    else await run("UPDATE canteen_print_jobs SET status='failed', error=? WHERE id=?", err, j.id);
+    else if (j.tries < PRINT_TRIES) await run("UPDATE canteen_print_jobs SET status='queued', error=?, next_at=? WHERE id=? AND status='sent'", err, new Date(Date.now() + PRINT_RETRY_MS).toISOString(), j.id);
+    else await run("UPDATE canteen_print_jobs SET status='failed', error=? WHERE id=? AND status='sent'", err, j.id);
     if (j.section_id) await run('UPDATE canteen_sections SET last_status=?, last_error=?, last_at=? WHERE id=?', okd ? 'ok' : 'error', okd ? null : err, n, j.section_id);
     return { ok: true }; }));
   // A paid order's KOT as one slip per kitchen section (its category's section; none: the default section). A combo prints as its
   // parts, each on its own section's slip. Slips are kept with their lines, so a category moved later does not change them.
-  async function queueKots(tid, o, { reprint = false } = {}) {
+  async function queueKots(tid, o, { reprint = false, only = null } = {}) { // only: a Set of section ids to (re)send
     const tn = await tenantRow(tid); if (!tn?.canteen_kot_sections) return 0;
     const secs = await sectionsOf(tid), def = secs.find(x => x.is_default); if (!def) return 0;
     const lines = []; for (const l of typeof o.items === 'string' ? JSON.parse(o.items) : o.items || []) {
@@ -1281,12 +1287,14 @@ export function canteen(d) {
     const groups = new Map(); for (const l of lines) { const sid = where[l.id] || def.id; groups.set(sid, [...(groups.get(sid) || []), l]); }
     const at = new Date(o.accepted_at || o.paid_at || Date.now()).toLocaleTimeString('en-IN', { timeZone: tn.timezone || 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
     const how = o.fulfil === 'delivery' ? `Delivery: ${o.deliver_to || ''}` : o.service === 'dine_in' ? `Dine in${o.table_no ? ` · table ${o.table_no}` : ''}` : o.channel === 'counter' ? 'Takeaway' : 'Pickup';
-    for (const [sid, ls] of groups) { const x = secs.find(s => s.id === sid);
+    for (const [sid, ls] of groups) { const x = secs.find(s => s.id === sid); if (only && !only.has(sid)) continue;
       await queueJob(tid, { order_id: o.id, section_id: sid, kind: 'kot', reprint: reprint ? 1 : 0, title: `KOT ${tokenLabel(o.token_no)} · ${x.name}`,
         lines: [{ t: x.name, center: true, bold: true }, { t: `KOT ${tokenLabel(o.token_no)}`, big: true, center: true }, { t: `${at} · ${how}`, center: true }, { hr: true },
           ...ls.map(l => ({ t: `${l.qty} x ${l.name}${l.of ? ` (${l.of})` : ''}${l.booked ? ' - was out of stock' : ''}`, bold: true })),
           ...(o.note ? [{ hr: true }, { t: `Note: ${o.note}` }] : []), { hr: true }, { t: o.name || '' }] }); }
-    return groups.size; }
+    return only ? [...groups.keys()].filter(k => only.has(k)).length : groups.size; }
+  // after a payment is saved, its slips never turn it into an error (the sale stands; the Kitchen screen can print again)
+  const kotsSafe = async (tid, o) => { try { await queueKots(tid, o); } catch (e) { console.error('canteen KOT slips', o.id, e.message); } };
   // the Kitchen screen: how each order's slips went (latest per section)
   const slipsOf = async (tid, ids) => { if (!ids.length) return {}; const secs = await sectionsOf(tid), m = {};
     for (const j of await all('SELECT DISTINCT ON (order_id, section_id) order_id, section_id, status, error FROM canteen_print_jobs WHERE tenant_id=? AND order_id = ANY(?::text[]) ORDER BY order_id, section_id, created_at DESC', tid, ids))
@@ -1297,7 +1305,9 @@ export function canteen(d) {
     const o = await one('SELECT * FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!o) throw notFound();
     if (!a.tenant.canteen_kot_sections) throw bad('Section printers are off: print the KOT from this screen');
     if (o.pay_status !== 'paid') throw bad('A KOT is printed once the order is paid');
-    return { slips: await queueKots(req.tenantId, o, { reprint: true }) }; }));
+    // after a printer failed: only the failed slips again (the cooks of the sections that printed are not asked twice); else every slip
+    const failed = new Set((await all("SELECT DISTINCT ON (section_id) section_id, status FROM canteen_print_jobs WHERE order_id=? ORDER BY section_id, created_at DESC", o.id)).filter(j => j.status === 'failed').map(j => j.section_id));
+    return { slips: await queueKots(req.tenantId, o, { reprint: true, only: failed.size ? failed : null }) }; }));
   // a print station's queue: the bills and KOTs this computer should print now. role = counter or kitchen; since = when it became a station
   S.get('/canteen/print/queue', wrap(async req => { const role = req.query.role === 'kitchen' ? 'kitchen' : 'counter', a = await needCan(req, ...(role === 'kitchen' ? ['kitchen', 'print_bill'] : ['print_bill']));
     stations.set(req.tenantId + ':' + role, Date.now());

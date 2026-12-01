@@ -224,6 +224,43 @@ try {
   check('…photo again', (await posMenu()).find(i => i.id === tea.id).show_photo === 1);
   const feats = (await ok('canteen features list', '/canteen/setup', H)).features;
   check('the permission reads "Item photos & emoji"', feats.some(f => f[0] === 'menu_photos' && f[1] === 'Item photos & emoji'), JSON.stringify(feats.find(f => f[0] === 'menu_photos')));
+
+  sec('6. Review fixes');
+  // the helper polls all day: a good key is never slowed down; only wrong keys are
+  let last = 0; for (let n = 0; n < 3100; n++) last = (await api('/canteen-print/jobs', { headers: { 'x-print-key': key2 } })).status;
+  check('a helper polling 3100 times in an hour is still served', last === 200, String(last));
+  let bad = 0; for (let n = 0; n < 70; n++) bad = (await api('/canteen-print/jobs', { headers: { 'x-print-key': 'wrong-key-' + n + 'x'.repeat(20) } })).status;
+  check('…but 70 wrong keys from one address are stopped', bad === 429, String(bad));
+  // the default section cannot become one without a printer while section printers are on
+  const sJuice = await ok('section Juice without a printer', '/canteen/sections', { ...H, method: 'POST', body: { name: 'Juice' } });
+  await fails('…cannot be made the default while section printers are on', `/canteen/sections/${sJuice.id}`, { ...H, method: 'PATCH', body: { is_default: true } }, 400, 'printer');
+  check('…and nothing changed: Biryani is still the default', (await q('SELECT is_default FROM canteen_sections WHERE id=?', sBir.id))[0].is_default === 1 && (await q('SELECT is_default FROM canteen_sections WHERE id=?', sJuice.id))[0].is_default === 0);
+  // a late report does not undo a newer state
+  await stopAgents();
+  const o6 = await sell([{ id: tea.id, qty: 5 }]);
+  const got = (await api('/canteen-print/jobs', { headers: { 'x-print-key': key2 } })).data, j6 = got.find(j => j.title.includes('Tea'));
+  await api(`/canteen-print/jobs/${j6.id}`, { method: 'POST', headers: { 'x-print-key': key2 }, body: { ok: true } });
+  await api(`/canteen-print/jobs/${j6.id}`, { method: 'POST', headers: { 'x-print-key': key2 }, body: { ok: false, error: 'late' } });
+  check('a late "failed" report after "printed" leaves it printed', (await q('SELECT status FROM canteen_print_jobs WHERE id=?', j6.id))[0].status === 'printed');
+  for (const j of got.filter(x => x.id !== j6.id)) await api(`/canteen-print/jobs/${j.id}`, { method: 'POST', headers: { 'x-print-key': key2 }, body: { ok: true } });
+  // Reprint after a failure sends only the failed section's slip
+  await A.off(); agent(key2);
+  const o7 = await sell([{ id: tea.id, qty: 1 }, { id: bir.id, qty: 1 }]);
+  await waitFor(async () => (await q("SELECT 1 FROM canteen_print_jobs WHERE order_id=? AND status='failed'", o7.id)).length && (await q("SELECT 1 FROM canteen_print_jobs WHERE order_id=? AND status='printed'", o7.id)).length, 12000);
+  await A.on(); const before7 = (await q('SELECT count(*)::int n FROM canteen_print_jobs WHERE order_id=?', o7.id))[0].n;
+  await ok('Reprint', `/canteen/orders/${o7.id}/kot`, { ...H, method: 'POST' });
+  const new7 = await q('SELECT s.name FROM canteen_print_jobs j JOIN canteen_sections s ON s.id=j.section_id WHERE j.order_id=? ORDER BY j.created_at DESC LIMIT 5', o7.id);
+  check('…only the Tea slip is sent again (the Biryani one printed)', (await q('SELECT count(*)::int n FROM canteen_print_jobs WHERE order_id=?', o7.id))[0].n === before7 + 1 && new7[0].name === 'Tea', JSON.stringify(new7));
+  // a UTR on an order that was never paid (rejected / cancelled) is free again; a paid one stays used even if the order is refunded
+  const vk8 = 'vk-8', oid8 = 'stu-order-8', T8 = new Date().toISOString();
+  await q(`INSERT INTO canteen_orders (id, tenant_id, day, token_no, view_key, email, name, items, total_paise, status, created_at, pay_mode, pay_status, fulfil, channel)
+    VALUES (?, ?, ?, 908, ?, 's8@example.com', 'S8', '[]', 1500, 'placed', ?, 'upi', 'unpaid', 'pickup', 'online')`, oid8, che.id, T8.slice(0, 10), vk8, T8);
+  await ok('a student claims UTR 500000000001', `/public/che/canteen/orders/${oid8}/upi-ref`, { method: 'POST', body: { k: vk8, ref: '500000000001' } });
+  await ok('…staff reject it (the money never came)', `/canteen/orders/${oid8}/rejected`, { ...C, method: 'POST', body: { reason: 'No such payment in the UPI app' } });
+  await ok('…the real payer can use 500000000001 on another campus', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '500000000001', service: 'takeaway' } });
+  const paidRej = await ok('a paid UPI sale with 500000000002', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '500000000002', service: 'takeaway' } });
+  await ok('…refunded (rejected after payment)', `/canteen/orders/${paidRej.id}/rejected`, { ...H, method: 'POST', body: { reason: 'Customer left' } });
+  await fails('…its UTR stays used', '/canteen/pos', { ...C, method: 'POST', body: { items: [{ id: cTea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '500000000002', service: 'takeaway' } }, 400, 'already');
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
 finally {
   await stopAgents(); await stop(); await A.off().catch(() => {}); await B.off().catch(() => {});
