@@ -1321,3 +1321,12 @@ dialog.cn-odlg .cn-oh{padding-right:46px}
 /* Tenants & campuses: one card per tenant, its campuses in a table */
 .tn-org{margin:0 0 14px}.tn-orgh{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}.tn-orgh .sp{flex:1}.tn-org .tblbox{margin:0}
 .tt-main .campb{align-self:flex-start;margin:2px 0 0}
+/* canteen: the item's emoji picker (Add / Edit item) */
+.cn-emopick{border:1px solid var(--line);border-radius:12px;padding:10px;max-height:260px;overflow:auto;margin-top:4px}
+.cn-emoauto{display:block;margin:0 0 8px}.cn-emoauto input,.cn-emog input{position:absolute;opacity:0;pointer-events:none}
+.cn-emoauto span{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1.5px solid var(--line);border-radius:10px;cursor:pointer;font-weight:600}.cn-emoauto small{color:var(--muted);font-weight:400;margin-left:auto}
+.cn-emoauto b{font-size:22px}.cn-emog{margin-top:6px}.cn-emog>div{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.cn-emog>span{display:block;font-size:12px;font-weight:600}.cn-emog label{display:block;cursor:pointer;line-height:0;margin:0}.cn-emog label span{display:grid;place-items:center;width:40px;height:40px;font-size:22px;border:1.5px solid transparent;border-radius:10px}
+.cn-emog label span:hover{background:var(--hover,#F2F4F7)}.cn-emog input:checked+span,.cn-emoauto input:checked+span{border-color:var(--accent);background:var(--accent-soft,#EEF2FF)}
+.cn-emog input:focus-visible+span,.cn-emoauto input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
+.cn-emo.menu{font-size:22px;width:32px;text-align:center;flex:none}

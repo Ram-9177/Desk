@@ -127,3 +127,40 @@ const jsonList = v => { try { const x = JSON.parse(v || '[]'); return Array.isAr
 export const campusOff = tn => { const off = jsonList(tn?.features_off), on = jsonList(tn?.features_on);
   return [...new Set([...off, ...CAMPUS_OPT_IN.filter(k => !on.includes(k))])]; };
 export const campusOn = (tn, key) => !campusOff(tn).includes(key);
+
+// ---- canteen item emojis: shown for an item without a photo. The creator picks one (Add / Edit item), else it comes from the name,
+// then the category. EMOJI_GROUPS is the picker; ITEM_EMOJIS every emoji that may be saved on an item (the server checks it). ----
+export const EMOJI_GROUPS = [
+  ['Meals & rice', ['🍛', '🍚', '🍱', '🥘', '🍲', '🫕', '🥣', '🍜', '🍝', '🥗', '🍽️']],
+  ['Breads & tiffin', ['🫓', '🥞', '🍞', '🥖', '🥐', '🥯', '🧇', '🥟', '🌯', '🌮', '🥪', '🫔']],
+  ['Snacks & fast food', ['🍔', '🍕', '🌭', '🍟', '🥨', '🍿', '🧆', '🥙', '🥠', '🍘', '🍙', '🧀']],
+  ['Non-veg & eggs', ['🍗', '🍖', '🥩', '🥓', '🐟', '🦐', '🦀', '🍤', '🥚', '🍳']],
+  ['Sweets & bakery', ['🍰', '🎂', '🧁', '🍮', '🍨', '🍦', '🍧', '🍩', '🍪', '🍫', '🍬', '🍭', '🥧']],
+  ['Drinks', ['☕', '🍵', '🫖', '🥛', '🧃', '🥤', '🧋', '🥥', '💧', '🧊', '🍹', '🍋']],
+  ['Fruit & veg', ['🍎', '🍌', '🥭', '🍉', '🍇', '🍊', '🍍', '🍓', '🥑', '🥕', '🌽', '🥔', '🥦', '🍅', '🧅', '🌶️', '🥜']],
+];
+export const ITEM_EMOJIS = EMOJI_GROUPS.flatMap(g => g[1]);
+// most specific first: a veg dish never gets a meat emoji, a drink is matched before a dish named after its flavour
+const EMOJI_RULES = [[/coffee|espresso|latte|cappuccino|mocha|filter kaapi/, '☕'], [/\btea\b|chai|green tea/, '🍵'], [/buttermilk|chaas|majjiga|milk|badam|horlicks|boost/, '🥛'],
+  [/coconut water|tender coconut|coconut/, '🥥'], [/lemon|lime|nimbu/, '🍋'], [/boba|bubble tea/, '🧋'], [/juice|soda|shake|lassi|smoothie|drink|cola|beverage|mojito|sharbat|jigarthanda/, '🥤'], [/water/, '💧'],
+  [/biryani|pulao|fried rice|rice bowl|bisi bele/, '🍛'], [/curd rice|lemon rice|jeera rice|tomato rice|sambar rice|plain rice|\brice\b|khichdi|pongal/, '🍚'],
+  [/thali|meal|combo|lunch|dinner/, '🍱'],
+  [/chicken|wings|tandoori|\bkebab|kabab|tikka/, '🍗'], [/mutton|lamb|keema|goat/, '🍖'], [/beef|steak/, '🥩'], [/prawn|shrimp/, '🍤'], [/crab/, '🦀'], [/fish|apollo/, '🐟'],
+  [/omelet|omelette|bhurji|scrambled|egg fry|half fry/, '🍳'], [/manchurian|chilli|chili|kadai|kadhai/, '🥘'], [/roll|frankie|wrap|kathi|shawarma/, '🌯'], [/taco/, '🌮'],
+  [/dosa|uttapam|pesarattu|appam|chilla/, '🥞'], [/idli|upma|poha|breakfast|sevai/, '🍚'], [/vada|bonda|bajji|pakora|pakoda|cutlet|tikki|falafel/, '🧆'],
+  [/paratha|roti|chapati|naan|kulcha|puri|poori|bhatura|phulka/, '🫓'], [/bread|bun|pav|toast/, '🍞'], [/croissant/, '🥐'],
+  [/puff|samosa|momo|dumpling|kachori|gujiya/, '🥟'], [/sandwich|sub\b/, '🥪'], [/burger/, '🍔'], [/pizza/, '🍕'], [/hot ?dog/, '🌭'], [/noodle|maggi|ramen|chowmein|hakka/, '🍜'],
+  [/pasta|spaghetti|macaroni/, '🍝'], [/fries|french fries/, '🍟'], [/chips|nachos/, '🍟'],
+  [/egg/, '🥚'],
+  [/paneer/, '🧀'], [/curry|dal|sabzi|masala|korma|kurma|sambar|rasam|gravy/, '🍲'], [/salad|sprouts|raita/, '🥗'], [/soup/, '🥣'],
+  [/ice ?cream|kulfi|sundae/, '🍨'], [/cake|pastry|brownie/, '🍰'], [/muffin|cupcake/, '🧁'], [/donut|doughnut/, '🍩'], [/chocolate/, '🍫'],
+  [/sweet|dessert|gulab|halwa|ladoo|laddu|kheer|payasam|jalebi|rasgulla|mysore pak/, '🍮'], [/biscuit|cookie/, '🍪'],
+  [/banana/, '🍌'], [/mango/, '🥭'], [/watermelon/, '🍉'], [/fruit|apple|papaya|grapes|orange/, '🍎'], [/corn|bhutta/, '🌽'],
+  [/popcorn/, '🍿'], [/peanut|chana|chikki/, '🥜'], [/snack|namkeen|chaat|pani ?puri|bhel|mixture/, '🍿']];
+const veggie = /paneer|gobi|veg\b|veg |vegetable|mushroom|aloo|baby corn|soya|chana|dal/;
+const MEAT = new Set(['🍗', '🍖', '🥩', '🍤', '🦀', '🐟']);
+const matchEmoji = s => { const vegName = veggie.test(s) && !/chicken|mutton|egg|fish|prawn|keema|beef/.test(s);
+  for (const [re, e] of EMOJI_RULES) if (e && re.test(s) && !(vegName && MEAT.has(e))) return e; return null; };
+export const emojiFor = (name = '', cat = '') => matchEmoji(String(name).toLowerCase()) || matchEmoji(String(cat).toLowerCase()) || '🍽️';
+// what an item shows: the creator's pick, else from its name and category
+export const itemEmoji = (it, cat = '') => (it?.emoji && ITEM_EMOJIS.includes(it.emoji) ? it.emoji : emojiFor(it?.name, cat || it?.catName || it?.cat || ''));

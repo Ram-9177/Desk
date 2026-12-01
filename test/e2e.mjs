@@ -4,7 +4,7 @@
 // when one is installed. Run with: npm test
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pg from 'pg';
@@ -2287,6 +2287,20 @@ try {
   const dosa = await ok('manager adds an item with a price', '/canteen/items', { token: T.pavan, method: 'POST', body: { name: 'Masala dosa', price: '45', category_id: cat.id } });
   const tea = await ok('…and another', '/canteen/items', { token: T.pavan, method: 'POST', body: { name: 'Tea', price: '12.50', category_id: cat.id } });
   await fails('a price must be a number', '/canteen/items', { token: T.pavan, method: 'POST', body: { name: 'Bad', price: 'abc' } }, 400);
+  // the creator picks the item's emoji (or leaves it on automatic, from the name); only food emojis from the list are taken
+  const emoItem = await ok('an item with its own emoji', '/canteen/items', { token: T.pavan, method: 'POST', body: { name: 'Emoji check item', price: '30', category_id: cat.id, emoji: '🍩' } });
+  await fails('…an emoji that is not on the list is refused', '/canteen/items', { token: T.pavan, method: 'POST', body: { name: 'Odd', price: '10', emoji: '💣' } }, 400, 'emoji');
+  check('…saved with the item', (await q('SELECT emoji FROM canteen_items WHERE id=?', emoItem.id))[0]?.emoji === '🍩');
+  await ok('…changed back to automatic', '/canteen/items/' + emoItem.id, { token: T.pavan, method: 'PATCH', body: { emoji: '' } });
+  check('…cleared', (await q('SELECT emoji FROM canteen_items WHERE id=?', emoItem.id))[0]?.emoji === null);
+  await ok('…and set again', '/canteen/items/' + emoItem.id, { token: T.pavan, method: 'PATCH', body: { emoji: '🍩' } });
+  check('the menu carries the chosen emoji', (await api('/canteen/menu', { token: T.pavan })).data?.categories.flatMap(c => c.items).find(i => i.id === emoItem.id)?.emoji === '🍩');
+  await run('DELETE FROM canteen_items WHERE id=?', emoItem.id); // (only for these checks: the rest of the run counts the menu without it)
+  { const { emojiFor, ITEM_EMOJIS } = await import(pathToFileURL(path.join(ROOT, 'public/shared.js')).href);
+    check('automatic emoji: veg tikka is not meat, rice dishes, rolls, drinks', emojiFor('Paneer tikka') !== '🍗' && emojiFor('Chicken tikka') === '🍗' && emojiFor('Curd rice') === '🍚'
+      && emojiFor('Veg roll') === '🌯' && emojiFor('Buttermilk') === '🥛' && emojiFor('Masala tea') === '🍵' && emojiFor('Gobi manchurian') === '🥘' && emojiFor('Egg puff') === '🥟',
+      ['Paneer tikka', 'Curd rice', 'Veg roll', 'Buttermilk', 'Masala tea', 'Gobi manchurian', 'Egg puff'].map(n => n + ' ' + emojiFor(n)).join(', '));
+    check('every automatic emoji is one the creator can pick too', ITEM_EMOJIS.length >= 60 && ['🍛', '🍚', '🌯', '🥛', '🍵', '🥘', '🥟', '🍗', '🍽️'].every(e => ITEM_EMOJIS.includes(e))); }
   const menu0 = (await api('/public/alpha/canteen')).data;
   check('students browse the menu without logging in; closed until opened', menu0.on && !menu0.open && menu0.categories[0].items.length === 2 && menu0.categories[0].items.find(i => i.name === 'Tea').price_paise === 1250);
   await fails('the canteen is closed: no orders', '/public/alpha/canteen/orders', { method: 'POST', body: { device: 'x', name: 'S', items: [{ id: dosa.id, qty: 1 }] } }, 400, 'not taking orders');

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { kindOf, heicToJpeg, SHOWN, jpegClean } from './images.js';
-import { campusOn } from './public/shared.js';
+import { campusOn, ITEM_EMOJIS } from './public/shared.js';
 // qrcode is loaded only when a QR code is asked for: if the package is missing (npm ci not run after a deploy),
 // only the QR image fails, with a clear message, and the rest of ONE Desk keeps running
 let qrLib = null;
@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS canteen_recipes (tenant_id TEXT NOT NULL, item_id TEX
   qty DOUBLE PRECISION NOT NULL CHECK (qty > 0), PRIMARY KEY (item_id, inv_id));
 CREATE INDEX IF NOT EXISTS crec_t ON canteen_recipes(tenant_id);
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS stock_out INT DEFAULT 0; -- 1 = its recipes were taken out of stock, 2 = put back (rejected before cooking)
+ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS emoji TEXT; -- the creator's pick (one of ITEM_EMOJIS); NULL = from the name
 ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS sold_out_by TEXT; -- 'stock' = sold out because the store ran short (back by itself when stock comes in)
 ALTER TABLE canteen_inv_moves ADD COLUMN IF NOT EXISTS order_id TEXT;
 CREATE INDEX IF NOT EXISTS cinvm_o ON canteen_inv_moves(order_id) WHERE order_id IS NOT NULL;
@@ -267,6 +268,7 @@ export function itemRules(b, partial) {
   if (!partial || b.name !== undefined) { f.name = str(b.name, 80).replace(/\s+/g, ' '); if (!f.name) return { error: 'Item name required' }; } // stored with repeated spaces collapsed
   if (!partial || b.price !== undefined) { f.price_paise = parsePrice(b.price); if (f.price_paise == null) return { error: 'Enter a price in rupees, e.g. 40 or 12.50' }; }
   if (b.description !== undefined) f.description = str(b.description, 200) || null;
+  if (b.emoji !== undefined) { const e = str(b.emoji, 16); if (e && !ITEM_EMOJIS.includes(e)) return { error: 'Pick the emoji from the list' }; f.emoji = e || null; } // '' = automatic, from the name
   if (b.is_veg !== undefined) f.is_veg = b.is_veg ? 1 : 0;
   if (b.sold_out !== undefined) f.sold_out = b.sold_out ? 1 : 0;
   if (b.active !== undefined) f.active = b.active ? 1 : 0;
@@ -452,7 +454,7 @@ export function canteen(d) {
 
   const menuOf = async (tid, all_ = false) => {
     const cats = await all('SELECT id, name, sort_order FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid);
-    const items = (await all(`SELECT id, category_id, name, description, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`, tid))
+    const items = (await all(`SELECT id, category_id, name, description, emoji, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`, tid))
       .map(({ deal_pct, deal_kind, deal_until, image_key, ...i }) => { const deal = dealOf({ deal_pct, deal_kind, deal_until }); return { ...i, img: imgUrl(image_key), deal, price_now: deal ? priceNow({ ...i, deal_pct, deal_kind, deal_until }) : i.price_paise }; });
     return { categories: cats.map(c => ({ ...c, items: items.filter(i => i.category_id === c.id) })).filter(c => all_ || c.items.length),
       uncategorised: items.filter(i => !i.category_id || !cats.some(c => c.id === i.category_id)) };
