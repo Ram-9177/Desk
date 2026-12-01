@@ -726,6 +726,149 @@ try {
     );
   for (const ip of ['192.168.1.50', '10.0.0.7', '172.16.4.2', 'kitchen-printer', 'epson.local'])
     await ok(`printer address ${ip} is taken`, `/canteen/sections/${sJuice.id}`, { ...H, method: 'PATCH', body: { printer_ip: ip } });
+
+  sec('8. Time menus: Morning and Night switch on and off by the clock');
+  const tmc = await ok('campus TMN', '/tenants', { method: 'POST', token: SA, body: { code: 'TMN', name: 'Timed', slug: 'tmn' } });
+  await q('UPDATE tenants SET canteen_on=1 WHERE id=?', tmc.id);
+  const TM = { token: SA, tenant: tmc.id };
+  await ok('TMN canteen open for the day', '/canteen/open', { ...TM, method: 'POST' });
+  const idli = await ok('item Idli', '/canteen/items', { ...TM, method: 'POST', body: { name: 'Idli', price: '30' } });
+  const dosa = await ok('item Dosa', '/canteen/items', { ...TM, method: 'POST', body: { name: 'Dosa', price: '40' } });
+  const meals = await ok('item Night meals', '/canteen/items', { ...TM, method: 'POST', body: { name: 'Night meals', price: '80' } });
+  const water = await ok('item Water', '/canteen/items', { ...TM, method: 'POST', body: { name: 'Water', price: '10' } });
+  // the campus clock (Asia/Kolkata): "Morning" runs now, "Night" starts in two hours
+  const hhmm = d => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d),
+    at = mins => hhmm(new Date(Date.now() + mins * 60e3));
+  await fails(
+    'a time menu with no items is refused',
+    '/canteen/time-menus',
+    { ...TM, method: 'PUT', body: { menus: [{ name: 'Morning', from: at(-60), to: at(60), items: [] }] } },
+    400,
+    'Pick at least one item',
+  );
+  await fails(
+    'two menus with one name are refused',
+    '/canteen/time-menus',
+    {
+      ...TM,
+      method: 'PUT',
+      body: {
+        menus: [
+          { name: 'Morning', from: at(-60), to: at(60), items: [idli.id] },
+          { name: 'morning', from: at(120), to: at(180), items: [meals.id] },
+        ],
+      },
+    },
+    400,
+    'Two time menus',
+  );
+  const saved = await ok('Morning (now) and Night (later) saved', '/canteen/time-menus', {
+    ...TM,
+    method: 'PUT',
+    body: {
+      menus: [
+        { name: 'Morning', from: at(-60), to: at(60), items: [idli.id, dosa.id] },
+        { name: 'Night', from: at(120), to: at(180), items: [meals.id, dosa.id] },
+      ],
+    },
+  });
+  check('…Morning is running now', saved.now.length === 1 && saved.now[0].name === 'Morning', JSON.stringify(saved.now));
+  const pm = (await api('/public/tmn/canteen')).data,
+    names = [...pm.categories.flatMap(c => c.items), ...pm.uncategorised].map(i => i.name).sort();
+  check(
+    'students see Morning items and items on no time menu, not Night meals',
+    JSON.stringify(names) === JSON.stringify(['Dosa', 'Idli', 'Water']),
+    JSON.stringify(names),
+  );
+  check(
+    '…and which menu is on now and which is next',
+    pm.time_menus?.now?.[0]?.name === 'Morning' && pm.time_menus?.next?.name === 'Night',
+    JSON.stringify(pm.time_menus),
+  );
+  const pos = await ok('the counter menu on TMN', '/canteen/pos', TM);
+  check('the counter does not list Night meals now', ![...pos.categories.flatMap(c => c.items), ...pos.uncategorised].some(i => i.id === meals.id));
+  await fails(
+    'the counter cannot sell a Night item in the morning',
+    '/canteen/pos',
+    { ...TM, method: 'POST', body: { items: [{ id: meals.id, qty: 1 }], pay_mode: 'cash', service: 'takeaway' } },
+    400,
+    'Night menu',
+  );
+  await ok('the counter sells a Morning item and water', '/canteen/pos', {
+    ...TM,
+    method: 'POST',
+    body: {
+      items: [
+        { id: idli.id, qty: 2 },
+        { id: water.id, qty: 1 },
+      ],
+      pay_mode: 'cash',
+      service: 'takeaway',
+    },
+  });
+  const mm = await ok("the managers' menu", '/canteen/menu', TM),
+    mItems = [...mm.categories.flatMap(c => c.items), ...mm.uncategorised];
+  check(
+    'managers see every item, with its time menus and whether it is off now',
+    mItems.find(i => i.id === meals.id)?.off_now === true &&
+      JSON.stringify(mItems.find(i => i.id === dosa.id)?.menus) === JSON.stringify(['Morning', 'Night']) &&
+      !mItems.find(i => i.id === idli.id)?.off_now,
+    JSON.stringify(mItems.map(i => [i.name, i.menus, i.off_now])),
+  );
+  check('…and the time menus to edit', mm.time_menus?.length === 2);
+  // sold out stops it; the next run of its menu puts it back
+  await ok('Idli sold out', `/canteen/items/${idli.id}`, { ...TM, method: 'PATCH', body: { sold_out: true } });
+  await fails(
+    'a sold-out Morning item stops at the counter',
+    '/canteen/pos',
+    { ...TM, method: 'POST', body: { items: [{ id: idli.id, qty: 1 }], pay_mode: 'cash', service: 'takeaway' } },
+    400,
+    'sold out',
+  );
+  await api('/public/tmn/canteen');
+  check('…and stays sold out while the same Morning run goes on', (await q('SELECT sold_out FROM canteen_items WHERE id=?', idli.id))[0].sold_out === 1);
+  await q("UPDATE tenants SET canteen_menu_marks='[]' WHERE id=?", tmc.id); // as if this is the next run of Morning
+  await api('/public/tmn/canteen');
+  check(
+    'a new run of Morning puts Idli back on sale',
+    (await q('SELECT sold_out FROM canteen_items WHERE id=?', idli.id))[0].sold_out === 0,
+    JSON.stringify([
+      await q('SELECT sold_out, sold_out_by FROM canteen_items WHERE id=?', idli.id),
+      await q('SELECT canteen_menu_marks, canteen_menus FROM tenants WHERE id=?', tmc.id),
+    ]),
+  );
+  const oldMarks = (await q('SELECT canteen_menu_marks m FROM tenants WHERE id=?', tmc.id))[0].m;
+  await Promise.all([api('/public/tmn/canteen'), api('/public/tmn/canteen'), api('/canteen/pos', TM)]);
+  check('…once per run, even with several screens at once', (await q('SELECT canteen_menu_marks m FROM tenants WHERE id=?', tmc.id))[0].m === oldMarks);
+  // a menu running past midnight (22:00–02:00 style): Night now, across the day line
+  await ok('Night moved to run now, across midnight style', '/canteen/time-menus', {
+    ...TM,
+    method: 'PUT',
+    body: { menus: [{ id: saved.menus[1].id, name: 'Night', from: at(-30), to: at(-60), items: [meals.id] }] },
+  });
+  const pm2 = (await api('/public/tmn/canteen')).data;
+  check(
+    'a menu that wraps round the clock is on now; Idli, on no time menu any more, sells too',
+    ['Night meals', 'Idli'].every(n => [...pm2.categories.flatMap(c => c.items), ...pm2.uncategorised].some(i => i.name === n)),
+    JSON.stringify(pm2.time_menus),
+  );
+  await ok('no time menus: back to the whole menu', '/canteen/time-menus', { ...TM, method: 'PUT', body: { menus: [] } });
+  const pm3 = (await api('/public/tmn/canteen')).data;
+  check('…every item shows again', [...pm3.categories.flatMap(c => c.items), ...pm3.uncategorised].length === 4);
+  const cook = await ok('a cook on TMN (no canteen jobs)', '/users', {
+    ...TM,
+    method: 'POST',
+    body: { name: 'Cook', email: 'cook-tmn@example.com', role: 'provider' },
+  });
+  await q('UPDATE users SET must_change_pw=0 WHERE id=?', cook.id);
+  const ct = await login('cook-tmn@example.com', cook.temp_password);
+  await fails(
+    'someone without the menu or timings job cannot set time menus',
+    '/canteen/time-menus',
+    { token: ct, tenant: tmc.id, method: 'PUT', body: { menus: [] } },
+    403,
+    'canteen job',
+  );
 } catch (e) {
   failed++;
   failures.push('crashed: ' + e.stack);

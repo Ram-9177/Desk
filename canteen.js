@@ -36,6 +36,8 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_open_day TEXT;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_stock_day TEXT;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_name TEXT;
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_hours TEXT;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_menus TEXT; -- time menus (Morning, Night …): [{ id, name, from, to, items: [item ids] }]
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_menu_marks TEXT; -- the menu runs already started ("<day>:<menu id>"), so each start puts its items back in stock once
 CREATE TABLE IF NOT EXISTS canteen_managers (tenant_id TEXT NOT NULL REFERENCES tenants(id), user_id TEXT NOT NULL REFERENCES users(id), created_at TEXT, PRIMARY KEY (tenant_id, user_id));
 CREATE TABLE IF NOT EXISTS canteen_categories (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL, sort_order INT DEFAULT 0, created_at TEXT);
 CREATE TABLE IF NOT EXISTS canteen_items (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), category_id TEXT REFERENCES canteen_categories(id),
@@ -548,6 +550,38 @@ export function stateOf(tn) {
   if (min >= last) return { ...base, accepting: false, why: 'last_orders_done', closes_at: h.close };
   if (!opened) return { ...base, accepting: false, why: 'closed' };
   return { ...base, accepting: true, why: 'open', closes_at: h.close, last_order_at: hm(last), mins_left: last - min };
+}
+// Time menus (Morning, Night …), inside the day the canteen is open: an item on a time menu is on sale only while one of its menus runs
+// (from–to, local time; a menu may run past midnight, e.g. 22:00–02:00). An item on no time menu sells whenever the canteen is open.
+export const MAX_MENUS = 8;
+export const menusOf = tn => {
+  try {
+    const m = JSON.parse(tn?.canteen_menus || '[]');
+    return Array.isArray(m) ? m.filter(x => x && HM.test(x.from) && HM.test(x.to) && Array.isArray(x.items)) : [];
+  } catch {
+    return [];
+  }
+};
+const inWin = (min, from, to) => {
+  const a = toMin(from),
+    b = toMin(to);
+  return a < b ? min >= a && min < b : min >= a || min < b;
+};
+export function timedOf(tn) {
+  const menus = menusOf(tn),
+    { min } = localNow(tn?.timezone),
+    now = menus.filter(m => inWin(min, m.from, m.to)),
+    timed = new Set(menus.flatMap(m => m.items)),
+    on = new Set(now.flatMap(m => m.items)),
+    later = menus.filter(m => !now.includes(m)).sort((x, y) => ((toMin(x.from) - min + 1440) % 1440) - ((toMin(y.from) - min + 1440) % 1440));
+  return {
+    menus,
+    now: now.map(m => ({ id: m.id, name: m.name, from: m.from, to: m.to })),
+    next: later[0] ? { id: later[0].id, name: later[0].name, from: later[0].from, to: later[0].to } : null,
+    off: id => timed.has(id) && !on.has(id), // on a time menu, and none of its menus is running now
+    of: id => menus.filter(m => m.items.includes(id)).map(m => m.name),
+    min,
+  };
 }
 const addDays = (ymd, n) => {
   const d = new Date(ymd + 'T00:00:00Z');
@@ -1096,7 +1130,45 @@ export function canteen(d) {
     }
     return out;
   };
-  const menuOf = async (tid, all_ = false) => {
+  // a time menu that has just started puts its items back in stock (marked sold out by hand earlier; the store's own marks stay), once per run
+  const menuTick = async tn => {
+    const t = timedOf(tn);
+    if (!t.now.length) return;
+    const today = dayOf(tn.timezone),
+      keys = t.now.map(m => `${toMin(m.from) > t.min ? addDays(today, -1) : today}:${m.id}`), // after midnight, a menu that began last night
+      prevRaw = (await one('SELECT canteen_menu_marks m FROM tenants WHERE id=?', tn.id))?.m || '', // fresh, not the cached campus
+      prev = (() => {
+        try {
+          return JSON.parse(prevRaw || '[]');
+        } catch {
+          return [];
+        }
+      })(),
+      fresh = t.now.filter((m, i) => !prev.includes(keys[i]));
+    if (!fresh.length) return;
+    // claim the start: only the request that moves the marks puts the items back, so two at once cannot undo a mark made just after
+    const claimed = await one(
+      "UPDATE tenants SET canteen_menu_marks=? WHERE id=? AND coalesce(canteen_menu_marks, '')=? RETURNING id",
+      JSON.stringify([...prev, ...keys.filter(k => !prev.includes(k))].slice(-30)),
+      tn.id,
+      prevRaw,
+    );
+    if (!claimed) return;
+    const ids = [...new Set(t.menus.filter(m => fresh.some(f => f.id === m.id)).flatMap(m => m.items))];
+    if (ids.length)
+      await run(
+        "UPDATE canteen_items SET sold_out=0, sold_out_by=NULL WHERE tenant_id=? AND id = ANY(?::text[]) AND sold_out=1 AND coalesce(sold_out_by, '')<>'stock'",
+        tn.id,
+        ids,
+      );
+  };
+  // why an item cannot be ordered now: its time menus are not running
+  const offNow = (it, t) => {
+    const ms = t.menus.filter(m => m.items.includes(it.id));
+    return `${it.name} is on the ${ms.map(m => `${m.name} menu (${m.from}–${m.to})`).join(' / ')}, not on sale right now. Please remove it.`;
+  };
+  // students and the counter see only what is on sale now (all_ = the managers' full list, each item with its time menus)
+  const menuOf = async (tid, all_ = false, tn = null) => {
     const cats = await all('SELECT id, name, sort_order FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid);
     const items = (
       await all(
@@ -1107,6 +1179,17 @@ export function canteen(d) {
       const deal = dealOf({ deal_pct, deal_kind, deal_until });
       return { ...i, img: imgUrl(image_key), deal, price_now: deal ? priceNow({ ...i, deal_pct, deal_kind, deal_until }) : i.price_paise };
     });
+    if (tn) {
+      const t = timedOf(tn);
+      for (let k = items.length - 1; k >= 0; k--) {
+        const i = items[k];
+        i.menus = t.of(i.id);
+        if (t.off(i.id)) {
+          if (all_) i.off_now = true;
+          else items.splice(k, 1);
+        }
+      }
+    }
     const cmb = await combosOf(
       tid,
       items.filter(i => i.is_combo).map(i => i.id),
@@ -1295,6 +1378,7 @@ export function canteen(d) {
       const tn = await tenantBySlug(req.params.slug);
       if (!canteenLive(tn)) return { on: false, campus: tn.name, name: canteenName(tn) };
       await expire(tn);
+      await menuTick(tn);
       const st = stateOf(tn),
         since = addDays(dayOf(tn.timezone), -6),
         pop = {},
@@ -1343,7 +1427,8 @@ export function canteen(d) {
         campus: tn.name,
         name: canteenName(tn),
         day: dayOf(tn.timezone),
-        ...(await menuOf(tn.id)),
+        time_menus: (({ now, next }) => ({ now, next }))(timedOf(tn)),
+        ...(await menuOf(tn.id, false, tn)),
       };
     }),
   );
@@ -1458,6 +1543,7 @@ export function canteen(d) {
       if (fulfil === 'delivery' && mode === 'cash' && !pay.delivery_cash)
         throw bad('Delivery orders are paid by UPI. Please choose UPI, or pick up at the counter to pay cash.');
       await expire(tn);
+      await menuTick(tn);
       const open = await one(`SELECT count(*) n FROM canteen_orders WHERE device_hash=? AND status IN ${LIVE}`, dv.token_hash);
       if (open.n >= MAX_OPEN_PER_DEVICE) throw bad(`You already have ${open.n} orders in progress. Please collect them first.`);
       const ids = [...new Set(lines.map(l => String(l.id)))];
@@ -1469,10 +1555,12 @@ export function canteen(d) {
           rows.filter(r => r.is_combo).map(r => r.id),
         );
       for (const r of rows) if (r.is_combo && cmb[r.id].sold_out) r.sold_out = 1; // a combo is sold out when a part is
+      const tt = timedOf(tn);
       for (const l of lines) {
         const it = rows.find(r => r.id === String(l.id)),
           qty = Math.floor(Number(l.qty));
         if (!it || !it.active) throw bad('Something in your cart is no longer on the menu. Please refresh.');
+        if (tt.off(it.id)) throw bad(offNow(it, tt));
         // out of stock: still bookable; the manager confirms it can be made before the order goes to the kitchen
         if (!(qty >= 1 && qty <= MAX_QTY)) throw bad(`Quantity for ${it.name} must be 1 to ${MAX_QTY}`);
         const prev = out.find(x => x.id === it.id);
@@ -1946,6 +2034,49 @@ export function canteen(d) {
       return { hours: h };
     }),
   );
+  // time menus (Morning, Night …): their times and items. Managers of the timings or of the menu items set them.
+  S.put(
+    '/canteen/time-menus',
+    wrap(async req => {
+      const a = await needCan(req, 'settings_hours', 'menu_items'),
+        list = Array.isArray(req.body?.menus) ? req.body.menus : null;
+      if (!list) throw bad('Send the list of time menus');
+      if (list.length > MAX_MENUS) throw bad(`At most ${MAX_MENUS} time menus`);
+      const known = new Set((await all('SELECT id FROM canteen_items WHERE tenant_id=?', req.tenantId)).map(r => r.id)),
+        old = menusOf(a.tenant),
+        names = new Set(),
+        out = [];
+      for (const m of list) {
+        const name = str(m?.name, 30);
+        if (!name) throw bad('Give each time menu a name, like Morning or Night');
+        if (names.has(name.toLowerCase())) throw bad(`Two time menus are called ${name}`);
+        names.add(name.toLowerCase());
+        if (!HM.test(m.from || '') || !HM.test(m.to || '')) throw bad(`Enter the start and end time of the ${name} menu`);
+        if (m.from === m.to) throw bad(`The ${name} menu starts and ends at the same time`);
+        const items = [...new Set((Array.isArray(m.items) ? m.items : []).map(String))].filter(id => known.has(id));
+        if (!items.length) throw bad(`Pick at least one item for the ${name} menu`);
+        out.push({ id: old.some(o => o.id === m.id) ? String(m.id) : uid(), name, from: m.from, to: m.to, items });
+      }
+      const tn = { ...a.tenant, canteen_menus: JSON.stringify(out) },
+        t = timedOf(tn),
+        today = dayOf(tn.timezone);
+      // a menu running as it is saved counts as started: saving does not put sold-out items back
+      let marks;
+      try {
+        marks = JSON.parse(a.tenant.canteen_menu_marks || '[]');
+      } catch {
+        marks = [];
+      }
+      for (const m of t.now) marks.push(`${toMin(m.from) > t.min ? addDays(today, -1) : today}:${m.id}`);
+      await run(
+        'UPDATE tenants SET canteen_menus=?, canteen_menu_marks=? WHERE id=?',
+        out.length ? JSON.stringify(out) : null,
+        JSON.stringify([...new Set(marks)].slice(-30)),
+        req.tenantId,
+      );
+      return { menus: out, now: t.now };
+    }),
+  );
   // payments and delivery (same people as the name and timings)
   S.put(
     '/canteen/payments',
@@ -1990,6 +2121,7 @@ export function canteen(d) {
     '/canteen/menu',
     wrap(async req => {
       const a = await needCan(req, ...MENU_ANY);
+      await menuTick(a.tenant);
       return {
         campus_blocks: await blocksOf({ ...a.tenant, canteen_pay: null }),
         pay: payOf(a.tenant),
@@ -2000,7 +2132,9 @@ export function canteen(d) {
         open: isOpen(a.tenant),
         day: dayOf(a.tenant.timezone),
         slug: a.tenant.slug,
-        ...(await menuOf(req.tenantId, true)),
+        time_menus: menusOf(a.tenant),
+        menus_now: timedOf(a.tenant).now,
+        ...(await menuOf(req.tenantId, true, a.tenant)),
         recipes: await all('SELECT item_id, inv_id, qty FROM canteen_recipes WHERE tenant_id=?', req.tenantId),
         left: await portionsLeft(req.tenantId),
         stock_items: await all('SELECT id, name, unit, qty FROM canteen_inv_items WHERE tenant_id=? AND active=1 ORDER BY lower(name)', req.tenantId),
@@ -3023,6 +3157,7 @@ export function canteen(d) {
     wrap(async req => {
       const a = await needCan(req, 'pos'),
         p = payOf(a.tenant);
+      await menuTick(a.tenant);
       return {
         name: canteenName(a.tenant),
         open: isOpen(a.tenant),
@@ -3034,7 +3169,8 @@ export function canteen(d) {
         delivery_fee_paise: Math.round(p.delivery_fee * 100),
         print: printCfg(p, a.tenant),
         left: await portionsLeft(req.tenantId),
-        ...(await menuOf(req.tenantId)),
+        menus_now: timedOf(a.tenant).now,
+        ...(await menuOf(req.tenantId, false, a.tenant)),
       };
     }),
   );
@@ -3045,6 +3181,7 @@ export function canteen(d) {
         tn = a.tenant,
         b = req.body;
       if (!isOpen(tn)) throw bad('Open the canteen for the day first');
+      await menuTick(tn);
       const mode = b.pay_mode === 'upi' ? 'upi' : 'cash',
         lines = Array.isArray(b.items) ? b.items.slice(0, MAX_LINES + 1) : [];
       if (!lines.length) throw bad('Add at least one item');
@@ -3067,10 +3204,12 @@ export function canteen(d) {
         rows.filter(r => r.is_combo).map(r => r.id),
       );
       for (const r of rows) if (r.is_combo && cmb[r.id].sold_out) r.sold_out = 1; // a combo is sold out when a part is
+      const tt = timedOf(tn);
       for (const l of lines) {
         const it = rows.find(r => r.id === String(l.id)),
           qty = Math.floor(Number(l.qty));
         if (!it || !it.active) throw bad('An item is no longer on the menu. Please refresh.');
+        if (tt.off(it.id)) throw bad(offNow(it, tt));
         if (it.sold_out) throw bad(`${it.name} is marked sold out. Remove it, or mark it back in stock (Stock button on this screen).`);
         if (!(qty >= 1 && qty <= 99)) throw bad(`Quantity for ${it.name} must be 1 to 99`);
         const prev = out.find(x => x.id === it.id);

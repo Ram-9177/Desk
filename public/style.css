@@ -12087,3 +12087,45 @@ dialog.cn-odlg .cn-oc {
   border-top: 2px solid var(--line, #ddd);
   font-weight: 700;
 }
+/* Canteen time menus (Morning, Night …) */
+.cn-tm {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.cn-tm.off {
+  background: var(--soft, #f2f4f7);
+  color: var(--muted, #667085);
+}
+.cn-tms summary {
+  cursor: pointer;
+}
+.cn-tmrow {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  margin-top: 10px;
+}
+.cn-tmitems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+.cn-tmnow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
