@@ -13,7 +13,10 @@
 //    the SLA minute tick, renewing the Graph subscription, catch-up) run on timers here, from a job table in Postgres.
 //  • Microsoft Graph and the AI providers are called with fetch: no new packages.
 import crypto from 'node:crypto';
-import Anthropic from '@anthropic-ai/sdk'; // Claude (Anthropic) as an AI provider, through its official SDK
+// Claude (Anthropic) as an AI provider, through its official SDK: loaded on first use, so a server where the SDK is
+// missing or cannot load still starts (only Claude calls then fail, and the next AI provider is tried)
+let anthropicSdk;
+const Anthropic = async () => (anthropicSdk ??= (await import('@anthropic-ai/sdk')).default);
 import { pool, one, all, run, uid, now, tx, insert, SAME_ORG } from './db.js';
 import { polish } from './polish.js'; // the desk's own spelling check (on this server, no AI, no cost)
 import { kindOf } from './images.js'; // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
@@ -559,7 +562,7 @@ export async function mail(d) {
   // Claude model when it declines a request does so (server-side fallbacks); a decline that stands is a failure, and the next
   // provider in the list is tried.
   async function claudeCall(cfg, apiKey, system, user, maxTokens) {
-    const client = new Anthropic({ apiKey, baseURL: cfg.baseURL || CLAUDE_URL, timeout: 60000, maxRetries: 1 });
+    const client = new (await Anthropic())({ apiKey, baseURL: cfg.baseURL || CLAUDE_URL, timeout: 60000, maxRetries: 1 });
     const effort = CLAUDE_EFFORTS.includes(cfg.reasoningEffort) ? cfg.reasoningEffort : 'low';
     const fallbacks = CLAUDE_FALLBACK_MODELS.some(m => cfg.model === m) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {};
     const r = await client.beta.messages.create({
