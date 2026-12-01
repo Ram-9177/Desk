@@ -125,6 +125,7 @@ CREATE INDEX IF NOT EXISTS csec_t ON canteen_sections(tenant_id);
 ALTER TABLE canteen_categories ADD COLUMN IF NOT EXISTS section_id TEXT;
 -- combos: an item (is_combo) made of other items, at its own price; sold out when a part is, printed and taken from stock as its parts
 ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS is_combo INT DEFAULT 0;
+ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS show_photo INT DEFAULT 1; -- 0 = show the emoji even though the item has a photo
 CREATE TABLE IF NOT EXISTS canteen_combo_parts (combo_id TEXT NOT NULL REFERENCES canteen_items(id) ON DELETE CASCADE, item_id TEXT NOT NULL, qty INT NOT NULL CHECK (qty BETWEEN 1 AND 20),
   sort_order INT DEFAULT 0, PRIMARY KEY (combo_id, item_id));
 CREATE TABLE IF NOT EXISTS canteen_print_jobs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), order_id TEXT, section_id TEXT, kind TEXT NOT NULL DEFAULT 'kot',
@@ -217,7 +218,7 @@ export const FEATURES = [
   ['openclose', 'Open / close the canteen for the day', 'Day'],
   ['kitchen', 'Kitchen KOT screen: start cooking, ready, print KOT', 'Kitchen'], ['kitchen_out', 'Take stock out of the store from the kitchen screen', 'Kitchen'],
   ['stock', 'Mark menu items sold out / back in stock', 'Stock'],
-  ['menu_items', 'Add, edit and remove items and prices', 'Menu'], ['menu_photos', 'Item photos', 'Menu'], ['menu_categories', 'Menu categories', 'Menu'],
+  ['menu_items', 'Add, edit and remove items and prices', 'Menu'], ['menu_photos', 'Item photos & emoji', 'Menu'], ['menu_categories', 'Menu categories', 'Menu'],
   ['menu_deals', 'Deals: item deals, sale on everything, end deals', 'Menu'], ['menu_upload', 'Upload / download the menu file', 'Menu'],
   ['settings_name', 'Canteen name', 'Settings'], ['settings_hours', 'Canteen timings', 'Settings'], ['settings_payments', 'Payments, delivery and printing', 'Settings'], ['settings_print', 'Kitchen sections and printers', 'Settings'],
   ['reports', 'Canteen reports screen', 'Reports'], ['reports_csv', 'Download orders (CSV)', 'Reports'],
@@ -294,6 +295,7 @@ export function itemRules(b, partial) {
   if (!partial || b.price !== undefined) { f.price_paise = parsePrice(b.price); if (f.price_paise == null) return { error: 'Enter a price in rupees, e.g. 40 or 12.50' }; }
   if (b.description !== undefined) f.description = str(b.description, 200) || null;
   if (b.emoji !== undefined) { const e = str(b.emoji, 16); if (e && !ITEM_EMOJIS.includes(e)) return { error: 'Pick the emoji from the list' }; f.emoji = e || null; } // '' = automatic, from the name
+  if (b.show_photo !== undefined) f.show_photo = b.show_photo ? 1 : 0;
   if (b.is_veg !== undefined) f.is_veg = b.is_veg ? 1 : 0;
   if (b.sold_out !== undefined) f.sold_out = b.sold_out ? 1 : 0;
   if (b.active !== undefined) f.active = b.active ? 1 : 0;
@@ -475,6 +477,7 @@ export function canteen(d) {
   const needItem = async (req, create) => { const b = req.body || {}, keys = Object.keys(b).filter(k => b[k] !== undefined), deal = keys.some(k => DEAL_KEYS.includes(k) && (!create || b[k])), rest = keys.filter(k => !DEAL_KEYS.includes(k));
     if (deal) await needCan(req, 'menu_deals');
     if (!create && rest.length && rest.every(k => k === 'sold_out')) return needCan(req, 'stock', 'menu_items');
+    if (!create && rest.length && rest.every(k => ['emoji', 'show_photo'].includes(k))) return needCan(req, 'menu_photos', 'menu_items'); // how the item looks: photo or emoji
     return create || rest.length || !deal ? needCan(req, 'menu_items') : needCan(req, 'menu_deals'); };
 
   // combos of a campus: their parts (in order) and whether they can be made: a part missing, off the menu or sold out makes the combo sold out
@@ -487,7 +490,7 @@ export function canteen(d) {
     return out; };
   const menuOf = async (tid, all_ = false) => {
     const cats = await all('SELECT id, name, sort_order FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid);
-    const items = (await all(`SELECT id, category_id, name, description, emoji, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, is_combo, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`, tid))
+    const items = (await all(`SELECT id, category_id, name, description, emoji, show_photo, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, is_combo, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`, tid))
       .map(({ deal_pct, deal_kind, deal_until, image_key, ...i }) => { const deal = dealOf({ deal_pct, deal_kind, deal_until }); return { ...i, img: imgUrl(image_key), deal, price_now: deal ? priceNow({ ...i, deal_pct, deal_kind, deal_until }) : i.price_paise }; });
     const cmb = await combosOf(tid, items.filter(i => i.is_combo).map(i => i.id));
     for (const i of items) { i.is_combo = !!i.is_combo; if (!i.is_combo) continue; const c = cmb[i.id];

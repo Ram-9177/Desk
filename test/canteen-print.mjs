@@ -208,6 +208,22 @@ try {
   await ok('change the combo: 2 teas', `/canteen/combos/${combo.id}`, { ...H, method: 'PATCH', body: { price: '110', parts: [{ item_id: tea.id, qty: 2 }, { item_id: bir.id, qty: 1 }] } });
   cm = (await posMenu()).find(i => i.id === combo.id);
   check('…new parts and price (saves ₹10)', cm.parts.find(p => p.id === tea.id)?.qty === 2 && cm.price_paise === 11000 && cm.saves_paise === 1000, JSON.stringify(cm));
+
+  sec('5. Photo or emoji, and who may change them');
+  const mk = async (name, email) => { const r = await ok(`add ${name}`, '/users', { ...H, method: 'POST', body: { name, email, role: 'provider' } }); await q('UPDATE users SET must_change_pw=0 WHERE id=?', r.id); return { id: r.id, tok: await login(email, r.temp_password) }; };
+  const mgr = await mk('Mona Manager', 'mona@example.com'), pia = await mk('Pia Photos', 'pia@example.com');
+  await ok('canteen staff: Mona manages, Pia (kitchen) gets only Item photos & emoji', '/canteen/setup', { ...H, method: 'PUT', body: { on: true, managers: [mgr.id], kitchen: [pia.id], perms: { [pia.id]: ['kitchen', 'menu_photos'] } } });
+  const P = { token: pia.tok, tenant: hyd.id };
+  await ok('Pia picks the emoji', `/canteen/items/${tea.id}`, { ...P, method: 'PATCH', body: { emoji: '🍵' } });
+  await ok('…and shows the emoji instead of the photo', `/canteen/items/${tea.id}`, { ...P, method: 'PATCH', body: { show_photo: false } });
+  await fails('…but cannot change the price', `/canteen/items/${tea.id}`, { ...P, method: 'PATCH', body: { price: '1' } }, 403);
+  await fails('…nor the emoji together with the price', `/canteen/items/${tea.id}`, { ...P, method: 'PATCH', body: { emoji: '☕', price: '1' } }, 403);
+  const tm = (await posMenu()).find(i => i.id === tea.id);
+  check('the menu carries the emoji and the choice', tm.emoji === '🍵' && tm.show_photo === 0, JSON.stringify({ e: tm.emoji, sp: tm.show_photo }));
+  await ok('Mona (menu items) can set it back to the photo', `/canteen/items/${tea.id}`, { token: mgr.tok, tenant: hyd.id, method: 'PATCH', body: { show_photo: true } });
+  check('…photo again', (await posMenu()).find(i => i.id === tea.id).show_photo === 1);
+  const feats = (await ok('canteen features list', '/canteen/setup', H)).features;
+  check('the permission reads "Item photos & emoji"', feats.some(f => f[0] === 'menu_photos' && f[1] === 'Item photos & emoji'), JSON.stringify(feats.find(f => f[0] === 'menu_photos')));
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
 finally {
   await stopAgents(); await stop(); await A.off().catch(() => {}); await B.off().catch(() => {});
