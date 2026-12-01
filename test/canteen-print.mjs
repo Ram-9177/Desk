@@ -261,6 +261,25 @@ try {
   const paidRej = await ok('a paid UPI sale with 500000000002', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '500000000002', service: 'takeaway' } });
   await ok('…refunded (rejected after payment)', `/canteen/orders/${paidRej.id}/rejected`, { ...H, method: 'POST', body: { reason: 'Customer left' } });
   await fails('…its UTR stays used', '/canteen/pos', { ...C, method: 'POST', body: { items: [{ id: cTea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '500000000002', service: 'takeaway' } }, 400, 'already');
+
+  sec('7. Deferred fixes');
+  // the menu upload cannot put a deal on a combo
+  const up = await ok('upload a menu row giving the combo a 20% deal', '/canteen/menu/import', { ...H, method: 'POST', body: { dry_run: false, rows: [{ row: 2, category: 'Biryani', name: 'Tea & Biryani', price: '110', deal_pct: '20', deal_kind: 'discount' }] } });
+  check('…the row is refused, saying it is a combo', (up?.rejected || []).some(r => /combo/i.test(r.reason)), JSON.stringify(up?.rejected));
+  check('…and the combo has no deal', !(await q('SELECT deal_pct FROM canteen_items WHERE id=?', combo.id))[0].deal_pct);
+  // the failed count: only slips still failed (a reprinted one that printed is not counted)
+  const pf = (await ok('Printers page', '/canteen/printers', H)).sections.find(x => x.id === sTea.id);
+  check('Tea section: no slip still failed (the failed ones were reprinted and printed)', pf.failed === 0, JSON.stringify({ failed: pf.failed }));
+  // a switched-off default section is not used as the fallback printer
+  await ok('section printers off', '/canteen/printers', { ...H, method: 'PUT', body: { on: false } });
+  await ok('Biryani (the default) switched off', `/canteen/sections/${sBir.id}`, { ...H, method: 'PATCH', body: { active: false } });
+  await fails('…a section without a printer has nowhere to print now', `/canteen/sections/${sJuice.id}/test`, { ...H, method: 'POST' }, 400, 'printer');
+  await fails('…and section printers cannot go on', '/canteen/printers', { ...H, method: 'PUT', body: { on: true } }, 400, 'default');
+  await ok('Biryani on again', `/canteen/sections/${sBir.id}`, { ...H, method: 'PATCH', body: { active: true } });
+  await ok('section printers on again', '/canteen/printers', { ...H, method: 'PUT', body: { on: true } });
+  // a printer is on the campus network: a public internet address is refused
+  for (const ip of ['8.8.8.8', 'example.com', '203.0.113.9']) await fails(`printer address ${ip} (on the internet) is refused`, `/canteen/sections/${sJuice.id}`, { ...H, method: 'PATCH', body: { printer_ip: ip } }, 400, 'network');
+  for (const ip of ['192.168.1.50', '10.0.0.7', '172.16.4.2', 'kitchen-printer', 'epson.local']) await ok(`printer address ${ip} is taken`, `/canteen/sections/${sJuice.id}`, { ...H, method: 'PATCH', body: { printer_ip: ip } });
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
 finally {
   await stopAgents(); await stop(); await A.off().catch(() => {}); await B.off().catch(() => {});

@@ -1042,7 +1042,7 @@ export function canteen(d) {
       const cats = await all('SELECT id, name FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid), catId = new Map();
       for (const c of cats) if (!catId.has(nameKey(c.name))) catId.set(nameKey(c.name), c.id);
       const have = new Map(), twice = new Map(); // name key → the oldest active item; the names on the menu more than once
-      for (const i of await all('SELECT i.id, i.name, c.name cat, i.deal_pct, i.deal_kind, i.deal_until FROM canteen_items i LEFT JOIN canteen_categories c ON c.id=i.category_id AND c.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.active=1 ORDER BY i.created_at, i.id', tid)) {
+      for (const i of await all('SELECT i.id, i.name, c.name cat, i.deal_pct, i.deal_kind, i.deal_until, i.is_combo FROM canteen_items i LEFT JOIN canteen_categories c ON c.id=i.category_id AND c.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.active=1 ORDER BY i.created_at, i.id', tid)) {
         const k = nameKey(i.name); if (!have.has(k)) have.set(k, i); else if (!twice.has(k)) twice.set(k, have.get(k).name); }
       const newCats = new Map(), seen = new Map(), rejected = [], adds = [], updates = [];
       list.forEach((r, i) => { const row = Number.isInteger(r?.row) ? r.row : i + 2, v = uploadRow(r); if (v.error) return rejected.push({ row, reason: v.error });
@@ -1053,6 +1053,7 @@ export function canteen(d) {
         if (!old) return adds.push({ cid, ck, f: v.f });
         // the item's own deal (same % and type, e.g. a downloaded menu uploaded back) is left alone: a running sale keeps its end, an ended
         // one stays ended. Only another % or type starts a new deal from the file's minutes.
+        if (old.is_combo && v.f.deal_pct > 0) return rejected.push({ row, reason: `${old.name} is a combo: it has its own price and takes no deal` });
         if (v.f.deal_pct && v.f.deal_pct === old.deal_pct && v.f.deal_kind === old.deal_kind) { delete v.f.deal_pct; delete v.f.deal_kind; delete v.f.deal_until; }
         updates.push({ id: old.id, move, cid, ck, f: v.f }); });
       const nItems = (await one('SELECT count(*) n FROM canteen_items WHERE tenant_id=?', tid)).n;
@@ -1192,10 +1193,14 @@ export function canteen(d) {
   // ---- kitchen sections and their network printers (Set up → Printers), and the print helper's job queue ----
   const PRINT_RETRY_MS = Number(process.env.PRINT_RETRY_MS) || 10000, PRINT_CLAIM_MS = Number(process.env.PRINT_CLAIM_MS) || 120000, PRINT_TRIES = 4; // the first send and 3 retries
   const HELPER_ONLINE_MS = 60000;
-  const ipOk = v => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) ? v.split('.').every(n => +n <= 255) : /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(v);
+  // a kitchen printer is on the campus network: a private IPv4 address (10.x, 172.16-31.x, 192.168.x, 169.254.x, 127.x) or a local
+  // name (one word, or ending .local / .lan / .internal / .home.arpa). Slips carry names and notes: they never go to an internet address.
+  const ipOk = v => { if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v)) { const [a, b] = v.split('.').map(Number); if (v.split('.').some(n => +n > 255)) return false;
+      return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254); }
+    return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(v) || /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.(local|lan|internal|home\.arpa)$/i.test(v); };
   const secFields = (b, partial) => { const f = {};
     if (!partial || b.name !== undefined) { f.name = str(b.name, 40).replace(/\s+/g, ' '); if (!f.name) throw bad('Section name required, e.g. Biryani'); }
-    if (b.printer_ip !== undefined) { const ip = str(b.printer_ip, 120); if (ip && !ipOk(ip)) throw bad('Printer address: an IP like 192.168.1.50 (or the printer\'s host name)'); f.printer_ip = ip || null; }
+    if (b.printer_ip !== undefined) { const ip = str(b.printer_ip, 120); if (ip && !ipOk(ip)) throw bad('Printer address: the printer\'s IP on the campus network, like 192.168.1.50 (or its local name, e.g. kitchen-printer.local). Internet addresses are not used: slips carry names and notes.'); f.printer_ip = ip || null; }
     if (b.printer_port !== undefined) { const pt = b.printer_port === '' || b.printer_port == null ? 9100 : Math.floor(Number(b.printer_port)); if (!(pt >= 1 && pt <= 65535)) throw bad('Printer port: 1 to 65535 (usually 9100)'); f.printer_port = pt; }
     if (b.paper !== undefined) { if (!['58', '80'].includes(String(b.paper))) throw bad('Paper: 58 or 80 mm'); f.paper = String(b.paper); }
     if (b.active !== undefined) f.active = b.active ? 1 : 0;
@@ -1206,11 +1211,13 @@ export function canteen(d) {
   const secIn = async (req, id) => { const x = await one('SELECT * FROM canteen_sections WHERE id=? AND tenant_id=?', id, req.tenantId); if (!x) throw notFound(); return x; };
   // where a section's slips print: its own printer, else the default section's (a section is never dropped)
   const printerFor = (secs, id) => { const s = secs.find(x => x.id === id), d = secs.find(x => x.is_default);
-    return s && s.active && s.printer_ip ? s : d && d.printer_ip ? d : null; };
+    return s && s.active && s.printer_ip ? s : d && d.active && d.printer_ip ? d : null; };
   const queueJob = (tid, j) => insert('canteen_print_jobs', { id: uid(), tenant_id: tid, status: 'queued', tries: 0, prints: 0, reprint: 0, created_at: now(), ...j, lines: JSON.stringify(j.lines) });
   S.get('/canteen/printers', wrap(async req => { const a = await needCan(req, 'settings_print'), t = a.tenant;
     const secs = await sectionsOf(req.tenantId), cats = await all('SELECT id, name, section_id FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', req.tenantId);
-    const counts = await all("SELECT section_id, count(*) FILTER (WHERE status IN ('queued','sent'))::int waiting, count(*) FILTER (WHERE status='failed')::int failed FROM canteen_print_jobs WHERE tenant_id=? GROUP BY section_id", req.tenantId);
+    // per section: slips waiting, and slips still failed (the latest slip of an order for that section; one printed on a reprint is done)
+    const counts = await all(`SELECT section_id, count(*) FILTER (WHERE status IN ('queued','sent'))::int waiting, count(*) FILTER (WHERE status='failed')::int failed
+      FROM (SELECT DISTINCT ON (coalesce(order_id, id), section_id) section_id, status FROM canteen_print_jobs WHERE tenant_id=? ORDER BY coalesce(order_id, id), section_id, created_at DESC) last GROUP BY section_id`, req.tenantId);
     return { on: !!t.canteen_kot_sections, has_key: !!t.canteen_print_key_hash, helper: { seen_at: t.canteen_print_seen, online: !!t.canteen_print_seen && Date.now() - Date.parse(t.canteen_print_seen) < HELPER_ONLINE_MS },
       sections: secs.map(x => ({ ...x, is_default: !!x.is_default, active: !!x.active, ...(counts.find(c => c.section_id === x.id) || { waiting: 0, failed: 0 }) })), categories: cats }; }));
   S.post('/canteen/sections', wrap(async req => { await needCan(req, 'settings_print'); const f = secFields(req.body || {}, false);
