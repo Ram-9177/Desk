@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the format check compares with the previous commit (push) or the pull request's base
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -31,3 +33,5 @@ jobs:
 
       - name: Check Formatting
         run: npm run format:check
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
