@@ -132,6 +132,11 @@ ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_key_hash TEXT; -- sha
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_seen TEXT; -- when the print helper last asked for jobs
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_kot_sections INT DEFAULT 0; -- 1 = KOTs print as section slips (not at the print stations)
 `);
+// a UPI reference (UTR) pays for one order only, on any campus. Added on its own: a database that already has the same UTR on
+// two campuses still starts (and says so); the checks below refuse new duplicates either way
+await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS cord_upi_all ON canteen_orders (upper(upi_ref)) WHERE upi_ref IS NOT NULL')
+  .catch(e => console.error('canteen: a UPI reference is already on two orders, so the database cannot guard it (the desk still refuses new duplicates):', e.message));
+export const utrTaken = async (ref, exceptId = '') => !!ref && !!(await one('SELECT 1 x FROM canteen_orders WHERE upper(upi_ref)=upper(?) AND id<>?', ref, exceptId));
 
 export const STATUS = { placed: 'Waiting for payment', accepted: 'Being prepared', rejected: 'Rejected', ready: 'Ready to collect', out: 'Out for delivery', collected: 'Collected', cancelled: 'Cancelled' };
 // placed = waiting for payment; accepted = paid and in the kitchen (only staff confirming the payment moves it there)
@@ -650,7 +655,7 @@ export function canteen(d) {
     limit('cupi:' + o.id, 10);
     const ref = str(req.body.ref, 40).replace(/\s/g, ''); if (!UTR.test(ref)) throw bad('Enter the UPI reference number (UTR) from your UPI app: 6 to 30 letters or digits');
     if (o.status !== 'placed' || o.pay_mode !== 'upi') throw bad('This order is not waiting for a UPI payment');
-    if (await one('SELECT 1 FROM canteen_orders WHERE tenant_id=? AND upper(upi_ref)=upper(?) AND id<>?', tn.id, ref, o.id)) throw bad('That reference number is already used on another order');
+    if (await utrTaken(ref, o.id)) throw bad('That reference number is already used on another order. Check the UTR in your UPI app.');
     const ru = await run(`UPDATE canteen_orders SET upi_ref=?, pay_status='claimed' WHERE id=? AND status='placed' AND coalesce(pay_status,'unpaid')<>'paid'`, ref, o.id);
     if (!ru.changes) throw bad('This order is no longer waiting for payment. Please refresh.');
     return { ok: true, pay_status: 'claimed' };
@@ -670,6 +675,9 @@ export function canteen(d) {
       await run('UPDATE canteen_orders SET rated_at=?, feedback_note=? WHERE id=?', now(), str(req.body.note, 500) || null, o.id); });
     return { ok: true, rated: rows.length };
   }));
+  // while the student types the UTR: is it already used on another order (any campus)? Only for their own order (its key)
+  P.get('/:slug/canteen/orders/:id/utr-check', wrap(async req => { const { o } = await orderByKey(req); limit('cutr:' + o.id, 120);
+    const ref = str(req.query.ref, 40).replace(/\s/g, ''); return { taken: UTR.test(ref) ? await utrTaken(ref, o.id) : false }; }));
   // the same UPI payment as a QR code (for paying from another phone or a laptop screen)
   P.get('/:slug/canteen/orders/:id/upi.svg', async (req, res, next) => { try { const { tn, o } = await orderByKey(req), pay = payOf(tn);
     if (!pay.upi_id || o.pay_mode !== 'upi') throw notFound();
@@ -1040,7 +1048,7 @@ export function canteen(d) {
       let ref = pm === 'upi' ? o.upi_ref || null : null;
       if (pm === 'upi') { if (!payOf(a.tenant).upi_id && o.pay_mode !== 'upi') throw bad('UPI is not set up for this canteen');
         if (req.body.upi_ref !== undefined) { const r = str(req.body.upi_ref, 40).replace(/\s/g, ''); if (r && !UTR.test(r)) throw bad('A UPI reference number (UTR) is 6 to 30 letters or digits'); ref = r || null; }
-        if (ref && await one('SELECT 1 FROM canteen_orders WHERE tenant_id=? AND upper(upi_ref)=upper(?) AND id<>?', req.tenantId, ref, o.id)) throw bad('That UPI reference is already used on another order'); }
+        if (ref && await utrTaken(ref, o.id)) throw bad('That UPI reference is already used on another order'); }
       let r0; try { r0 = await run(`UPDATE canteen_orders SET pay_status='paid', pay_mode=?, upi_ref=?, paid_at=?, paid_by=?, status='accepted', accepted_at=?, handled_by=? WHERE id=? AND status='placed'`, pm, ref, now(), req.user.id, now(), req.user.id, o.id); }
       catch (e) { if (e.code === '23505') throw bad('That UPI reference is already used on another order'); throw e; }
       if (!r0.changes) throw bad('Someone else just updated this order. Please refresh.'); Object.assign(o, { pay_mode: pm, upi_ref: ref });
@@ -1096,7 +1104,7 @@ export function canteen(d) {
     if (mode === 'cash') { tendered = Math.round(Number(b.tendered) * 100); if (!Number.isFinite(tendered) || b.tendered === '' || b.tendered == null) tendered = total; // nothing typed: exact amount
       if (tendered < total) throw bad(`Cash received (${rupees(tendered)}) is less than the bill (${rupees(total)})`); if (tendered > total + 200000) throw bad('That cash amount looks wrong'); }
     else { ref = str(b.upi_ref, 40).replace(/\s/g, '') || null; if (ref && !UTR.test(ref)) throw bad('A UPI reference number is 6 to 30 letters or digits');
-      if (ref && await one('SELECT 1 FROM canteen_orders WHERE tenant_id=? AND upper(upi_ref)=upper(?)', tn.id, ref)) throw bad('That UPI reference is already used on another order'); }
+      if (ref && await utrTaken(ref)) throw bad('That UPI reference is already used on another order'); }
     const day = dayOf(tn.timezone), t = now();
     for (let i = 0; i < 5; i++) {
       const n = await nextToken(tn.id, day);
@@ -1123,6 +1131,9 @@ export function canteen(d) {
     const r = await one(`UPDATE canteen_orders SET ${kind}_prints = coalesce(${kind}_prints,0) + 1, ${kind}_ask=0 WHERE id=?${req.body.claim ? ` AND (coalesce(${kind}_prints,0)=0 OR ${kind}_ask=1)` : ''} RETURNING ${kind}_prints n`, req.params.id);
     if (!r) return { skip: true };
     return { prints: r.n, duplicate: r.n > 1 }; }));
+  // staff typing a UTR (counter UPI sale, confirming a student's payment): already used on another order, on any campus?
+  S.get('/canteen/utr-check', wrap(async req => { await needCan(req, 'pos', 'pay'); limit('cutr-s:' + req.user.id, 600);
+    const ref = str(req.query.ref, 40).replace(/\s/g, ''); return { taken: UTR.test(ref) ? await utrTaken(ref, str(req.query.order, 60)) : false }; }));
   // ---- kitchen sections and their network printers (Set up → Printers), and the print helper's job queue ----
   const PRINT_RETRY_MS = Number(process.env.PRINT_RETRY_MS) || 10000, PRINT_CLAIM_MS = Number(process.env.PRINT_CLAIM_MS) || 120000, PRINT_TRIES = 4; // the first send and 3 retries
   const HELPER_ONLINE_MS = 60000;

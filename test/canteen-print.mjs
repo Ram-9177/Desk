@@ -148,6 +148,29 @@ try {
   check('…and the KOT is back at the print station', sq2.jobs.some(j => j.kind === 'kot' && j.order.id === o5.id), JSON.stringify(sq2.jobs.map(j => j.kind)));
   await ok('section printers on again', '/canteen/printers', { ...H, method: 'PUT', body: { on: true } });
   globalThis.__ctx = { SA, H, hyd, sTea, sBir, sSweet, catTea, catBir, catSweet, tea, bir, jam, key: key2, sell, o3, o4 };
+
+  sec('3. A UPI reference (UTR) is used once, on any campus');
+  const che = await ok('campus CHE', '/tenants', { method: 'POST', token: SA, body: { code: 'CHE', name: 'Chebrolu', slug: 'che' } });
+  await q('UPDATE tenants SET canteen_on=1 WHERE id=?', che.id); const C = { token: SA, tenant: che.id };
+  await ok('CHE canteen open', '/canteen/open', { ...C, method: 'POST' });
+  const cTea = await ok('CHE item Tea', '/canteen/items', { ...C, method: 'POST', body: { name: 'Tea', price: '15' } });
+  await ok('a UPI sale on HYD with UTR 412345678901', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '412345678901', service: 'takeaway' } });
+  await fails('…the same UTR on CHE is refused', '/canteen/pos', { ...C, method: 'POST', body: { items: [{ id: cTea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '412345678901', service: 'takeaway' } }, 400, 'already');
+  const sc = await ok('staff check while typing (CHE)', '/canteen/utr-check?ref=412345678901', C), sc2 = await ok('…a new number', '/canteen/utr-check?ref=412345678902', C);
+  check('…taken / free', sc?.taken === true && sc2?.taken === false, JSON.stringify([sc, sc2]));
+  // a student's UPI order on CHE: the page checks the number as it is typed, and refuses it on Send
+  const oid = 'stu-order-1', vk = 'viewkey-stu-1', T0 = new Date().toISOString(), day = T0.slice(0, 10);
+  await q(`INSERT INTO canteen_orders (id, tenant_id, day, token_no, view_key, email, name, items, total_paise, status, created_at, pay_mode, pay_status, fulfil, channel)
+    VALUES (?, ?, ?, 901, ?, 'stu@example.com', 'Stu', '[]', 1500, 'placed', ?, 'upi', 'unpaid', 'pickup', 'online')`, oid, che.id, day, vk, T0);
+  const pc = await api(`/public/che/canteen/orders/${oid}/utr-check?k=${vk}&ref=412345678901`);
+  check('student check while typing: taken', pc.status === 200 && pc.data?.taken === true, JSON.stringify(pc));
+  check('…a new number is free', (await api(`/public/che/canteen/orders/${oid}/utr-check?k=${vk}&ref=412345678903`)).data?.taken === false);
+  check('…not without the order key', (await api(`/public/che/canteen/orders/${oid}/utr-check?k=wrong&ref=412345678901`)).status === 404);
+  await fails('student sends a UTR already used on HYD: refused', `/public/che/canteen/orders/${oid}/upi-ref`, { method: 'POST', body: { k: vk, ref: '412345678901' } }, 400, 'already');
+  await ok('…a new UTR is taken', `/public/che/canteen/orders/${oid}/upi-ref`, { method: 'POST', body: { k: vk, ref: '412345678904' } });
+  await fails('…and now nobody can use that one, not even at the HYD counter', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '412345678904', service: 'takeaway' } }, 400, 'already');
+  check('the database itself refuses a second order with the same UTR on any campus', await q(`INSERT INTO canteen_orders (id, tenant_id, day, token_no, view_key, email, name, items, total_paise, status, created_at, upi_ref)
+    VALUES ('dup-x', ?, ?, 902, 'vk2', '', 'X', '[]', 0, 'placed', ?, '412345678904')`, hyd.id, day, T0).then(() => false, e => e.code === '23505'));
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
 finally {
   await stopAgents(); await stop(); await A.off().catch(() => {}); await B.off().catch(() => {});

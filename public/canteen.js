@@ -361,8 +361,14 @@ async function orderPage(slug, id, key) {
     if (cb) cb.onclick = async () => { if (!confirm('Cancel this order?')) return; try { await H.api(`/public/${slug}/canteen/orders/${id}/cancel`, { method: 'POST', body: { k: key } }); H.toast('Order cancelled'); draw(); } catch (e) { H.toast(e.message); draw(); } };
     const uf = document.getElementById('cnutrf');
     if (uf) { const inp = document.getElementById('cnutr'), keep = v => { utrDraft = v; try { sessionStorage.setItem('cn-utr:' + id, v); } catch { /* private mode */ } };
-      const fill = t => { const u = utrOf(t); if (u) { inp.value = u; keep(u); document.getElementById('cnutre').textContent = ''; return true; } return false; };
-      inp.oninput = () => keep(inp.value);
+      const fill = t => { const u = utrOf(t); if (u) { inp.value = u; keep(u); document.getElementById('cnutre').textContent = ''; utrCheck(); return true; } return false; };
+      // a UTR already used on another order (any campus) is said while it is typed, and Send waits until it is changed
+      let utrT = 0; const utrCheck = () => { clearTimeout(utrT); const v = utrOf(inp.value) || inp.value.trim(), send = uf.querySelector('button.primary'), er = document.getElementById('cnutre');
+        if (!/^[A-Za-z0-9]{6,30}$/.test(v)) { send.disabled = false; if (er.dataset.utr) { er.textContent = ''; delete er.dataset.utr; } return; }
+        utrT = setTimeout(async () => { try { const r = await H.api(`/public/${slug}/canteen/orders/${id}/utr-check?k=${encodeURIComponent(key || '')}&ref=${encodeURIComponent(v)}`);
+          if ((utrOf(inp.value) || inp.value.trim()) !== v) return; send.disabled = r.taken;
+          er.textContent = r.taken ? 'This UTR is already used on another order. Check the 12-digit UTR / UPI Ref. No. of YOUR payment in your UPI app.' : ''; if (r.taken) er.dataset.utr = '1'; else delete er.dataset.utr; } catch { /* checked again on Send */ } }, 350); };
+      inp.oninput = () => { keep(inp.value); utrCheck(); }; if (inp.value) utrCheck();
       inp.onpaste = e => { const t = e.clipboardData?.getData('text') || ''; if (utrOf(t) && utrOf(t) !== t.trim()) { e.preventDefault(); fill(t); } }; // a whole payment message: just its UTR
       const pb = document.getElementById('cnutrp'); if (pb) pb.onclick = async () => { try { const t = await navigator.clipboard.readText(); if (!fill(t)) document.getElementById('cnutre').textContent = 'No UTR in what you copied. Copy the 12-digit UTR / UPI Ref. No. from your UPI app.'; }
         catch { inp.focus(); document.getElementById('cnutre').textContent = 'Long-press the box and choose Paste.'; } };
@@ -425,7 +431,7 @@ export async function canteenPage(main) {
   if (!tab) { main.innerHTML = '<div class="card empty"><span class="et">Canteen is not set up for you</span><span>The super admin switches the canteen on and gives each person their canteen job and features.</span></div>'; return; }
   // UPI at the counter: a QR for the exact amount on this screen, then the cashier checks the canteen's UPI app and confirms.
   // ref0 = the UTR the student already sent (shown so it can be matched); the UTR box is optional. Resolves { ref } or null.
-  const upiCheck = (amount, upiId, ref0 = '') => new Promise(done => { const d = document.createElement('dialog'); d.className = 'cn-upid';
+  const upiCheck = (amount, upiId, ref0 = '', orderId = '') => new Promise(done => { const d = document.createElement('dialog'); d.className = 'cn-upid';
     d.innerHTML = `<form method="dialog"><h3>UPI payment · ${rupees(amount)}</h3>${upiId ? `<p class="muted small">Turn the screen to the customer. They scan with any UPI app and pay <b>${rupees(amount)}</b> to ${esc(upiId)}.</p>
       <img alt="UPI QR for ${rupees(amount)}" width="240" height="240" class="cn-upiqr" id="upiimg">` : ''}
       ${ref0 ? `<div class="cn-warn" style="display:block">The student sent UTR <b class="mono">${esc(ref0)}</b>. Find a payment of <b>${rupees(amount)}</b> with this number in the canteen's UPI app.</div>` : ''}
@@ -435,6 +441,12 @@ export async function canteenPage(main) {
     document.body.append(d); d.showModal();
     if (upiId) api(`/canteen/pos/upi.svg?amount=${amount}`, { raw: true }).then(async r => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'QR could not load'); d.querySelector('#upiimg').src = URL.createObjectURL(await r.blob()); })
       .catch(e => { d.querySelector('#upierr').textContent = e.message; });
+    // a UTR already used on another order (any campus) is said at once, and Payment received waits until it is changed or cleared
+    { const inp = d.querySelector('[name=ref]'), yesB = d.querySelector('button[value=yes]'), er = d.querySelector('#upierr'); let tm = 0;
+      const chk = () => { clearTimeout(tm); const v = inp.value.trim().replace(/\s/g, ''); if (!/^[A-Za-z0-9]{6,30}$/.test(v)) { yesB.disabled = false; if (er.dataset.utr) { er.textContent = ''; delete er.dataset.utr; } return; }
+        tm = setTimeout(async () => { try { const r = await api(`/canteen/utr-check?ref=${encodeURIComponent(v)}&order=${encodeURIComponent(orderId)}`); if (inp.value.trim().replace(/\s/g, '') !== v) return;
+          yesB.disabled = r.taken; er.textContent = r.taken ? `UTR ${v} is already used on another order. Check the number in the canteen's UPI app.` : ''; if (r.taken) er.dataset.utr = '1'; else delete er.dataset.utr; } catch { /* checked again on save */ } }, 300); };
+      inp.addEventListener('input', chk); chk(); }
     d.querySelector('form').onsubmit = e => { const yes = e.submitter?.value === 'yes', ref = d.querySelector('[name=ref]').value.trim().replace(/\s/g, '');
       if (yes && ref && !/^[A-Za-z0-9]{6,30}$/.test(ref)) { e.preventDefault(); d.querySelector('#upierr').textContent = 'A UTR is 6 to 30 letters or digits (or leave it empty)'; return; }
       if (yes && !confirm(`Have you seen ${rupees(amount)} arrive in the canteen's UPI app?`)) { e.preventDefault(); return; }
@@ -504,7 +516,7 @@ export async function canteenPage(main) {
       const go = async body => { const r = await api(`/canteen/orders/${b.dataset.id}/${b.dataset.a}`, { method: 'POST', body }); root.dataset.changed = '1'; if (root.close) root.close(); else draw(); return r; };
       if (b.dataset.a === 'accepted' && b.dataset.booked && !confirm('This order has out-of-stock items. Can the kitchen make them? If not, press Cancel and reject the order.')) return;
       let body = {};
-      if (b.dataset.a === 'accepted' && b.dataset.pm === 'upi') { const ok = await upiCheck(+b.dataset.paise, d.upi?.id || '', b.dataset.ref); if (!ok) return; body = { pay_mode: 'upi', upi_ref: ok.ref }; }
+      if (b.dataset.a === 'accepted' && b.dataset.pm === 'upi') { const ok = await upiCheck(+b.dataset.paise, d.upi?.id || '', b.dataset.ref, b.dataset.id); if (!ok) return; body = { pay_mode: 'upi', upi_ref: ok.ref }; }
       else if (b.dataset.a === 'accepted') { if (!confirm(`Did you receive ${b.dataset.amt} in cash? The order goes to the kitchen.`)) return; body = { pay_mode: 'cash' }; }
       if (b.dataset.a !== 'rejected') { b.disabled = true; try { const r = await go(body); if (b.dataset.a === 'accepted') { if (d.print.auto_bill && can.print_bill) await sendPrint('bill', r, d.name, d.print); if (d.print.kot_to !== 'none' && (can.print_bill || can.kitchen)) await sendPrint('kot', r, d.name, d.print); } } catch (e) { toast(e.message); draw(); } return; }
       const reasons = ['Payment not received', 'Item sold out', 'Canteen closing', 'Too many orders right now', 'Not collected', 'Could not deliver'];
