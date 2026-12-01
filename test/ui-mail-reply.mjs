@@ -9,7 +9,7 @@ import pg from 'pg';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url))), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-mload-'));
 const BASE = process.env.TEST_DATABASE_URL || 'postgres://postgres:pg@localhost/postgres', DB = 'onedesk_mload', DB_URL = BASE.replace(/\/[^/]*$/, '/' + DB);
-const N = 0 /* no burst here: one mail at a time, replied from the screen */, PORT = 4391, API = `http://localhost:${PORT}/api`, GRAPH_MS = +(process.env.GRAPH_MS || 120), AI_MS = +(process.env.AI_MS || 700);
+const PORT = 4391, API = `http://localhost:${PORT}/api`, GRAPH_MS = +(process.env.GRAPH_MS || 120), AI_MS = +(process.env.AI_MS || 700);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failed = 0; const ok = (name, c, d = '') => { if (!c) failed++; console.log(`${c ? '  ✓' : '  ✗'} ${name}${c ? '' : ' — ' + d}`); };
 
@@ -59,7 +59,6 @@ const api = async (p, o = {}) => { const t0 = performance.now(); let r, j;
   catch (e) { bad.push(`${p}: network ${e.message}`); return { status: 0 }; }
   lat.push(performance.now() - t0); if (r.status >= 500) bad.push(`${p} ${r.status} ${j.error?.message}`); return { status: r.status, data: j.data, error: j.error }; };
 const must = async (p, o) => { const r = await api(p, o); if (r.status >= 400) throw new Error(`${p} ${r.status} ${r.error?.message}`); return r.data; };
-const pool = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) { const k = i++; await fn(list[k], k); } })); };
 const login = async (e, p) => { const t = (await must('/auth/login', { method: 'POST', body: { email: e, password: p } })).token; await db.query('UPDATE users SET must_change_pw=0 WHERE lower(email)=lower($1)', [e]); return t; };
 
 // ---- a campus with three mailboxes, three nodal officers each, an escalation officer, the AI ----

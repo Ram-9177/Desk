@@ -436,7 +436,7 @@ export function leads(d) {
   // every lead in the period as a spreadsheet
   S.get('/leads.csv', async (req, res, next) => { try { const a = await need(req), tn = a.tenant, r = range(tn, req.query, 90);
     const rows = await all(`SELECT * FROM leads WHERE tenant_id=? AND created_at>=? AND created_at<?${a.admin ? '' : ' AND assigned_to=?'} ORDER BY lead_no`, tn.id, r.start, r.end, ...(a.admin ? [] : [req.user.id]));
-    const names = await namesOf(rows.map(x => x.assigned_to)), tz = tn.timezone || 'Asia/Kolkata';
+    const tz = tn.timezone || 'Asia/Kolkata';
     const q = v => { const s = String(v ?? ''); return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; };
     const ist = iso => iso ? new Date(iso).toLocaleString('en-IN', { timeZone: tz }) : '';
     const head = ['Lead', 'Received', 'Name', 'Phone', 'Course', 'City', 'Email', 'Source', 'Status', 'Tele-caller', 'Calls', 'First call', 'Last call', 'Next call', 'Closed', 'Reason', 'First message', 'Other answers'];

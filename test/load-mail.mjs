@@ -97,7 +97,7 @@ console.log(`notifications accepted in ${Date.now() - T0} ms`);
 
 // ---- officers at work while mail keeps arriving: each takes mail and replies (a third close it) ----
 let working = true; const replied = new Set(), claimFights = { won: 0, lost: 0 };
-const officer = async (o, box) => { while (working) { const mw = await api('/maildesk/my-work', { token: o.token }); const open = (mw.data || []).filter(t => !replied.has(t.ref));
+const officer = async o => { while (working) { const mw = await api('/maildesk/my-work', { token: o.token }); const open = (mw.data || []).filter(t => !replied.has(t.ref));
   for (const t of open.slice(0, 3)) { const c = await api(`/maildesk/threads/${t.ref}/claim`, { token: o.token, method: 'POST', body: {} });
     if (c.status === 409) { claimFights.lost++; continue; } if (c.status >= 400) continue; claimFights.won++;
     if (replied.has(t.ref)) continue; replied.add(t.ref);

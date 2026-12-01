@@ -1,7 +1,7 @@
-import { CAMPUS_FEATURES, campusOff, campusOn, canUse, ADMIN_FEATURES, featuresOff, allowedTargets, STATUS_WORDS, PRIORITIES, REQUESTOR_TYPES, WHO_FIELDS, otherOf, MAX_FILES, FIELD_TYPES, FORM_TYPES, DEFAULT_LISTS, builtinFields, fieldsOf, hasLocation, hasStudent, isGeneral, STATUSES, STATUS_INFO, ACTIVE, isFood, MEALS, MEAL_NAMES, MEAL_COLORS, FOOD_CHIPS, FOOD_CATEGORIES, CATEGORY_CHIPS, mealAt, isEmail } from './shared.js';
+import { CAMPUS_FEATURES, campusOff, campusOn, canUse, ADMIN_FEATURES, featuresOff, allowedTargets, STATUS_WORDS, PRIORITIES, REQUESTOR_TYPES, WHO_FIELDS, otherOf, MAX_FILES, FIELD_TYPES, FORM_TYPES, DEFAULT_LISTS, builtinFields, fieldsOf, hasStudent, isGeneral, STATUSES, STATUS_INFO, ACTIVE, isFood, MEAL_NAMES, FOOD_CATEGORIES, mealAt, isEmail } from './shared.js';
 import { initCanteen, canteenCard, studentCanteen, canteenPage } from './canteen.js';
 import { initLeads, leadsPage } from './leads.js';
-import { installBtnHtml, iosHintHtml, mountGuide, stickyInstall, canInstall } from './install.js';
+import { iosHintHtml, mountGuide, stickyInstall, canInstall } from './install.js';
 
 const $ = s => document.querySelector(s), app = $('#app');
 // Mail desk screens: loaded only for people with a mail role, and only when the campus has the Mail desk on (Tenants → Features)
@@ -33,7 +33,6 @@ const avatar = (name, size = 36, variant = 'neutral') => `<span class="av av-${s
 // EmptyState: a 600 title and one grey line
 const emptyState = (title, line = '') => `<div class="empty"><span class="et">${title}</span>${line ? `<span>${line}</span>` : ''}</div>`;
 const cap = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
-const ppill = p => priorityTag(p, true);
 const I = (n, s = 20) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${{
   home: '<path d="M3 11l9-8 9 8v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"/>', tasks: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-6M22 20H2"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
@@ -62,7 +61,6 @@ const I = (n, s = 20) => `<svg aria-hidden="true" width="${s}" height="${s}" vie
 }[n]}</svg>`;
 const ICONS = ['wifi', 'bolt', 'bed', 'bus', 'tool', 'drop', 'book', 'cash', 'grid'];
 const BLOCK_FIELDS = ['progress', 'ticket_details', 'timeline', 'guide'];
-const ACT_ICON = { hold: 'pause', open: 'play', in_progress: 'play', closed: 'check', rejected: 'xmark' };
 const fmtLeft = m => { m = Math.abs(Math.round(m)); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? (m % 60) + 'm' : ''}`.trim() : `${m}m`; };
 // Fair Score: everyone compared with their own team (pace, on time, done right, load), 0–100
 const FAIR_PARTS = [['pace', 'Pace'], ['on_time', 'On time'], ['done_right', 'Done right'], ['load', 'Load']];
@@ -70,7 +68,7 @@ const fairChips = x => FAIR_PARTS.map(([k, l]) => `<span class="fchip2" title="$
 const fairBoard = (f, team = '') => { const all_ = f.rows.filter(x => !team || x.team_id === team), ranked = all_.filter(x => x.eligible), low = all_.filter(x => !x.eligible), teams = [...new Map(f.rows.filter(x => x.team_id).map(x => [x.team_id, x.team])).entries()];
   return `<div class="fb-h"><div><b>Fair Score ranking</b><div class="muted small">Last ${f.cfg.window_days} days · each person compared with their own team · ranked from ${f.cfg.min_tickets} closed tickets</div></div>
     ${teams.length > 1 ? `<select class="fb-team" aria-label="Team"><option value="">Whole campus</option>${teams.map(([id, n]) => `<option value="${esc(id)}" ${id === team ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}</div>
-    ${ranked.map((x, i) => `<div class="brow fbrow"><span class="rank r${x.rank}">${['🥇', '🥈', '🥉'][x.rank - 1] || x.rank}</span><div class="fb-n"><b>${esc(x.name)}</b><div class="muted small">${esc(x.team)} · ${x.tickets} closed · ${x.hours} work-h</div><div class="fb-c">${fairChips(x)}</div></div>
+    ${ranked.map(x => `<div class="brow fbrow"><span class="rank r${x.rank}">${['🥇', '🥈', '🥉'][x.rank - 1] || x.rank}</span><div class="fb-n"><b>${esc(x.name)}</b><div class="muted small">${esc(x.team)} · ${x.tickets} closed · ${x.hours} work-h</div><div class="fb-c">${fairChips(x)}</div></div>
       <b class="fb-s">${x.score.toFixed(1)}</b></div>`).join('') || '<p class="muted small" style="margin:10px 0 0">Nobody has enough closed tickets yet in this period.</p>'}
     ${low.length ? `<div class="fb-low muted small">Not enough tickets yet: ${low.map(x => `${esc(x.name)} (${x.tickets} of ${f.cfg.min_tickets})`).join(' · ')}</div>` : ''}`; };
 // Departments ranked against each other: the same four parts and weights as people (pace against the team's own SLA target).
@@ -465,7 +463,7 @@ async function foodScreens(slug, tenant, svc, flow) {
 }
 
 function raiseForm(slug, tenant, svc, related, kind = 'issue') {
-  const sugK = kind === 'suggestion', dq = /[?&]direct=1/.test(location.hash) ? 'direct=1&' : '', base = `#/d/${slug}/raise/${encodeURIComponent(svc.code)}`, back = `#/d/${slug}/raise`;
+  const sugK = kind === 'suggestion', back = `#/d/${slug}/raise`;
   const idem = crypto.randomUUID();
   app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="${back}" aria-label="Back">${I('back')}</a>
     <h1>${esc(svc.name)}</h1><span class="chip c0">${I(svcIcon(svc), 22)}</span></div>
@@ -790,7 +788,7 @@ const ticketFlags = r => `${r.kind === 'suggestion' ? `<span class="pill sugg">$
 const ticketPeople = r => `${esc(r.requestor)}${r.affected_count > 1 ? ` + ${r.affected_count - 1} more` : ''}${r.requestor_type && r.requestor_type !== 'student' ? ' ' + rtBadge(r.requestor_type) : ''}`;
 // One ticket as a card: one link to the ticket (phones, and the short lists on other screens)
 // on "All my campuses" a ticket shows its campus, and opening it switches to that campus (?c=)
-const allCamps = () => S.campusAll && S.multi, tLink = r => `#/c/t/${r.id}${S.multi && r.tenant_id && r.tenant_id !== S.tenant ? `?c=${r.tenant_id}` : ''}`;
+const tLink = r => `#/c/t/${r.id}${S.multi && r.tenant_id && r.tenant_id !== S.tenant ? `?c=${r.tenant_id}` : ''}`;
 const campBadge = r => S.multi && r.campus_code ? `<span class="campb">${esc(r.campus_code)}</span>` : ''; // anyone working on several campuses always sees whose ticket it is
 function ticketCard(r) {
   const w = ticketWhen(r);
@@ -1213,7 +1211,6 @@ async function services(main) {
     return `<b style="display:block;margin-top:20px">SLA for this team</b><div class="muted small">Working hours to close, by priority. Leave a box empty to use ${par ? `${esc(par.name)}'s (then the campus default)` : 'the campus default'}. Set on <a href="#/c/sla">SLA &amp; points</a>.</div>
       <div class="row slarow">${PRIORITIES.slice().reverse().map(p => `<div><label style="text-transform:capitalize">${p}</label><input type="number" min="1" step="1" inputmode="numeric" name="sla_${p}" value="${s.sla?.[p] || ''}" placeholder="${(par?.sla?.[p]) || campusSla[p] || ''} h"></div>`).join('')}</div>`; };
   const eligible = users.filter(u => u.is_active);
-  const provSel = (name, val) => `<select name="${name}"><option value="">— None —</option>${eligible.map(u => `<option value="${u.id}" ${u.id === val ? 'selected' : ''}>${esc(u.name)}${u.role === 'tenant_admin' ? ' (admin)' : ''}</option>`).join('')}</select>`;
   const iconPick = cur => `<div class="iconpick">${ICONS.map((ic, i) => `<label><input type="radio" name="icon" value="${ic}" ${ic === cur ? 'checked' : ''}><span class="chip c${i % 5}">${I(ic, 20)}</span></label>`).join('')}</div>`;
   const fields = (s = {}) => `<label>Service name</label><input name="name" required value="${esc(s.name || '')}" placeholder="e.g. Plumbing">
     ${s.id ? '' : '<label>Code <small>(2–12 letters or digits, no spaces; used in QR links)</small></label><input name="code" required maxlength="12" pattern="[A-Za-z0-9\\-]{2,12}" title="2–12 letters or digits, no spaces" placeholder="e.g. ADM" style="text-transform:uppercase">'}
@@ -1609,7 +1606,7 @@ async function slaPage(main) {
   wireFairBoard($('#lb2'), fair); $('#db2').innerHTML = deptBoard(fair);
   $('#dpick').onchange = e => { sessionStorage.setItem('slaDept', e.target.value); slaPage(main); };
   const ff = $('#ff'), fsum = () => { const w = FAIR_PARTS.map(([k]) => +ff['w_' + k].value || 0), t = w.reduce((x, y) => x + y, 0);
-    $('#fsum').textContent = `Fair Score = (${FAIR_PARTS.map(([k, l], i) => `${w[i]} × ${l}`).join(' + ')}) ÷ ${t || 1}`; };
+    $('#fsum').textContent = `Fair Score = (${FAIR_PARTS.map(([, l], i) => `${w[i]} × ${l}`).join(' + ')}) ÷ ${t || 1}`; };
   ff.querySelectorAll('input').forEach(x => x.oninput = fsum); fsum();
   ff.onsubmit = async e => { e.preventDefault(); $('#ferr2').textContent = '';
     try { await api('/fair', { method: 'PUT', body: { weights: Object.fromEntries(FAIR_PARTS.map(([k]) => [k, ff['w_' + k].value])), min_tickets: ff.min_tickets.value, window_days: ff.window_days.value, baseline_days: ff.baseline_days.value } });
@@ -1884,7 +1881,7 @@ async function foodPage(main, { admin }) {
   const span = () => st.range === 'day' ? [today, today] : st.range === 'week' ? [back(6), today] : st.range === 'month' ? [back(29), today] : [st.from || back(6), st.to || today];
   const draw = async () => {
     const [from, to] = span(), qs = new URLSearchParams({ from, to, ...(st.location ? { location: st.location } : {}) }).toString();
-    const d = await api('/food/dashboard?' + qs), t = d.today, pr = d.period, ML = d.meals, mName = k => ML.find(m => m.key === k)?.name || k, good = new Set(d.good_chips || []);
+    const d = await api('/food/dashboard?' + qs), pr = d.period, ML = d.meals, mName = k => ML.find(m => m.key === k)?.name || k, good = new Set(d.good_chips || []);
     // a mess or meal remembered from before that this campus does not have (any more) is dropped
     if (st.location && !d.locations.some(l => l.id === st.location)) { delete st.location; save(); return draw(); }
     if (st.meal && !ML.some(m => m.key === st.meal)) { delete st.meal; save(); }

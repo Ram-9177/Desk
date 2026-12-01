@@ -121,7 +121,7 @@ const dayBars = days => { const m = Math.max(1, ...days.map(d => d.received)), w
     <line x1="0" y1="110.5" x2="${days.length * (w + 2)}" y2="110.5" stroke="#D0D5DD"/></svg><div class="ld-dx muted small"><span>${days[0]?.day || ''}</span><span>${days[days.length - 1]?.day || ''}</span></div></div>`; };
 
 // ================= the page =================
-export async function leadsPage(main, { admin }) {
+export async function leadsPage(main) {
   clearInterval(timer);
   const tid = localStorage.getItem('tid') || ''; if (stateFor !== tid) { stateFor = tid; seenIds = null; filt = { q: '', status: 'open', source: '', caller: '' }; }
   const { I, esc, api, toast } = H, acc = await api('/leads/access'), hash = '#/c/leads';

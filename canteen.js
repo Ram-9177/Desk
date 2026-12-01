@@ -757,7 +757,7 @@ export function canteen(d) {
   S.put('/canteen/name', wrap(async req => { const a = await needCan(req, 'settings_name');
     const name = str(req.body.name, 60); if (name && name.length < 2) throw bad('The name is too short');
     await run('UPDATE tenants SET canteen_name=? WHERE id=?', name || null, req.tenantId); return { name: canteenName({ ...a.tenant, canteen_name: name || null }) }; }));
-  S.put('/canteen/hours', wrap(async req => { const a = await needCan(req, 'settings_hours');
+  S.put('/canteen/hours', wrap(async req => { await needCan(req, 'settings_hours');
     const b = req.body; if (b.clear) { await run('UPDATE tenants SET canteen_hours=NULL WHERE id=?', req.tenantId); return { hours: null }; }
     if (!HM.test(b.open || '') || !HM.test(b.close || '')) throw bad('Enter opening and closing times');
     if (toMin(b.close) <= toMin(b.open)) throw bad('Closing time must be after opening time');
@@ -766,7 +766,7 @@ export function canteen(d) {
     const h = { open: b.open, close: b.close, days, last_order_min: last };
     await run('UPDATE tenants SET canteen_hours=? WHERE id=?', JSON.stringify(h), req.tenantId); return { hours: h }; }));
   // payments and delivery (same people as the name and timings)
-  S.put('/canteen/payments', wrap(async req => { const a = await needCan(req, 'settings_payments');
+  S.put('/canteen/payments', wrap(async req => { await needCan(req, 'settings_payments');
     const b = req.body, p = { cash: !!b.cash, upi_id: str(b.upi_id, 100), upi_name: str(b.upi_name, 60), delivery: !!b.delivery,
       delivery_fee: Number(b.delivery_fee) || 0, delivery_note: str(b.delivery_note, 120), pay_window_min: Math.floor(Number(b.pay_window_min) || 20),
       delivery_blocks: [...new Set((Array.isArray(b.delivery_blocks) ? b.delivery_blocks : String(b.delivery_blocks || '').split('\n')).map(x => str(x, 60)).filter(Boolean))].slice(0, 100),
@@ -1184,7 +1184,7 @@ export function canteen(d) {
     const dest = to ? await one('SELECT id, name FROM canteen_inv_categories WHERE id=? AND tenant_id=? AND id<>?', String(to), req.tenantId, c.id) : null; if (to && !dest) throw bad('Pick another category to move the items to');
     await tx(async () => { await run('UPDATE canteen_inv_items SET category_id=?, category=?, updated_at=? WHERE category_id=?', dest?.id ?? null, dest?.name ?? null, now(), c.id); await run('DELETE FROM canteen_inv_categories WHERE id=?', c.id); });
     return { moved: n, to: dest?.name ?? null }; }));
-  S.post('/canteen/inventory', wrap(async req => { const a = await needCan(req, 'inv_items'), f = await invFields(req, req.body, false), qty = num(req.body.qty ?? 0, 'opening stock');
+  S.post('/canteen/inventory', wrap(async req => { await needCan(req, 'inv_items'); const f = await invFields(req, req.body, false), qty = num(req.body.qty ?? 0, 'opening stock');
     if ((await one('SELECT count(*) n FROM canteen_inv_items WHERE tenant_id=?', req.tenantId)).n >= 1000) throw bad('Up to 1000 stock items');
     if (await one('SELECT 1 FROM canteen_inv_items WHERE tenant_id=? AND lower(name)=lower(?) AND active=1', req.tenantId, f.name)) throw bad('That item is already in the inventory');
     const id = uid(), t = now(); await run(`INSERT INTO canteen_inv_items (id, tenant_id, name, unit, category, category_id, qty, min_qty, cost_paise, active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,1,?,?)`,

@@ -6,7 +6,6 @@ let H; // { api, esc, toast, I, dlg, app }
 export const initCanteen = h => { H = h; };
 const rupees = p => '₹' + (p / 100).toFixed(p % 100 ? 2 : 0);
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const STEPS = [['placed', 'Placed'], ['accepted', 'Preparing'], ['ready', 'Ready'], ['collected', 'Collected']];
 let timer = null, S_find = '', kotSeen = null, posCart = {}, posLast = null, openDone = false, posCat = 'all', invQ = '', invCat = '', invLow = false;
 const every = (ms, fn, hash) => { clearInterval(timer); timer = setInterval(() => { if (location.hash.split('?')[0] !== hash) return clearInterval(timer); if (!document.hidden) fn(); }, ms); };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -353,7 +352,7 @@ async function orderPage(slug, id, key) {
         ${o.status === 'accepted' ? `<p class="cn-eta">${o.ahead ? `${o.ahead} order${o.ahead === 1 ? '' : 's'} ahead of you` : 'You are next'}${o.wait_min ? ` · usually about ${o.wait_min} min` : ''}</p>` : ''}
         ${end && o.reject_reason ? `<p class="err">${o.status === 'cancelled' ? '' : 'Reason: '}${esc(o.reject_reason)}</p>` : ''}${o.status === 'rejected' && ['paid', 'claimed'].includes(o.pay_status) ? '<p>If you paid, collect your refund at the counter with this token.</p>' : ''}</div>
       ${payBox}${o.check ? liveReceipt(o) : ''}
-      ${end ? '' : `<ol class="cn-steps">${steps.map(([k, l], i) => `<li class="${i < rank ? 'done' : i === Math.floor(rank) || (o.status === 'placed' && i === 0) ? 'now' : ''}"><i></i>${l}</li>`).join('')}</ol>`}
+      ${end ? '' : `<ol class="cn-steps">${steps.map(([, l], i) => `<li class="${i < rank ? 'done' : i === Math.floor(rank) || (o.status === 'placed' && i === 0) ? 'now' : ''}"><i></i>${l}</li>`).join('')}</ol>`}
       <div class="card cn-list">${o.items.map(it => `<div class="cn-item"><span class="cn-in">${thumb(it.img, 'sm')}<span>${it.qty} × ${esc(it.name)}</span></span><b>${rupees(it.qty * it.price_paise)}</b></div>`).join('')}
         ${o.delivery_fee_paise ? `<div class="cn-item"><span>Delivery</span><b>${rupees(o.delivery_fee_paise)}</b></div>` : ''}
         <div class="cn-item cn-tot"><b>Total${o.pay_status === 'paid' ? ' · paid' : ''}</b><b>${o.total}</b></div>${o.note ? `<div class="muted small" style="padding-top:8px">Note: ${esc(o.note)}</div>` : ''}</div>
@@ -408,7 +407,7 @@ async function minePage(slug) {
 
 // ================= canteen desk =================
 let stateFor = null;
-export async function canteenPage(main, { sa }) {
+export async function canteenPage(main) {
   document.body.classList.add('cn-page'); // canteen-only sizing (style.css); the shell resets body classes on the next page
   clearInterval(timer); // a poller from another campus or screen stops here
   const tid = localStorage.getItem('tid') || ''; if (stateFor !== tid) { stateFor = tid; posCart = {}; posLast = null; kotSeen = null; S_find = ''; openDone = false; posCat = 'all'; invQ = ''; invCat = ''; invLow = false; }
@@ -797,8 +796,7 @@ export async function canteenPage(main, { sa }) {
   }
 
   async function report() {
-    const rr = ls.get('canteen-range', 'week'), today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    const back = n => { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+    const rr = ls.get('canteen-range', 'week');
     const r = await api(`/canteen/report?range=${rr === 'day' ? 'day' : rr === 'month' ? 'month' : 'week'}`), from = r.from, to_ = r.to;
     const invR = await api(`/canteen/inventory/report?range=${rr === 'day' ? 'day' : rr === 'month' ? 'month' : 'week'}`).catch(() => null); // owners and managers see the inventory too
     const max = Math.max(1, ...r.days.map(x => x.paise));
@@ -955,11 +953,11 @@ export async function canteenPage(main, { sa }) {
       const go = async (fn, okMsg) => { try { await fn(); if (okMsg) toast(okMsg); await again(); } catch (e) { toast(e.message); } };
       d.querySelector('#caddb').onclick = () => { const n = d.querySelector('#cnew').value.trim(); if (!n) return toast('Type a name'); go(() => api('/canteen/inventory/categories', { method: 'POST', body: { name: n } }), `${n} added`); };
       d.querySelector('#cnew').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); d.querySelector('#caddb').click(); } };
-      d.querySelectorAll('[data-cid]').forEach(r => { const id = r.dataset.cid, c = cats.find(x => x.id === id), nm = r.querySelector('[data-cname]');
+      d.querySelectorAll('[data-cid]').forEach(r => { const id = r.dataset.cid, c = cats.find(x => x.id === id);
         r.querySelector('[data-cup]').onclick = () => go(() => api('/canteen/inventory/categories/' + id, { method: 'PATCH', body: { move: 'up' } }));
         r.querySelector('[data-cdown]').onclick = () => go(() => api('/canteen/inventory/categories/' + id, { method: 'PATCH', body: { move: 'down' } }));
         r.querySelector('[data-cdel]').onclick = () => { if (!c.items) { if (confirm(`Delete the category ${c.name}?`)) go(() => api('/canteen/inventory/categories/' + id, { method: 'DELETE', body: {} }), 'Category deleted'); return; }
-          const others = cats.filter(x => x.id !== id), dd = dlg(`<h3>Delete ${esc(c.name)}</h3><p>${c.items} stock item${c.items === 1 ? ' is' : 's are'} in it. Move ${c.items === 1 ? 'it' : 'them'} to:</p>
+          const others = cats.filter(x => x.id !== id); dlg(`<h3>Delete ${esc(c.name)}</h3><p>${c.items} stock item${c.items === 1 ? ' is' : 's are'} in it. Move ${c.items === 1 ? 'it' : 'them'} to:</p>
             <select name="to"><option value="">No category</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>`, async f => {
               const r2 = await api('/canteen/inventory/categories/' + id, { method: 'DELETE', body: { move_to: f.to.value } }); toast(`${c.name} deleted · ${r2.moved} moved to ${r2.to || 'No category'}`); await again(); }); }; }); });
     // ---- downloads: the stock list and the history (CSV), the template with dropdowns (Excel) and the sample (CSV) ----

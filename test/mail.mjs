@@ -118,7 +118,7 @@ const stub = http.createServer((req, res) => { let b = ''; req.on('data', c => b
   G.calls.push(`${req.method} ${u.pathname}`);
   const up = /^\/upload\/(\d+)$/.exec(u.pathname);
   if (up) { const ses = G.sessions[up[1]]; if (!ses) return send(404, {}); if (req.method === 'DELETE') { delete G.sessions[up[1]]; res.writeHead(204); return res.end(); }
-    const [, a, z, total] = /bytes (\d+)-(\d+)\/(\d+)/.exec(req.headers['content-range']); ses.body += b; ses.pieces++;
+    const [, , z, total] = /bytes (\d+)-(\d+)\/(\d+)/.exec(req.headers['content-range']); ses.body += b; ses.pieces++;
     if (Number(z) + 1 < Number(total)) return send(202, { nextExpectedRanges: [`${Number(z) + 1}-`] });
     const id = 'f' + (G.fileSeq = (G.fileSeq || 0) + 1); G.drive.files[id] = { path: ses.path, body: ses.body, type: 'application/octet-stream', size: Number(total), pieces: ses.pieces }; delete G.sessions[up[1]];
     return send(201, { id, size: Number(total) }); }

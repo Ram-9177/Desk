@@ -230,7 +230,6 @@ try {
   check('floor must be one of the campus list', r.status === 400, r.error?.message);
   r = await raise('alpha', { ...elecBody('Ria', 'r1@example.com'), idempotency_key: 'idem-1', files: [{ name: 'fan.png', type: 'image/png', source: 'camera', data: PNG }] });
   check('ticket 0001 raised with a camera photo', r.status === 200 && r.data.ticket_no === '0001', JSON.stringify(r.error || r.data));
-  const t1 = r.data;
   r = await raise('alpha', { ...elecBody('Ria', 'r1@example.com'), idempotency_key: 'idem-1' });
   check('double submit returns the same ticket', r.data?.ticket_no === '0001');
   r = await raise('alpha', { ...elecBody('Bad', 'r9@example.com'), files: [{ name: 'notes.txt', type: 'text/plain', data: 'data:text/plain;base64,aGk=' }] });
@@ -1255,7 +1254,6 @@ try {
 
   sec('Morning brief: whole campus for admins, own team for providers');
   { const tid = (await q("SELECT id FROM tenants WHERE slug='alpha'"))[0].id, pav = (await q("SELECT id, email FROM users WHERE email='pavan@example.com'"))[0];
-  const before = (await q("SELECT count(*)::int n FROM notifications WHERE template_key IN ('digest','digest_admin')"))[0].n;
   await fails('a provider can’t send it', '/digest/send', { token: T.pavan, method: 'POST' }, 403);
   const r = await ok('admin sends this campus’s morning brief now', '/digest/send', { token: T.asha, method: 'POST' });
   const mails = await q("SELECT recipient, template_key, subject, body FROM notifications WHERE template_key IN ('digest','digest_admin') ORDER BY created_at DESC LIMIT ?", r.sent);
@@ -2521,7 +2519,7 @@ try {
   const xrd = await ok('a walk-in sale for counter-only work', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }] } });
   await ok('counter staff can mark it ready themselves (no kitchen screen needed)', `/canteen/orders/${xrd.id}/ready`, { token: T.kavya, method: 'POST' });
   await ok('…and hand it over', `/canteen/orders/${xrd.id}/collected`, { token: T.kavya, method: 'POST' });
-  const xpu = await ok('a UPI sale at the counter with its reference', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: dosa.id, qty: 1 }], pay_mode: 'upi', upi_ref: 'CTR998877' } });
+  await ok('a UPI sale at the counter with its reference', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: dosa.id, qty: 1 }], pay_mode: 'upi', upi_ref: 'CTR998877' } });
   await fails('the same UPI reference cannot be used again', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: dosa.id, qty: 1 }], pay_mode: 'upi', upi_ref: 'ctr998877' } }, 400, 'already used');
   const xpr1 = await ok('the bill prints (first copy)', `/canteen/orders/${xps.id}/printed`, { token: T.kavya, method: 'POST', body: { kind: 'bill' } });
   const xpr2 = await ok('…a reprint', `/canteen/orders/${xps.id}/printed`, { token: T.kavya, method: 'POST', body: { kind: 'bill' } });
@@ -3310,7 +3308,7 @@ try {
   check("Pavan (in a ticket team, not a tele-caller) has no Leads", (await api('/leads/access', { token: T.pavan })).data.use === false);
   const mine = (await ok("Ravi's To call list", '/leads?view=tocall', { token: T.ravi })).rows, theirs = (await api('/leads?view=tocall', { token: T.uma })).data.rows;
   check('…only his own leads; Uma has hers; none is on both lists', mine.length >= 1 && mine.every(l => l.assigned_to === ravi.id) && theirs.every(l => l.assigned_to === uma.id) && !mine.some(l => theirs.find(x => x.id === l.id)));
-  const ul = theirs[0], rl = mine[0];
+  const ul = theirs[0];
   await fails("a tele-caller cannot open another tele-caller's lead", '/leads/' + ul.id, { token: T.ravi }, 403);
   const sita = (await q("SELECT id, assigned_to FROM leads WHERE lead_no=1"))[0], sitaTok = sita.assigned_to === ravi.id ? T.ravi : T.uma, sitaOther = sita.assigned_to === ravi.id ? T.uma : T.ravi;
   const det = await ok('the tele-caller opens Sita\'s lead', '/leads/' + sita.id, { token: sitaTok });
