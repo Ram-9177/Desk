@@ -171,6 +171,43 @@ try {
   await fails('…and now nobody can use that one, not even at the HYD counter', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], pay_mode: 'upi', upi_ref: '412345678904', service: 'takeaway' } }, 400, 'already');
   check('the database itself refuses a second order with the same UTR on any campus', await q(`INSERT INTO canteen_orders (id, tenant_id, day, token_no, view_key, email, name, items, total_paise, status, created_at, upi_ref)
     VALUES ('dup-x', ?, ?, 902, 'vk2', '', 'X', '[]', 0, 'placed', ?, '412345678904')`, hyd.id, day, T0).then(() => false, e => e.code === '23505'));
+
+  sec('4. Combos');
+  const posMenu = async () => { const m = await ok('the counter menu', '/canteen/pos', H); return [...m.categories.flatMap(c => c.items), ...m.uncategorised]; };
+  const combo = await ok('combo Tea & Biryani at ₹100', '/canteen/combos', { ...H, method: 'POST', body: { name: 'Tea & Biryani', price: '100', category_id: catBir.id, emoji: '🍱', parts: [{ item_id: tea.id, qty: 1 }, { item_id: bir.id, qty: 1 }] } });
+  let cm = (await posMenu()).find(i => i.id === combo?.id);
+  check('…on the menu as a combo with its parts, saving ₹5', cm?.is_combo && cm.parts.map(p => `${p.qty} ${p.name}`).join() === '1 Tea,1 Veg biryani' && cm.saves_paise === 500 && cm.emoji === '🍱', JSON.stringify(cm));
+  await fails('a combo needs its parts', '/canteen/combos', { ...H, method: 'POST', body: { name: 'Empty', price: '10', parts: [] } }, 400);
+  await fails('…a combo cannot be a part of a combo', '/canteen/combos', { ...H, method: 'POST', body: { name: 'Mega', price: '150', parts: [{ item_id: combo.id, qty: 1 }, { item_id: tea.id, qty: 1 }] } }, 400);
+  await fails('…nor an item of another campus', '/canteen/combos', { ...H, method: 'POST', body: { name: 'Odd', price: '20', parts: [{ item_id: cTea.id, qty: 1 }] } }, 400);
+  await fails('…a combo takes no deal', `/canteen/items/${combo.id}`, { ...H, method: 'PATCH', body: { deal_pct: 10, deal_kind: 'discount' } }, 400, 'combo');
+  const nA5 = A.got.length, nB5 = B.got.length;
+  const oc = await ok('the combo sold at the counter', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: combo.id, qty: 2 }], pay_mode: 'cash', service: 'takeaway' } });
+  check('…the bill has the combo at ₹100 each', oc?.total_paise === 20000 && oc.items[0].parts?.length === 2, JSON.stringify(oc?.items));
+  await waitFor(() => A.got.length > nA5 && B.got.length > nB5);
+  check('…Tea printer: the combo\'s tea', A.text().slice(nA5).some(t => t.includes('2 x Tea (Tea & Biryani)')), A.text().slice(nA5).join('|'));
+  check('…Biryani printer: the combo\'s biryani', B.text().slice(nB5).some(t => t.includes('2 x Veg biryani (Tea & Biryani)')), B.text().slice(nB5).join('|'));
+  // stock: a combo takes its parts' recipes
+  const milk = await ok('stock item Milk', '/canteen/inventory', { ...H, method: 'POST', body: { name: 'Milk', unit: 'litre', qty: 10 } });
+  await ok('Tea takes 0.1 litre milk', `/canteen/items/${tea.id}/recipe`, { ...H, method: 'PUT', body: { lines: [{ inv_id: milk.id, qty: 0.1 }] } });
+  await ok('one more combo sold', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: combo.id, qty: 1 }], pay_mode: 'cash', service: 'takeaway' } });
+  check('…its tea\'s milk left the store', Math.abs((await q('SELECT qty FROM canteen_inv_items WHERE id=?', milk.id))[0].qty - 9.9) < 1e-6);
+  // sold out with a part
+  await ok('Veg biryani sold out', `/canteen/items/${bir.id}/stock`, { ...H, method: 'POST', body: { sold_out: true } });
+  check('…the combo is sold out too', (await posMenu()).find(i => i.id === combo.id)?.sold_out);
+  await fails('…and the counter cannot sell it', '/canteen/pos', { ...H, method: 'POST', body: { items: [{ id: combo.id, qty: 1 }], pay_mode: 'cash', service: 'takeaway' } }, 400, 'sold out');
+  await ok('Veg biryani back', `/canteen/items/${bir.id}/stock`, { ...H, method: 'POST', body: { sold_out: false } });
+  await ok('Tea taken off the menu', `/canteen/items/${tea.id}`, { ...H, method: 'PATCH', body: { active: false } });
+  check('…a combo with a part off the menu is sold out', (await posMenu()).find(i => i.id === combo.id)?.sold_out);
+  await ok('Tea back on the menu', `/canteen/items/${tea.id}`, { ...H, method: 'PATCH', body: { active: true } });
+  // deals
+  await ok('sale on everything, 20%', '/canteen/deals/all', { ...H, method: 'POST', body: { pct: 20, minutes: 30, kind: 'eod' } });
+  cm = (await posMenu()).find(i => i.id === combo.id);
+  check('…the combo keeps its own price, and its saving counts the parts\' sale prices', cm.price_now === 10000 && !cm.deal && !cm.saves_paise, JSON.stringify(cm));
+  await ok('end every deal', '/canteen/deals', { ...H, method: 'DELETE' });
+  await ok('change the combo: 2 teas', `/canteen/combos/${combo.id}`, { ...H, method: 'PATCH', body: { price: '110', parts: [{ item_id: tea.id, qty: 2 }, { item_id: bir.id, qty: 1 }] } });
+  cm = (await posMenu()).find(i => i.id === combo.id);
+  check('…new parts and price (saves ₹10)', cm.parts.find(p => p.id === tea.id)?.qty === 2 && cm.price_paise === 11000 && cm.saves_paise === 1000, JSON.stringify(cm));
 } catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
 finally {
   await stopAgents(); await stop(); await A.off().catch(() => {}); await B.off().catch(() => {});

@@ -123,6 +123,10 @@ CREATE TABLE IF NOT EXISTS canteen_sections (id TEXT PRIMARY KEY, tenant_id TEXT
   paper TEXT DEFAULT '80', is_default INT DEFAULT 0, active INT DEFAULT 1, sort_order INT DEFAULT 0, last_status TEXT, last_error TEXT, last_at TEXT, created_at TEXT);
 CREATE INDEX IF NOT EXISTS csec_t ON canteen_sections(tenant_id);
 ALTER TABLE canteen_categories ADD COLUMN IF NOT EXISTS section_id TEXT;
+-- combos: an item (is_combo) made of other items, at its own price; sold out when a part is, printed and taken from stock as its parts
+ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS is_combo INT DEFAULT 0;
+CREATE TABLE IF NOT EXISTS canteen_combo_parts (combo_id TEXT NOT NULL REFERENCES canteen_items(id) ON DELETE CASCADE, item_id TEXT NOT NULL, qty INT NOT NULL CHECK (qty BETWEEN 1 AND 20),
+  sort_order INT DEFAULT 0, PRIMARY KEY (combo_id, item_id));
 CREATE TABLE IF NOT EXISTS canteen_print_jobs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), order_id TEXT, section_id TEXT, kind TEXT NOT NULL DEFAULT 'kot',
   title TEXT, lines TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','printed','failed')), tries INT DEFAULT 0, prints INT DEFAULT 0,
   reprint INT DEFAULT 0, error TEXT, next_at TEXT, created_at TEXT, claimed_at TEXT, printed_at TEXT);
@@ -164,7 +168,8 @@ const again = async fn => { for (let i = 0; ; i++) { try { return await fn(); } 
 // ---- inventory and kitchen in sync ----
 const r3 = n => Math.round(n * 1000) / 1000;
 // what an order takes from the store: per stock item, the recipe quantity times the plates
-const needsOf = async (tid, items) => { const ids = [...new Set(items.map(i => String(i.id)))], m = new Map(); if (!ids.length) return m;
+const needsOf = async (tid, items0) => { const items = items0.flatMap(i => Array.isArray(i.parts) && i.parts.length ? i.parts.map(p => ({ id: p.id, name: p.name, qty: p.qty * i.qty })) : [i]); // a combo: its parts' recipes
+  const ids = [...new Set(items.map(i => String(i.id)))], m = new Map(); if (!ids.length) return m;
   const rec = await all('SELECT item_id, inv_id, qty FROM canteen_recipes WHERE tenant_id=? AND item_id = ANY(?::text[])', tid, ids);
   for (const i of items) for (const r of rec.filter(x => x.item_id === String(i.id))) { const e = m.get(r.inv_id) || { qty: 0, for: [] }; e.qty = r3(e.qty + r.qty * i.qty); e.for.push(`${i.qty}× ${i.name}`); m.set(r.inv_id, e); }
   return m; };
@@ -472,10 +477,21 @@ export function canteen(d) {
     if (!create && rest.length && rest.every(k => k === 'sold_out')) return needCan(req, 'stock', 'menu_items');
     return create || rest.length || !deal ? needCan(req, 'menu_items') : needCan(req, 'menu_deals'); };
 
+  // combos of a campus: their parts (in order) and whether they can be made: a part missing, off the menu or sold out makes the combo sold out
+  const combosOf = async (tid, ids) => { const out = {}; if (!ids.length) return out;
+    const parts = await all(`SELECT p.combo_id, p.item_id, p.qty, i.name, i.active, i.sold_out, i.price_paise, i.deal_pct, i.deal_kind, i.deal_until FROM canteen_combo_parts p LEFT JOIN canteen_items i ON i.id=p.item_id AND i.tenant_id=?
+      WHERE p.combo_id = ANY(?::text[]) ORDER BY p.sort_order, i.name`, tid, ids);
+    for (const id of ids) { const ps = parts.filter(p => p.combo_id === id);
+      out[id] = { parts: ps.filter(p => p.name).map(p => ({ id: p.item_id, name: p.name, qty: p.qty })), sold_out: !ps.length || ps.some(p => !p.name || !p.active || p.sold_out),
+        worth: ps.reduce((a, p) => a + (p.name ? priceNow(p) * p.qty : 0), 0) }; }
+    return out; };
   const menuOf = async (tid, all_ = false) => {
     const cats = await all('SELECT id, name, sort_order FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid);
-    const items = (await all(`SELECT id, category_id, name, description, emoji, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`, tid))
+    const items = (await all(`SELECT id, category_id, name, description, emoji, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, is_combo, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`, tid))
       .map(({ deal_pct, deal_kind, deal_until, image_key, ...i }) => { const deal = dealOf({ deal_pct, deal_kind, deal_until }); return { ...i, img: imgUrl(image_key), deal, price_now: deal ? priceNow({ ...i, deal_pct, deal_kind, deal_until }) : i.price_paise }; });
+    const cmb = await combosOf(tid, items.filter(i => i.is_combo).map(i => i.id));
+    for (const i of items) { i.is_combo = !!i.is_combo; if (!i.is_combo) continue; const c = cmb[i.id];
+      Object.assign(i, { parts: c.parts, saves_paise: Math.max(0, c.worth - i.price_now), sold_out: i.sold_out || (c.sold_out ? 1 : 0), ...(c.sold_out && !i.sold_out ? { sold_out_by: 'part' } : {}) }); }
     return { categories: cats.map(c => ({ ...c, items: items.filter(i => i.category_id === c.id) })).filter(c => all_ || c.items.length),
       uncategorised: items.filter(i => !i.category_id || !cats.some(c => c.id === i.category_id)) };
   };
@@ -612,7 +628,8 @@ export function canteen(d) {
     if (open.n >= MAX_OPEN_PER_DEVICE) throw bad(`You already have ${open.n} orders in progress. Please collect them first.`);
     const ids = [...new Set(lines.map(l => String(l.id)))];
     const rows = await all(`SELECT * FROM canteen_items WHERE tenant_id=? AND id = ANY(?::text[])`, tn.id, ids);
-    const out = [], cats = await all('SELECT id, name FROM canteen_categories WHERE tenant_id=?', tn.id);
+    const out = [], cats = await all('SELECT id, name FROM canteen_categories WHERE tenant_id=?', tn.id), cmb = await combosOf(tn.id, rows.filter(r => r.is_combo).map(r => r.id));
+    for (const r of rows) if (r.is_combo && cmb[r.id].sold_out) r.sold_out = 1; // a combo is sold out when a part is
     for (const l of lines) {
       const it = rows.find(r => r.id === String(l.id)), qty = Math.floor(Number(l.qty));
       if (!it || !it.active) throw bad('Something in your cart is no longer on the menu. Please refresh.');
@@ -620,7 +637,7 @@ export function canteen(d) {
       if (!(qty >= 1 && qty <= MAX_QTY)) throw bad(`Quantity for ${it.name} must be 1 to ${MAX_QTY}`);
       const prev = out.find(x => x.id === it.id); if (prev) { prev.qty = Math.min(MAX_QTY, prev.qty + qty); continue; }
       const d = dealOf(it), cat = cats.find(c => c.id === it.category_id)?.name || null;
-      out.push({ id: it.id, name: it.name, price_paise: priceNow(it), qty, ...(it.image_key ? { img: imgUrl(it.image_key) } : {}), ...(d ? { mrp_paise: it.price_paise, deal: d.kind, pct: d.pct } : {}), ...(cat ? { category: cat } : {}), ...(it.sold_out ? { booked: true } : {}) });
+      out.push({ id: it.id, name: it.name, price_paise: priceNow(it), qty, ...(it.image_key ? { img: imgUrl(it.image_key) } : {}), ...(d ? { mrp_paise: it.price_paise, deal: d.kind, pct: d.pct } : {}), ...(cat ? { category: cat } : {}), ...(it.sold_out ? { booked: true } : {}), ...(it.is_combo ? { parts: cmb[it.id].parts } : {}) });
     }
     const fee = fulfil === 'delivery' ? Math.round(pay.delivery_fee * 100) : 0, total = out.reduce((s, x) => s + x.price_paise * x.qty, 0) + fee, day = dayOf(tn.timezone);
     // the student saw a total; if a deal ended or a price changed meanwhile, say so instead of charging a different amount
@@ -837,10 +854,40 @@ export function canteen(d) {
     await run(`INSERT INTO canteen_items (${Object.keys(o).join(',')}) VALUES (${Object.keys(o).map(() => '?').join(',')})`, ...Object.values(o)); return { id: o.id }; }); }));
   // a new name, or bringing a removed item back, must not repeat a name on the menu; the item's own name (any case) and a price-only
   // change never trip it, so a name that was on the menu twice before the rule can still be edited
+  // combos: name, price, category, emoji, and the items in it (1 to 10 menu items of this campus, each 1 to 20; no combo inside a combo)
+  const comboParts = async (req, parts) => { const list = Array.isArray(parts) ? parts : []; const by = new Map();
+    for (const p of list) { const id = String(p?.item_id || ''), qty = Math.floor(Number(p?.qty) || 1); if (!id) continue; if (!(qty >= 1 && qty <= 20)) throw bad('Each part: 1 to 20');
+      by.set(id, Math.min(20, (by.get(id) || 0) + qty)); }
+    if (!by.size) throw bad('Add the items in the combo'); if (by.size > 10) throw bad('Up to 10 different items in a combo');
+    const rows = await all('SELECT id, is_combo, is_veg FROM canteen_items WHERE tenant_id=? AND id = ANY(?::text[])', req.tenantId, [...by.keys()]);
+    if (rows.length !== by.size) throw bad('A part is not on this campus\'s menu');
+    if (rows.some(r => r.is_combo)) throw bad('A combo cannot be a part of another combo');
+    return { parts: [...by].map(([item_id, qty], i) => ({ item_id, qty, sort_order: i })), veg: rows.every(r => r.is_veg) }; };
+  const saveParts = async (id, parts) => { await run('DELETE FROM canteen_combo_parts WHERE combo_id=?', id);
+    for (const p of parts) await run('INSERT INTO canteen_combo_parts (combo_id, item_id, qty, sort_order) VALUES (?,?,?,?)', id, p.item_id, p.qty, p.sort_order); };
+  S.post('/canteen/combos', wrap(async req => { await needCan(req, 'menu_items'); const b = req.body || {};
+    const { f, error } = itemRules({ name: b.name, price: b.price, description: b.description, emoji: b.emoji }, false); if (error) throw bad(error);
+    if (b.category_id && !(await one('SELECT 1 FROM canteen_categories WHERE id=? AND tenant_id=?', b.category_id, req.tenantId))) throw bad('Pick a category');
+    const { parts, veg } = await comboParts(req, b.parts);
+    return tx(async () => { await menuLock(req.tenantId);
+      if ((await one('SELECT count(*) n FROM canteen_items WHERE tenant_id=?', req.tenantId)).n >= MAX_ITEMS) throw bad('Up to 500 items');
+      const t = await nameTaken(req.tenantId, f.name); if (t) throw onMenu(t);
+      const o = { id: uid(), tenant_id: req.tenantId, created_at: now(), ...f, category_id: b.category_id || null, is_veg: veg ? 1 : 0, is_combo: 1, active: 1 };
+      await run(`INSERT INTO canteen_items (${Object.keys(o).join(',')}) VALUES (${Object.keys(o).map(() => '?').join(',')})`, ...Object.values(o)); await saveParts(o.id, parts); return { id: o.id }; }); }));
+  S.patch('/canteen/combos/:id', wrap(async req => { await needCan(req, 'menu_items'); const b = req.body || {};
+    const c = await one('SELECT * FROM canteen_items WHERE id=? AND tenant_id=? AND is_combo=1', req.params.id, req.tenantId); if (!c) throw notFound();
+    const { f, error } = itemRules({ ...(b.name !== undefined ? { name: b.name } : {}), ...(b.price !== undefined ? { price: b.price } : {}), ...(b.description !== undefined ? { description: b.description } : {}), ...(b.emoji !== undefined ? { emoji: b.emoji } : {}) }, true); if (error) throw bad(error);
+    if (b.category_id !== undefined) { if (b.category_id && !(await one('SELECT 1 FROM canteen_categories WHERE id=? AND tenant_id=?', b.category_id, req.tenantId))) throw bad('Pick a category'); f.category_id = b.category_id || null; }
+    const pp = b.parts !== undefined ? await comboParts(req, b.parts) : null; if (pp) f.is_veg = pp.veg ? 1 : 0;
+    return tx(async () => { await menuLock(req.tenantId);
+      if (f.name && f.name.toLowerCase() !== c.name.toLowerCase()) { const t = await nameTaken(req.tenantId, f.name); if (t && t.id !== c.id) throw onMenu(t); }
+      if (Object.keys(f).length) await run(`UPDATE canteen_items SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=?`, ...Object.values(f), c.id);
+      if (pp) await saveParts(c.id, pp.parts); return { ok: true }; }); }));
   S.patch('/canteen/items/:id', wrap(async req => { await needItem(req, false); const f = await itemFields(req, true); if (!Object.keys(f).length) throw bad('Nothing to change');
     if (f.sold_out !== undefined) f.sold_out_by = null; // marked by hand: no longer the inventory's mark
     return tx(async () => { await menuLock(req.tenantId);
-      const cur = await one('SELECT name, active FROM canteen_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!cur) throw notFound();
+      const cur = await one('SELECT name, active, is_combo FROM canteen_items WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!cur) throw notFound();
+      if (cur.is_combo && f.deal_pct > 0) throw bad('A combo has its own price: it takes no deal');
       const name = f.name ?? cur.name, active = f.active ?? cur.active;
       if (active && (nameKey(name) !== nameKey(cur.name) || !cur.active)) { const t = await nameTaken(req.tenantId, name, req.params.id); if (t) throw onMenu(t); }
       await run(`UPDATE canteen_items SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=? AND tenant_id=?`, ...Object.values(f), req.params.id, req.tenantId);
@@ -1021,7 +1068,7 @@ export function canteen(d) {
   // end-of-day sale on everything still in stock (or a flash sale on all), and ending every deal at once
   S.post('/canteen/deals/all', wrap(async req => { await needCan(req, 'menu_deals'); const b = req.body, pct = Math.floor(Number(b.pct) || 0), mins = Math.floor(Number(b.minutes) || 0), kind = b.kind === 'flash' ? 'flash' : 'eod';
     if (pct < 1 || pct > 90) throw bad('Discount must be 1% to 90%'); if (mins < 5 || mins > 1440) throw bad('Pick how long: 5 minutes to 24 hours');
-    const r = await run('UPDATE canteen_items SET deal_pct=?, deal_kind=?, deal_until=? WHERE tenant_id=? AND active=1 AND sold_out=0 AND NOT (deal_pct >= ? AND deal_kind IS NOT NULL AND (deal_until IS NULL OR deal_until > ?))', pct, kind, new Date(Date.now() + mins * 6e4).toISOString(), req.tenantId, pct, now()); // an item with a bigger live deal keeps it
+    const r = await run('UPDATE canteen_items SET deal_pct=?, deal_kind=?, deal_until=? WHERE tenant_id=? AND active=1 AND sold_out=0 AND coalesce(is_combo,0)=0 AND NOT (deal_pct >= ? AND deal_kind IS NOT NULL AND (deal_until IS NULL OR deal_until > ?))', pct, kind, new Date(Date.now() + mins * 6e4).toISOString(), req.tenantId, pct, now()); // an item with a bigger live deal keeps it
     return { items: r.changes }; }));
   S.delete('/canteen/deals', wrap(async req => { await needCan(req, 'menu_deals'); const r = await run('UPDATE canteen_items SET deal_pct=0, deal_kind=NULL, deal_until=NULL WHERE tenant_id=? AND deal_pct>0', req.tenantId); return { ended: r.changes }; }));
 
@@ -1088,13 +1135,14 @@ export function canteen(d) {
     if (del) { ({ addr, deliverTo } = await addrOf(tn, b.addr && typeof b.addr === 'object' ? b.addr : {}));
       if (!str(b.name, 80)) throw bad('Enter the customer\'s name for the delivery'); if (!str(b.phone, 20)) throw bad('Enter a phone number so the delivery person can reach the customer'); }
     const rows = await all(`SELECT * FROM canteen_items WHERE tenant_id=? AND id = ANY(?::text[])`, tn.id, [...new Set(lines.map(l => String(l.id)))]), cats = await all('SELECT id, name FROM canteen_categories WHERE tenant_id=?', tn.id), out = [];
+    const cmb = await combosOf(tn.id, rows.filter(r => r.is_combo).map(r => r.id)); for (const r of rows) if (r.is_combo && cmb[r.id].sold_out) r.sold_out = 1; // a combo is sold out when a part is
     for (const l of lines) { const it = rows.find(r => r.id === String(l.id)), qty = Math.floor(Number(l.qty));
       if (!it || !it.active) throw bad('An item is no longer on the menu. Please refresh.');
       if (it.sold_out) throw bad(`${it.name} is marked sold out. Remove it, or mark it back in stock (Stock button on this screen).`);
       if (!(qty >= 1 && qty <= 99)) throw bad(`Quantity for ${it.name} must be 1 to 99`);
       const prev = out.find(x => x.id === it.id); if (prev) { prev.qty = Math.min(99, prev.qty + qty); continue; }
       const d = dealOf(it), cat = cats.find(c => c.id === it.category_id)?.name || null;
-      out.push({ id: it.id, name: it.name, price_paise: priceNow(it), qty, ...(it.image_key ? { img: imgUrl(it.image_key) } : {}), ...(d ? { mrp_paise: it.price_paise, deal: d.kind, pct: d.pct } : {}), ...(cat ? { category: cat } : {}) }); }
+      out.push({ id: it.id, name: it.name, price_paise: priceNow(it), qty, ...(it.image_key ? { img: imgUrl(it.image_key) } : {}), ...(d ? { mrp_paise: it.price_paise, deal: d.kind, pct: d.pct } : {}), ...(cat ? { category: cat } : {}), ...(it.is_combo ? { parts: cmb[it.id].parts } : {}) }); }
     const fee = del ? Math.round(payOf(tn).delivery_fee * 100) : 0, total = out.reduce((s, x) => s + x.price_paise * x.qty, 0) + fee;
     if (b.expect_paise != null && Number(b.expect_paise) !== total) throw new HttpErr(409, 'PRICE_CHANGED', `Prices changed (a deal ended or a price was edited). The bill is now ${rupees(total)}: check it with the customer and charge again.`);
     if (!b.force_stock) { const need = await needsOf(tn.id, out), short = [];
