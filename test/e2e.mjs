@@ -2616,7 +2616,7 @@ try {
   check('counter staff still cannot see reports', (await api('/canteen/report', { token: T.kavya })).status === 403);
   // ---- custom permissions per person ----
   const st0 = (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data;
-  check('set up lists the features and each job\'s defaults', st0.features.length === 28 && st0.features.every(f => f[2]) && st0.jobs.counter.join() === 'pos,print_bill,orders,pay,reject,ready,handover,openclose,stock' && st0.jobs.owner.join() === 'reports,reports_csv,inv_reports' && st0.jobs.kitchen.join() === 'kitchen,kitchen_out,stock,ready');
+  check('set up lists the features and each job\'s defaults', st0.features.length === 29 && st0.features.every(f => f[2]) && st0.jobs.counter.join() === 'pos,print_bill,orders,pay,reject,ready,handover,openclose,stock' && st0.jobs.owner.join() === 'reports,reports_csv,inv_reports' && st0.jobs.kitchen.join() === 'kitchen,kitchen_out,stock,ready');
   const cbase = { on: true, managers: [pid], kitchen: [kid], counter: ['u-cashier'], owner: ['u-owner'], name: 'Hilltop Café' };
   await fails('a person needs at least one feature', '/canteen/setup', { token: T.sa, tenant: A2, method: 'PUT', body: { ...cbase, perms: { 'u-cashier': [] } } }, 400, 'at least one feature');
   check('…and nothing was changed by the refused save', (await api('/canteen/access', { token: T.kavya })).data.can.pos === true);
@@ -3815,13 +3815,13 @@ async function uiSmoke(tok, id) {
     await visit('super admin: Set up with search and features', '/c/canteen', tok.sa, '[data-t]');
     check('…searching people and opening a person\'s features', await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 30 && !document.querySelector('#stq'); i++) await new Promise(r => setTimeout(r, 200));
       const q = document.querySelector('#stq'); q.value = 'kavya'; q.dispatchEvent(new Event('input')); const shown = [...document.querySelectorAll('[data-row]')].filter(r => !r.hidden);
-      return shown.length === 1 && shown[0].querySelectorAll('.cn-feat [data-f]').length === 28`));
+      return shown.length === 1 && shown[0].querySelectorAll('.cn-feat [data-f]').length === 29`));
     check('…the Features are in groups with headings, and a group\'s All tick ticks its boxes', true === await js(`const row = [...document.querySelectorAll('[data-row]')].find(r => !r.hidden); row.querySelector('.cn-feat').open = true;
       const heads = [...row.querySelectorAll('.cn-fgh b')].map(b => b.textContent), g = row.querySelector('[data-grp=Inventory]'), all = g.querySelector('[data-fall]');
       all.checked = true; all.dispatchEvent(new Event('change')); const on = [...g.querySelectorAll('[data-f]')].every(c => c.checked), sum = row.querySelector('[data-fsum]').textContent;
       all.checked = false; all.dispatchEvent(new Event('change')); const off = [...g.querySelectorAll('[data-f]')].every(c => !c.checked);
       row.querySelector('[data-reset]').click(); const back = row.querySelector('[data-fsum]').textContent;
-      return ['Counter', 'Orders', 'Kitchen', 'Menu', 'Settings', 'Reports', 'Inventory'].every(h => heads.includes(h)) && on && off && /custom · \\d+ of 28/.test(sum) && back === "the job's defaults"`));
+      return ['Counter', 'Orders', 'Kitchen', 'Menu', 'Settings', 'Reports', 'Inventory'].every(h => heads.includes(h)) && on && off && /custom · \\d+ of 29/.test(sum) && back === "the job's defaults"`));
     await visit('kitchen staff land straight on the KOT screen', '/c/canteen', tok.lata, '.cn-kh');
     check('…with no other canteen tabs', await js(`return !document.querySelector('[data-t=orders]') && !document.querySelector('[data-t=menu]')`));
     check('…and no role switcher for a one-role person', await js(`return !document.querySelector('.cn-roles, [data-role]')`));

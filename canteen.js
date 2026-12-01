@@ -117,6 +117,20 @@ CREATE TABLE IF NOT EXISTS canteen_ratings (tenant_id TEXT NOT NULL, order_id TE
 CREATE INDEX IF NOT EXISTS crat_t ON canteen_ratings(tenant_id, day);
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS feedback_note TEXT;
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS rated_at TEXT;
+-- kitchen sections, each with its network (IP) printer: a paid order's KOT prints as one slip per section with that section's items.
+-- The print helper (tools/print-agent.mjs) on a kitchen computer takes the jobs with the campus print key and sends them to the printers.
+CREATE TABLE IF NOT EXISTS canteen_sections (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL, printer_ip TEXT, printer_port INT DEFAULT 9100,
+  paper TEXT DEFAULT '80', is_default INT DEFAULT 0, active INT DEFAULT 1, sort_order INT DEFAULT 0, last_status TEXT, last_error TEXT, last_at TEXT, created_at TEXT);
+CREATE INDEX IF NOT EXISTS csec_t ON canteen_sections(tenant_id);
+ALTER TABLE canteen_categories ADD COLUMN IF NOT EXISTS section_id TEXT;
+CREATE TABLE IF NOT EXISTS canteen_print_jobs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), order_id TEXT, section_id TEXT, kind TEXT NOT NULL DEFAULT 'kot',
+  title TEXT, lines TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','sent','printed','failed')), tries INT DEFAULT 0, prints INT DEFAULT 0,
+  reprint INT DEFAULT 0, error TEXT, next_at TEXT, created_at TEXT, claimed_at TEXT, printed_at TEXT);
+CREATE INDEX IF NOT EXISTS cpj_q ON canteen_print_jobs(tenant_id, status);
+CREATE INDEX IF NOT EXISTS cpj_o ON canteen_print_jobs(order_id) WHERE order_id IS NOT NULL;
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_key_hash TEXT; -- sha256 of the print helper's key (the key itself is shown once)
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_seen TEXT; -- when the print helper last asked for jobs
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_kot_sections INT DEFAULT 0; -- 1 = KOTs print as section slips (not at the print stations)
 `);
 
 export const STATUS = { placed: 'Waiting for payment', accepted: 'Being prepared', rejected: 'Rejected', ready: 'Ready to collect', out: 'Out for delivery', collected: 'Collected', cancelled: 'Cancelled' };
@@ -194,7 +208,7 @@ export const FEATURES = [
   ['stock', 'Mark menu items sold out / back in stock', 'Stock'],
   ['menu_items', 'Add, edit and remove items and prices', 'Menu'], ['menu_photos', 'Item photos', 'Menu'], ['menu_categories', 'Menu categories', 'Menu'],
   ['menu_deals', 'Deals: item deals, sale on everything, end deals', 'Menu'], ['menu_upload', 'Upload / download the menu file', 'Menu'],
-  ['settings_name', 'Canteen name', 'Settings'], ['settings_hours', 'Canteen timings', 'Settings'], ['settings_payments', 'Payments, delivery and printing', 'Settings'],
+  ['settings_name', 'Canteen name', 'Settings'], ['settings_hours', 'Canteen timings', 'Settings'], ['settings_payments', 'Payments, delivery and printing', 'Settings'], ['settings_print', 'Kitchen sections and printers', 'Settings'],
   ['reports', 'Canteen reports screen', 'Reports'], ['reports_csv', 'Download orders (CSV)', 'Reports'],
   ['inv_view', 'See the inventory: stock levels and history', 'Inventory'], ['inv_in', 'Stock in (purchases)', 'Inventory'], ['inv_use', 'Used and wasted', 'Inventory'],
   ['inv_count', 'Counts that set the stock level', 'Inventory'], ['inv_items', 'Add, edit and remove stock items', 'Inventory'], ['inv_categories', 'Inventory categories', 'Inventory'],
@@ -1109,6 +1123,87 @@ export function canteen(d) {
     const r = await one(`UPDATE canteen_orders SET ${kind}_prints = coalesce(${kind}_prints,0) + 1, ${kind}_ask=0 WHERE id=?${req.body.claim ? ` AND (coalesce(${kind}_prints,0)=0 OR ${kind}_ask=1)` : ''} RETURNING ${kind}_prints n`, req.params.id);
     if (!r) return { skip: true };
     return { prints: r.n, duplicate: r.n > 1 }; }));
+  // ---- kitchen sections and their network printers (Set up → Printers), and the print helper's job queue ----
+  const PRINT_RETRY_MS = Number(process.env.PRINT_RETRY_MS) || 10000, PRINT_CLAIM_MS = Number(process.env.PRINT_CLAIM_MS) || 120000, PRINT_TRIES = 4; // the first send and 3 retries
+  const HELPER_ONLINE_MS = 60000;
+  const ipOk = v => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) ? v.split('.').every(n => +n <= 255) : /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i.test(v);
+  const secFields = (b, partial) => { const f = {};
+    if (!partial || b.name !== undefined) { f.name = str(b.name, 40).replace(/\s+/g, ' '); if (!f.name) throw bad('Section name required, e.g. Biryani'); }
+    if (b.printer_ip !== undefined) { const ip = str(b.printer_ip, 120); if (ip && !ipOk(ip)) throw bad('Printer address: an IP like 192.168.1.50 (or the printer\'s host name)'); f.printer_ip = ip || null; }
+    if (b.printer_port !== undefined) { const pt = b.printer_port === '' || b.printer_port == null ? 9100 : Math.floor(Number(b.printer_port)); if (!(pt >= 1 && pt <= 65535)) throw bad('Printer port: 1 to 65535 (usually 9100)'); f.printer_port = pt; }
+    if (b.paper !== undefined) { if (!['58', '80'].includes(String(b.paper))) throw bad('Paper: 58 or 80 mm'); f.paper = String(b.paper); }
+    if (b.active !== undefined) f.active = b.active ? 1 : 0;
+    if (Number.isInteger(b.sort_order)) f.sort_order = b.sort_order;
+    return f; };
+  const insert = async (table, row) => { await run(`INSERT INTO ${table} (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`, ...Object.values(row)); return row; };
+  const sectionsOf = tid => all('SELECT * FROM canteen_sections WHERE tenant_id=? ORDER BY is_default DESC, sort_order, name', tid);
+  const secIn = async (req, id) => { const x = await one('SELECT * FROM canteen_sections WHERE id=? AND tenant_id=?', id, req.tenantId); if (!x) throw notFound(); return x; };
+  // where a section's slips print: its own printer, else the default section's (a section is never dropped)
+  const printerFor = (secs, id) => { const s = secs.find(x => x.id === id), d = secs.find(x => x.is_default);
+    return s && s.active && s.printer_ip ? s : d && d.printer_ip ? d : null; };
+  const queueJob = (tid, j) => insert('canteen_print_jobs', { id: uid(), tenant_id: tid, status: 'queued', tries: 0, prints: 0, reprint: 0, created_at: now(), ...j, lines: JSON.stringify(j.lines) });
+  S.get('/canteen/printers', wrap(async req => { const a = await needCan(req, 'settings_print'), t = a.tenant;
+    const secs = await sectionsOf(req.tenantId), cats = await all('SELECT id, name, section_id FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', req.tenantId);
+    const counts = await all("SELECT section_id, count(*) FILTER (WHERE status IN ('queued','sent'))::int waiting, count(*) FILTER (WHERE status='failed')::int failed FROM canteen_print_jobs WHERE tenant_id=? GROUP BY section_id", req.tenantId);
+    return { on: !!t.canteen_kot_sections, has_key: !!t.canteen_print_key_hash, helper: { seen_at: t.canteen_print_seen, online: !!t.canteen_print_seen && Date.now() - Date.parse(t.canteen_print_seen) < HELPER_ONLINE_MS },
+      sections: secs.map(x => ({ ...x, is_default: !!x.is_default, active: !!x.active, ...(counts.find(c => c.section_id === x.id) || { waiting: 0, failed: 0 }) })), categories: cats }; }));
+  S.post('/canteen/sections', wrap(async req => { await needCan(req, 'settings_print'); const f = secFields(req.body || {}, false);
+    if ((await one('SELECT count(*)::int n FROM canteen_sections WHERE tenant_id=?', req.tenantId)).n >= 20) throw bad('Up to 20 sections');
+    if (await one('SELECT 1 FROM canteen_sections WHERE tenant_id=? AND lower(name)=lower(?)', req.tenantId, f.name)) throw new HttpErr(409, 'CONFLICT', `There is already a ${f.name} section`);
+    const first = !(await one('SELECT 1 FROM canteen_sections WHERE tenant_id=?', req.tenantId));
+    return await insert('canteen_sections', { id: uid(), tenant_id: req.tenantId, printer_port: 9100, paper: '80', active: 1, ...f, is_default: first ? 1 : 0, created_at: now() }); }));
+  S.patch('/canteen/sections/:id', wrap(async req => { await needCan(req, 'settings_print'); const x = await secIn(req, req.params.id), b = req.body || {}, f = secFields(b, true);
+    if (f.name && await one('SELECT 1 FROM canteen_sections WHERE tenant_id=? AND lower(name)=lower(?) AND id<>?', req.tenantId, f.name, x.id)) throw new HttpErr(409, 'CONFLICT', `There is already a ${f.name} section`);
+    if (b.is_default) f.is_default = 1;
+    const t = (await one('SELECT canteen_kot_sections FROM tenants WHERE id=?', req.tenantId)).canteen_kot_sections;
+    if (t && x.is_default && (f.printer_ip === null || f.active === 0)) throw bad('Section printers are on: the default section needs its printer. Make another section the default first, or switch section printers off.');
+    await tx(async () => { if (f.is_default) await run('UPDATE canteen_sections SET is_default=0 WHERE tenant_id=?', req.tenantId);
+      if (Object.keys(f).length) await run(`UPDATE canteen_sections SET ${Object.keys(f).map(k => k + '=?').join(',')} WHERE id=?`, ...Object.values(f), x.id); });
+    if (t && f.is_default && !(await one('SELECT printer_ip FROM canteen_sections WHERE id=?', x.id)).printer_ip) throw bad('Give this section its printer first (the default section prints whatever has no printer)');
+    return await one('SELECT * FROM canteen_sections WHERE id=?', x.id); }));
+  S.delete('/canteen/sections/:id', wrap(async req => { await needCan(req, 'settings_print'); const x = await secIn(req, req.params.id);
+    const t = (await one('SELECT canteen_kot_sections FROM tenants WHERE id=?', req.tenantId)).canteen_kot_sections, rest = (await sectionsOf(req.tenantId)).filter(s => s.id !== x.id);
+    if (x.is_default && t && !rest.some(s => s.printer_ip)) throw bad('Section printers are on: switch them off first, or give another section a printer');
+    await tx(async () => { await run('UPDATE canteen_categories SET section_id=NULL WHERE tenant_id=? AND section_id=?', req.tenantId, x.id); await run('DELETE FROM canteen_sections WHERE id=?', x.id);
+      if (x.is_default && rest.length) { const next = rest.find(s => s.printer_ip) || rest[0]; await run('UPDATE canteen_sections SET is_default=1 WHERE id=?', next.id); } });
+    return { ok: true }; }));
+  S.put('/canteen/categories/:id/section', wrap(async req => { await needCan(req, 'settings_print');
+    const c = await one('SELECT id FROM canteen_categories WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!c) throw notFound();
+    const sid = req.body?.section_id || null; if (sid) await secIn(req, sid);
+    await run('UPDATE canteen_categories SET section_id=? WHERE id=?', sid, c.id); return { ok: true }; }));
+  // section printers on: KOTs print as section slips through the helper (and no longer at the print stations)
+  S.put('/canteen/printers', wrap(async req => { await needCan(req, 'settings_print'); const on = !!req.body?.on;
+    if (on && !(await one('SELECT 1 FROM canteen_sections WHERE tenant_id=? AND is_default=1 AND active=1 AND coalesce(printer_ip,\'\')<>\'\'', req.tenantId)))
+      throw bad('Give the default section its printer first: it prints the items of any section without one');
+    await run('UPDATE tenants SET canteen_kot_sections=? WHERE id=?', on ? 1 : 0, req.tenantId); return { on }; }));
+  // the helper's key: shown once, kept only as a hash; making a new one stops the old one
+  S.post('/canteen/printers/key', wrap(async req => { await needCan(req, 'settings_print'); const key = crypto.randomBytes(24).toString('base64url');
+    await run('UPDATE tenants SET canteen_print_key_hash=? WHERE id=?', sha(key), req.tenantId); return { key }; }));
+  S.post('/canteen/sections/:id/test', wrap(async req => { const a = await needCan(req, 'settings_print'); const x = await secIn(req, req.params.id);
+    if (!printerFor(await sectionsOf(req.tenantId), x.id)) throw bad('Give this section (or the default section) a printer first');
+    const at = new Date().toLocaleString('en-IN', { timeZone: a.tenant.timezone || 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+    await queueJob(req.tenantId, { section_id: x.id, kind: 'test', title: `Test print · ${x.name}`, lines: [{ t: 'Test print', big: true, center: true }, { t: `${canteenName(a.tenant)} · ${x.name}`, center: true }, { hr: true }, { t: at }, { t: 'If you can read this, the printer works.' }] });
+    return { ok: true }; }));
+  // the print helper (no sign-in: the campus print key). It takes up to 10 jobs at a time; one taken but not reported in 2 minutes is given out again
+  const helperTenant = async req => { const k = String(req.headers['x-print-key'] || ''); limit('cprint:' + req.ip, 3000);
+    const t = k.length >= 20 ? await one('SELECT * FROM tenants WHERE canteen_print_key_hash=?', sha(k)) : null;
+    if (!t) throw new HttpErr(401, 'UNAUTHORIZED', 'Unknown print key'); await run('UPDATE tenants SET canteen_print_seen=? WHERE id=?', now(), t.id); return t; };
+  app.get('/api/canteen-print/jobs', wrap(async req => { const t = await helperTenant(req), n = now(), stale = new Date(Date.now() - PRINT_CLAIM_MS).toISOString();
+    const jobs = await all(`UPDATE canteen_print_jobs SET status='sent', claimed_at=?, tries=tries+1, reprint=CASE WHEN status='sent' THEN 1 ELSE reprint END
+      WHERE id IN (SELECT id FROM canteen_print_jobs WHERE tenant_id=? AND ((status='queued' AND (next_at IS NULL OR next_at<=?)) OR (status='sent' AND claimed_at<?)) ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED)
+      RETURNING *`, n, t.id, n, stale);
+    if (!jobs.length) return []; const secs = await sectionsOf(t.id), out = [];
+    for (const j of jobs.sort((x, y) => x.created_at.localeCompare(y.created_at))) { const p = printerFor(secs, j.section_id);
+      if (!p) { await run("UPDATE canteen_print_jobs SET status='failed', error=? WHERE id=?", 'No printer for this section or the default section', j.id); continue; }
+      out.push({ id: j.id, title: j.title, ip: p.printer_ip, port: p.printer_port || 9100, paper: p.paper || '80', lines: JSON.parse(j.lines), reprint: !!(j.reprint || j.prints > 0) }); }
+    return out; }));
+  app.post('/api/canteen-print/jobs/:id', wrap(async req => { const t = await helperTenant(req), j = await one('SELECT * FROM canteen_print_jobs WHERE id=? AND tenant_id=?', req.params.id, t.id); if (!j) throw notFound();
+    const okd = !!req.body?.ok, err = str(req.body?.error, 300) || 'Could not print', n = now();
+    if (okd) await run("UPDATE canteen_print_jobs SET status='printed', prints=prints+1, printed_at=?, error=NULL WHERE id=?", n, j.id);
+    else if (j.tries < PRINT_TRIES) await run("UPDATE canteen_print_jobs SET status='queued', error=?, next_at=? WHERE id=?", err, new Date(Date.now() + PRINT_RETRY_MS).toISOString(), j.id);
+    else await run("UPDATE canteen_print_jobs SET status='failed', error=? WHERE id=?", err, j.id);
+    if (j.section_id) await run('UPDATE canteen_sections SET last_status=?, last_error=?, last_at=? WHERE id=?', okd ? 'ok' : 'error', okd ? null : err, n, j.section_id);
+    return { ok: true }; }));
   // a print station's queue: the bills and KOTs this computer should print now. role = counter or kitchen; since = when it became a station
   S.get('/canteen/print/queue', wrap(async req => { const role = req.query.role === 'kitchen' ? 'kitchen' : 'counter', a = await needCan(req, ...(role === 'kitchen' ? ['kitchen', 'print_bill'] : ['print_bill']));
     stations.set(req.tenantId + ':' + role, Date.now());

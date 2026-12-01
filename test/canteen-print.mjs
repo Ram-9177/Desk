@@ -1,0 +1,157 @@
+// Canteen kitchen sections, network (IP) printers and combos. Starts ONE Desk on a throwaway Postgres database, two stand-in
+// network printers (TCP servers, like a thermal printer's port 9100) and the print helper (tools/print-agent.mjs) as the
+// kitchen computer would run it. Run with: npm run test:print   (TEST_DATABASE_URL as for npm test)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import net from 'node:net';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import pg from 'pg';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 4401, APP = `http://localhost:${PORT}`, API = APP + '/api';
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-print-'));
+const ADMIN_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost/postgres', DB_NAME = `onedesk_print_${process.pid}`;
+const DB_URL = Object.assign(new URL(ADMIN_URL), { pathname: '/' + DB_NAME }).href;
+const SUPER = { email: 'super@example.com', password: 'SuperSecret123' };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let passed = 0, failed = 0; const failures = [];
+const sec = s => console.log(`\n== ${s}`);
+function check(name, cond, detail = '') { if (cond) { passed++; console.log(`  ✓ ${name}`); } else { failed++; failures.push(`${name}${detail ? ' — ' + detail : ''}`); console.log(`  ✗ ${name}${detail ? ' — ' + detail : ''}`); } }
+async function api(p, { method = 'GET', body, token, tenant, headers = {} } = {}) {
+  const r = await fetch(API + p, { method, body: body ? JSON.stringify(body) : undefined,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}), ...(tenant ? { 'x-tenant-id': tenant } : {}), ...headers } });
+  const j = await r.json().catch(() => ({})); return { status: r.status, data: j.data, error: j.error };
+}
+const ok = async (name, p, opts) => { const r = await api(p, opts); check(name, r.status < 400, `${r.status} ${r.error?.message || ''}`); return r.data; };
+const fails = async (name, p, opts, status, msg) => { const r = await api(p, opts);
+  check(name, r.status === status && (!msg || (r.error?.message || '').toLowerCase().includes(msg.toLowerCase())), `got ${r.status} ${r.error?.message || JSON.stringify(r.data) || ''}`); return r; };
+const waitFor = async (fn, ms = 8000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await fn(); if (v) return v; await sleep(150); } return fn(); };
+
+// a stand-in network printer: keeps every print it receives (one TCP connection = one print); can be switched off
+const printer = async () => { const p = { got: [], sock: null, port: 0 };
+  p.server = net.createServer(s => { let b = Buffer.alloc(0); s.on('data', d => { b = Buffer.concat([b, d]); }); s.on('end', () => { p.got.push(b); }); s.on('error', () => {}); });
+  await new Promise(r => p.server.listen(0, '127.0.0.1', r)); p.port = p.server.address().port;
+  p.text = () => p.got.map(b => b.toString('latin1')); p.off = () => new Promise(r => p.server.close(r)); p.on = () => new Promise(r => { p.server.listen(p.port, '127.0.0.1', r); });
+  return p; };
+
+const admin = new pg.Client({ connectionString: ADMIN_URL }); await admin.connect();
+await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`); await admin.query(`CREATE DATABASE ${DB_NAME}`);
+const db = new pg.Pool({ connectionString: DB_URL, max: 2 });
+const q = async (sql, ...a) => { let i = 0; return (await db.query(sql.replace(/\?/g, () => '$' + ++i), a)).rows; };
+const pgEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('PG')));
+let server = null; const agents = [];
+const start = async () => {
+  server = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server.js')], { cwd: TMP, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...pgEnv, DATABASE_URL: DB_URL,
+    UPLOAD_DIR: path.join(TMP, 'up'), PROVISION_DIR: path.join(TMP, 'provision'), PORT: String(PORT), NODE_ENV: 'production', JWT_SECRET: 'print-' + 'x'.repeat(40), OWNER_EMAIL: '', PRINT_RETRY_MS: '300', PRINT_CLAIM_MS: '1500',
+    SUPER_ADMIN_EMAIL: SUPER.email, SUPER_ADMIN_PASSWORD: SUPER.password } });
+  let out = ''; server.stdout.on('data', d => out += d); server.stderr.on('data', d => out += d);
+  for (let i = 0; i < 80; i++) { await sleep(100); try { if ((await fetch(API + '/health')).ok) return; } catch { /* not up yet */ } }
+  throw new Error('server did not start\n' + out);
+};
+// the print helper, as the kitchen computer runs it
+const agent = key => { const a = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'tools/print-agent.mjs')], { env: { PATH: process.env.PATH, DESK_URL: APP, PRINT_KEY: key, POLL_MS: '200', RETRY_MS: '300' } });
+  a.out = ''; a.stdout.on('data', d => a.out += d); a.stderr.on('data', d => a.out += d); agents.push(a); return a; };
+const stopAgents = () => Promise.all(agents.splice(0).map(a => new Promise(r => { if (a.exitCode !== null) return r(); a.on('exit', r); a.kill(); })));
+const stop = () => new Promise(r => { if (!server) return r(); const p = server; server = null; if (p.exitCode !== null || p.signalCode) return r(); p.on('exit', () => r()); p.kill(); });
+const login = async (email, password) => (await api('/auth/login', { method: 'POST', body: { email, password } })).data?.token;
+
+const A = await printer(), B = await printer();
+try {
+  await start();
+  await q('UPDATE users SET must_change_pw=0 WHERE email=?', SUPER.email);
+  const SA = await login(SUPER.email, SUPER.password); check('super admin signs in', !!SA);
+  const hyd = await ok('campus HYD', '/tenants', { method: 'POST', token: SA, body: { code: 'HYD', name: 'Hyderabad', slug: 'hyd' } });
+  await q('UPDATE tenants SET canteen_on=1 WHERE id=?', hyd.id);
+  const H = { token: SA, tenant: hyd.id };
+  await ok('canteen open for the day', '/canteen/open', { ...H, method: 'POST' });
+  const catTea = await ok('category Tea & snacks', '/canteen/categories', { ...H, method: 'POST', body: { name: 'Tea & snacks' } });
+  const catBir = await ok('category Biryani', '/canteen/categories', { ...H, method: 'POST', body: { name: 'Biryani' } });
+  const catSweet = await ok('category Sweets', '/canteen/categories', { ...H, method: 'POST', body: { name: 'Sweets' } });
+  const tea = await ok('item Tea', '/canteen/items', { ...H, method: 'POST', body: { name: 'Tea', price: '15', category_id: catTea.id } });
+  const bir = await ok('item Veg biryani', '/canteen/items', { ...H, method: 'POST', body: { name: 'Veg biryani', price: '90', category_id: catBir.id } });
+  const jam = await ok('item Gulab jamun', '/canteen/items', { ...H, method: 'POST', body: { name: 'Gulab jamun', price: '30', category_id: catSweet.id } });
+
+  sec('1. Sections, printers and the print key');
+  const { escpos } = await import(pathToFileURL(path.join(ROOT, 'tools/print-agent.mjs')).href);
+  const slip = escpos([{ t: 'KOT #001', big: true, center: true }, { t: '2 x Tea' }], '58');
+  check('the helper writes ESC/POS: starts with ESC @, ends with a paper cut', slip[0] === 0x1b && slip[1] === 0x40 && slip.includes(Buffer.from([0x1d, 0x56])) && slip.includes(Buffer.from('2 x Tea')));
+  check('…58 mm paper keeps lines to 32 characters', escpos([{ t: 'x'.repeat(50) }], '58').toString('latin1').split('\n').every(l => l.replace(/[\x00-\x1f]/g, '').length <= 32 + 4));
+  const sBir = await ok('section Biryani (first: the default)', '/canteen/sections', { ...H, method: 'POST', body: { name: 'Biryani', paper: '80' } });
+  const sTea = await ok('section Tea with printer A', '/canteen/sections', { ...H, method: 'POST', body: { name: 'Tea', printer_ip: '127.0.0.1', printer_port: A.port, paper: '58' } });
+  await fails('a printer address must be an IP or a host name', '/canteen/sections', { ...H, method: 'POST', body: { name: 'Bad', printer_ip: 'http://x y', printer_port: 9100 } }, 400);
+  await ok('Tea & snacks → Tea section', `/canteen/categories/${catTea.id}/section`, { ...H, method: 'PUT', body: { section_id: sTea.id } });
+  await ok('Biryani → Biryani section', `/canteen/categories/${catBir.id}/section`, { ...H, method: 'PUT', body: { section_id: sBir.id } });
+  let pr = await ok('the Printers page', '/canteen/printers', H);
+  check('…the first section is the default, Sweets has no section', pr.sections.find(s => s.id === sBir.id)?.is_default && !pr.categories.find(c => c.id === catSweet.id).section_id);
+  await fails('section printers cannot go on while the default section has no printer', '/canteen/printers', { ...H, method: 'PUT', body: { on: true } }, 400, 'default');
+  await ok('give the Biryani section printer B', `/canteen/sections/${sBir.id}`, { ...H, method: 'PATCH', body: { printer_ip: '127.0.0.1', printer_port: B.port } });
+  await ok('section printers on', '/canteen/printers', { ...H, method: 'PUT', body: { on: true } });
+  const { key } = await ok('make the print key', '/canteen/printers/key', { ...H, method: 'POST' });
+  check('…a long key, stored only as a hash', key?.length >= 30 && !(await q('SELECT 1 FROM tenants WHERE canteen_print_key_hash=?', key)).length);
+  await fails('the helper with a wrong key gets nothing', '/canteen-print/jobs', { headers: { 'x-print-key': 'nope-' + key } }, 401);
+  await fails('…nor with no key', '/canteen-print/jobs', {}, 401);
+  agent(key);
+  await ok('test print on the Tea section', `/canteen/sections/${sTea.id}/test`, { ...H, method: 'POST' });
+  check('…printer A prints it', await waitFor(() => A.text().some(t => t.includes('Test print'))), A.text().join('|'));
+  check('…printer B does not', !B.text().some(t => t.includes('Test print')));
+  pr = await ok('Printers page after', '/canteen/printers', H);
+  check('…the helper shows online and the Tea section printed', pr.helper.online && pr.sections.find(s => s.id === sTea.id).last_status === 'ok', JSON.stringify([pr.helper, pr.sections.map(s => s.last_status)]));
+  const { key: key2 } = await ok('replace the key', '/canteen/printers/key', { ...H, method: 'POST' });
+  await fails('…the old key stops working', '/canteen-print/jobs', { headers: { 'x-print-key': key } }, 401);
+  await stopAgents(); agent(key2);
+
+  sec('2. A paid order prints one KOT slip per section');
+  const sSweet = await ok('section Sweets without a printer', '/canteen/sections', { ...H, method: 'POST', body: { name: 'Sweets' } });
+  await ok('Sweets → Sweets section', `/canteen/categories/${catSweet.id}/section`, { ...H, method: 'PUT', body: { section_id: sSweet.id } });
+  const sell = (items, extra = {}) => ok('counter sale', '/canteen/pos', { ...H, method: 'POST', body: { items, pay_mode: 'cash', service: 'takeaway', ...extra } });
+  const nA = A.got.length, nB = B.got.length;
+  const o1 = await sell([{ id: tea.id, qty: 2 }, { id: bir.id, qty: 1 }, { id: jam.id, qty: 1 }]);
+  await waitFor(() => A.got.length > nA && B.got.length >= nB + 2);
+  const a1 = A.text().slice(nA).join('\n'), b1 = B.text().slice(nB);
+  check('Tea printer: only the tea', a1.includes('2 x Tea') && !/biryani|jamun/i.test(a1) && a1.includes(o1.token.replace('#', '')), a1);
+  check('Biryani printer: the biryani slip', b1.some(t => t.includes('1 x Veg biryani') && !/Tea|jamun/.test(t)), b1.join('|'));
+  check('…and the Sweets slip (Sweets has no printer: it prints on the default, under its name)', b1.some(t => t.includes('Sweets') && t.includes('1 x Gulab jamun') && !/biryani/i.test(t)), b1.join('|'));
+  const jobs1 = await q('SELECT status FROM canteen_print_jobs WHERE order_id=?', o1.id);
+  check('…three jobs, all printed', jobs1.length === 3 && jobs1.every(j => j.status === 'printed'), JSON.stringify(jobs1));
+  const sq = await ok('the counter print station', '/canteen/print/queue?role=counter&since=2000-01-01T00:00:00Z', H), kq = await ok('the kitchen print station', '/canteen/print/queue?role=kitchen&since=2000-01-01T00:00:00Z', H);
+  check('…print stations get no KOT while section printers are on (the bill still prints at the counter)', ![...sq.jobs, ...kq.jobs].some(j => j.kind === 'kot') && sq.jobs.some(j => j.kind === 'bill'), JSON.stringify([...sq.jobs, ...kq.jobs].map(j => j.kind)));
+
+  // a printer that is off: retried, then failed and shown on the Kitchen screen, then reprinted
+  await A.off(); const nA2 = A.got.length;
+  const o2 = await sell([{ id: tea.id, qty: 1 }]);
+  const failedJob = await waitFor(async () => (await q("SELECT * FROM canteen_print_jobs WHERE order_id=? AND status='failed'", o2.id))[0], 12000);
+  check('a printer that is off: tried 4 times, then failed with the reason', failedJob?.tries === 4 && /refused|answer/i.test(failedJob.error || ''), JSON.stringify(failedJob));
+  const kit = await ok('the Kitchen screen', '/canteen/kitchen', H), kc = kit.kots.find(k => k.id === o2.id);
+  check('…shows the failed Tea slip on that KOT', kc?.print?.some(p => p.section === 'Tea' && p.status === 'failed'), JSON.stringify(kc?.print));
+  await A.on();
+  await ok('Reprint the KOT', `/canteen/orders/${o2.id}/kot`, { ...H, method: 'POST' });
+  check('…printer A prints it, marked REPRINT', await waitFor(() => A.got.length > nA2 && A.text().slice(nA2).some(t => t.includes('REPRINT') && t.includes('1 x Tea'))), A.text().slice(nA2).join('|'));
+
+  // two helpers on the same key: each slip prints once
+  agent(globalThis.__key2 = key2); const nA3 = A.got.length;
+  const o3 = await sell([{ id: tea.id, qty: 3 }]);
+  await waitFor(() => A.got.length > nA3); await sleep(1200);
+  check('two helpers running: the slip prints once', A.text().slice(nA3).filter(t => t.includes('3 x Tea')).length === 1, A.text().slice(nA3).join('|'));
+
+  // a slip keeps the section it was made for, even if the category moves before it prints
+  await stopAgents(); const nA4 = A.got.length;
+  const o4 = await sell([{ id: tea.id, qty: 4 }]);
+  await ok('move Tea & snacks to the Biryani section', `/canteen/categories/${catTea.id}/section`, { ...H, method: 'PUT', body: { section_id: sBir.id } });
+  agent(key2);
+  check('…the waiting slip still prints on the Tea printer', await waitFor(() => A.text().slice(nA4).some(t => t.includes('4 x Tea'))), A.text().slice(nA4).join('|'));
+  await ok('Tea & snacks back to Tea', `/canteen/categories/${catTea.id}/section`, { ...H, method: 'PUT', body: { section_id: sTea.id } });
+
+  // section printers off: KOTs go back to the print stations, no slips are made
+  await ok('section printers off', '/canteen/printers', { ...H, method: 'PUT', body: { on: false } });
+  const o5 = await sell([{ id: tea.id, qty: 1 }]);
+  check('…no section slips for the order', (await q('SELECT 1 FROM canteen_print_jobs WHERE order_id=?', o5.id)).length === 0);
+  const sq2 = await ok('the counter print station again', '/canteen/print/queue?role=counter&since=2000-01-01T00:00:00Z', H);
+  check('…and the KOT is back at the print station', sq2.jobs.some(j => j.kind === 'kot' && j.order.id === o5.id), JSON.stringify(sq2.jobs.map(j => j.kind)));
+  await ok('section printers on again', '/canteen/printers', { ...H, method: 'PUT', body: { on: true } });
+  globalThis.__ctx = { SA, H, hyd, sTea, sBir, sSweet, catTea, catBir, catSweet, tea, bir, jam, key: key2, sell, o3, o4 };
+} catch (e) { failed++; failures.push('crashed: ' + e.stack); console.error(e); }
+finally {
+  await stopAgents(); await stop(); await A.off().catch(() => {}); await B.off().catch(() => {});
+  await db.end(); await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`).catch(() => {}); await admin.end(); fs.rmSync(TMP, { recursive: true, force: true });
+  console.log(`\n${passed} passed, ${failed} failed`); if (failures.length) console.log(failures.map(f => '  - ' + f).join('\n'));
+  process.exit(failed ? 1 : 0);
+}

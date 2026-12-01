@@ -16,7 +16,8 @@
     "lint:check": "eslint .",
     "format:check": "node tools/format-changed.mjs",
     "format": "node tools/format-changed.mjs --write",
-    "test:campuses": "node --no-warnings test/campuses.mjs"
+    "test:campuses": "node --no-warnings test/campuses.mjs",
+    "test:print": "node --no-warnings test/canteen-print.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",
