@@ -49,7 +49,7 @@ notice must keep working, with the same URLs (`/d/<slug>`), unchanged for studen
 - `users.tenant_id` stays, as the **home campus**: for a campus admin, the campus they administer (a campus admin
   administers exactly one campus); for a provider, the default campus their screens open on. Kept for every existing
   query that reads it.
-- Where a provider *works* is decided by what they are put on, all of which is already stored per campus:
+- Where a provider _works_ is decided by what they are put on, all of which is already stored per campus:
   `service_members` (department teams), mail desk officers / managers, lead callers, canteen jobs, escalation person.
 - `services.dept_key TEXT`: the same department on different campuses shares a key. Migration: each existing service
   gets its own key (a fresh id); copies made by "reuse" get the source's key. Used only for "per department across
@@ -102,7 +102,7 @@ notice must keep working, with the same URLs (`/d/<slug>`), unchanged for studen
   tenant. Team picks on People → Edit are per campus: the current campus's departments, as today, with a line listing
   their teams on other campuses.
 - **Who may change a shared person** (my call): a campus admin edits a provider's name, phone and their teams on
-  *their* campus. Deactivating, password reset, changing role or email are allowed to a campus admin only when the
+  _their_ campus. Deactivating, password reset, changing role or email are allowed to a campus admin only when the
   person works on no other campus; otherwise only the super admin (the campus admin can take them off their own
   campus's teams instead). Making someone a campus admin is super admin only, as today.
 - The campus dropdown for the super admin groups campuses by tenant.

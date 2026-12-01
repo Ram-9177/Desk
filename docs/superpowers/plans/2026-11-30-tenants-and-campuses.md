@@ -34,8 +34,9 @@
 **Files:** Modify `db.js` (SCHEMA + exports), `server.js` (start-up migration, `POST/PATCH /tenants`). Test: `test/e2e.mjs` section B.
 
 **Interfaces — Produces:**
+
 - Tables: `orgs (id TEXT PK, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, is_active INT DEFAULT 1, created_at TEXT)`; `tenants.org_id TEXT REFERENCES orgs(id)`; `services.dept_key TEXT`.
-- `db.js`: `export const SAME_ORG = col => \`${col} IN (SELECT o2.id FROM tenants o2 WHERE o2.org_id=(SELECT o3.org_id FROM tenants o3 WHERE o3.id=?))\`` — one `?` = a campus id; true for every campus of that campus's tenant.
+- `db.js`: `export const SAME_ORG = col => \`${col} IN (SELECT o2.id FROM tenants o2 WHERE o2.org_id=(SELECT o3.org_id FROM tenants o3 WHERE o3.id=?))\``— one`?` = a campus id; true for every campus of that campus's tenant.
 - `db.js`: `orgOf(tenantId) -> Promise<string|null>`.
 
 - [ ] Tests: after creating ALPHA and BETA without org, each has its own `org_id` and they differ; `POST /orgs` `{code:'SMR', name:'St Marys'}` returns an org; `POST /tenants {…, org_id}` puts the campus in it; `PATCH /tenants/:id {org_id}` moves it; existing services have a `dept_key`.

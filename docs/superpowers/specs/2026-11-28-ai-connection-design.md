@@ -142,7 +142,7 @@ New **AI** item in the admin navigation (super admins only, next to Tenants), ro
 ### Usage and limits
 
 - New table `ai_usage`: `id, created_at, feature, tenant_id, model, input_tokens, output_tokens, cache_read_tokens,
-  cache_write_tokens, cost_usd, ok, error`. One row per API call, including failed ones (cost 0).
+cache_write_tokens, cost_usd, ok, error`. One row per API call, including failed ones (cost 0).
 - Cost is computed from the API's `usage` object with a price table per model held in `ai.js` (input, output, cache
   read, cache write per million tokens), updated by hand when prices change.
 - `spent(feature)` = sum of `cost_usd` for the UTC month. Checked **before** every call; if `spent >= limit` the call
@@ -176,7 +176,7 @@ preview shows a proper reply written **from the ticket and that note together**:
 provider says now, and what happens next, in the step's tone (work started, on hold, resumed, closed, rejected, update).
 
 - In `POST /tickets/:id/preview`, when `aiReady('replies')` and `text_as_is` is not set: call `aiWriteReply({ note,
-  step, ticket })`. The ticket context sent is: subject, description, problem label, location, the requester's first
+step, ticket })`. The ticket context sent is: subject, description, problem label, location, the requester's first
   name, the requester's public notes on this ticket (latest 3, as written), the provider's earlier public replies
   (latest 2), the hold reason and resume-by date when the step is "on hold", and the service and campus names.
   Emails and phone numbers are scrubbed. On any failure or when not ready, the dictionary polisher runs as today.
@@ -245,10 +245,10 @@ provider says now, and what happens next, in the step's tone (work started, on h
   - `how_it_works` — short, fixed text about a feature of ONE Desk (SLA, queue, hold, escalation, reopen, points,
     duplicates, photos, food, canteen, notices) taken from the app's own copy, so "how does the queue work" needs no
     guessing.
-  A tool asked for something outside the user's access returns a tool error saying so, and Claude tells the user that
-  part is for admins or another team.
+    A tool asked for something outside the user's access returns a tool error saying so, and Claude tells the user that
+    part is for admins or another team.
 - **Answer:** structured output `{ answer, tickets: [ticket numbers mentioned], follow_ups: [up to 3 short
-  questions] }`. The server turns `tickets` into the panel's item links (only numbers that a tool actually returned)
+questions] }`. The server turns `tickets` into the panel's item links (only numbers that a tool actually returned)
   and `follow_ups` into chips. The answer is plain text, a few sentences or a short list, in the user's language.
 - **Fallback:** when the Super Bot is off, over its limit or cap, or fails, the existing keyword staff bot answers,
   with its chips. The panel header reads "Super Bot" with "Ask anything about your campus" when it is on, and the

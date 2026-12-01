@@ -12,19 +12,19 @@ Exactly the people who can edit the menu today: `need(req)` in `canteen.js` (`ac
 
 ## Fields (what a file column can map to)
 
-| Field | Required | Rule (same as `itemFields`) |
-|---|---|---|
-| category | no | text up to 60; created when missing; up to 50 categories per campus; an empty cell puts the item under "Uncategorised" |
-| name | yes | up to 80 |
-| price | yes | rupees, `parsePrice` (accepts `₹`, commas, `40`, `12.50`) |
-| description | no | up to 200 |
-| is_veg | no | `1/0`, `yes/no`, `y/n`, `true/false`, `veg/non-veg` (any case); default veg |
-| sold_out | no | same truthy forms; default 0 |
-| active | no | same truthy forms; default 1 |
-| sort_order | no | whole number |
-| deal_pct | no | 1 to 90 |
-| deal_kind | with deal_pct | `discount`, `flash`, `eod` (also accept the labels "Flash sale", "End-of-day sale", case-insensitive) |
-| deal_minutes | flash and eod | 5 to 1440 |
+| Field        | Required      | Rule (same as `itemFields`)                                                                                            |
+| ------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| category     | no            | text up to 60; created when missing; up to 50 categories per campus; an empty cell puts the item under "Uncategorised" |
+| name         | yes           | up to 80                                                                                                               |
+| price        | yes           | rupees, `parsePrice` (accepts `₹`, commas, `40`, `12.50`)                                                              |
+| description  | no            | up to 200                                                                                                              |
+| is_veg       | no            | `1/0`, `yes/no`, `y/n`, `true/false`, `veg/non-veg` (any case); default veg                                            |
+| sold_out     | no            | same truthy forms; default 0                                                                                           |
+| active       | no            | same truthy forms; default 1                                                                                           |
+| sort_order   | no            | whole number                                                                                                           |
+| deal_pct     | no            | 1 to 90                                                                                                                |
+| deal_kind    | with deal_pct | `discount`, `flash`, `eod` (also accept the labels "Flash sale", "End-of-day sale", case-insensitive)                  |
+| deal_minutes | flash and eod | 5 to 1440                                                                                                              |
 
 Up to 500 items per campus in total (existing cap); a file may hold at most 500 rows and 5 MB.
 

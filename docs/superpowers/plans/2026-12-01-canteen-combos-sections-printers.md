@@ -14,6 +14,7 @@ Combos are items (`is_combo`) with parts; order lines carry `parts`, which the K
 **Spec:** `docs/superpowers/specs/2026-12-01-canteen-combos-sections-printers-design.md`
 
 ## Global Constraints
+
 - Counter bills unchanged (full bill at the counter print station). KOTs: section slips only once section printers are on.
 - Section printers can be switched on only when the default section has a printer IP.
 - Items of a section without IP / switched off print on the default section's printer under a line naming their section.
@@ -24,6 +25,7 @@ Combos are items (`is_combo`) with parts; order lines carry `parts`, which the K
 - Migrations additive/idempotent. `npm test`, `npm run test:campuses`, `npm run test:mail` stay green; `eslint .` 0 problems.
 
 ## Review Focus
+
 - Printer unreachable (connection refused / timeout) → retries, then failed and visible, never lost (Task 2 test).
 - Two helpers running with the same key → each job printed once (claim is atomic) (Task 2 test).
 - Wrong or replaced print key → 401, no jobs leak (Task 1 test).
@@ -37,6 +39,7 @@ Combos are items (`is_combo`) with parts; order lines carry `parts`, which the K
 **Files:** Modify `canteen.js` (SCHEMA, routes, `PERMS` add `settings_print` "Kitchen printers"), Create `tools/print-agent.mjs`, Create `test/canteen-print.mjs`, `package.json` script `test:print`.
 
 **Interfaces — Produces:**
+
 - Tables `canteen_sections`, `canteen_print_jobs` (spec columns); `canteen_categories.section_id`; `tenants.canteen_print_key_hash`; `payOf(tn).sections_on` (bool, default false).
 - Staff (`settings_print`): `GET /canteen/printers` → `{ on, helper: { seen_at, online }, has_key, sections: [...], categories: [{ id, name, section_id }] }`; `POST /canteen/sections`, `PATCH /canteen/sections/:id`, `DELETE /canteen/sections/:id`; `PUT /canteen/categories/:id/section {section_id}`; `POST /canteen/printers/key` → `{ key }`; `PUT /canteen/printers {on}`; `POST /canteen/sections/:id/test`.
 - Helper (`x-print-key`): `GET /api/canteen-print/jobs` → `[{ id, ip, port, paper, lines, reprint }]` (claims); `POST /api/canteen-print/jobs/:id {ok, error}`.
@@ -69,7 +72,9 @@ Combos are items (`is_combo`) with parts; order lines carry `parts`, which the K
 - [ ] Implement; tests; commit.
 
 ### Task 5: Screens
+
 **Files:** `public/canteen.js`, `public/style.css`.
+
 - Set up → **Printers** tab panel: on/off switch, helper status + key (Create / Replace, shown once with the run command), sections table (name, IP:port, paper, default, last result, Test print, Edit, Delete), category → section selects.
 - Menu: **New combo** dialog (name, price, category, emoji, parts picker with qty, live "saves ₹X"); combo badge in lists.
 - Student menu + Counter: combos with "Combo · saves ₹X" and parts under the name; sold out as items.
@@ -78,4 +83,5 @@ Combos are items (`is_combo`) with parts; order lines carry `parts`, which the K
 - [ ] Browser check (Playwright script) of each screen; full suites; commit.
 
 ### Task 6: Finish
+
 - [ ] Full review (fresh reviewer), fixes with failing tests first, all suites + lint, push branch and main, confirm CI.

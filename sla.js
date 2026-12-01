@@ -1,6 +1,7 @@
 // Business-hours SLA clock: time only counts inside the tenant's working window
 // (e.g. 09:00–17:00 on working days, in the tenant's timezone).
-const DAY = 864e5, MIN = 6e4;
+const DAY = 864e5,
+  MIN = 6e4;
 
 export const DEFAULT_HOLD_REASONS = [
   { key: 'parts', label: 'Waiting for parts / material', hours: 16 },
@@ -20,30 +21,52 @@ export const POINT_RULES = [
 export const POINTS = { reopened: -5, holdBreach: -3 };
 export const closePoints = ratio => POINT_RULES.find(r => ratio <= r.upTo);
 
-const hm = s => { const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
+const hm = s => {
+  const [h, m] = String(s).split(':').map(Number);
+  return h * 60 + (m || 0);
+};
 // one formatter per time zone, made once: building one costs far more than using it, and the working-hours clock asks thousands of times
 const zoneFmt = new Map();
-const fmtOf = tz => zoneFmt.get(tz) || (zoneFmt.set(tz, new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit',
-  day: '2-digit', hour: '2-digit', minute: '2-digit' })), zoneFmt.get(tz));
+const fmtOf = tz =>
+  zoneFmt.get(tz) ||
+  (zoneFmt.set(
+    tz,
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
+  ),
+  zoneFmt.get(tz));
 function offsetMin(tz, d) {
-  const p = Object.fromEntries(fmtOf(tz).formatToParts(d).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(
+    fmtOf(tz)
+      .formatToParts(d)
+      .map(x => [x.type, x.value]),
+  );
   return (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(d.getTime() / MIN) * MIN) / MIN;
 }
 
 // The local calendar day (in tz) that contains iso: its start and the next day's start, as ISO (UTC) strings.
 export function localDay(tz, iso = new Date().toISOString()) {
-  const d = new Date(iso), d0 = Math.floor((d.getTime() + offsetMin(tz, d) * MIN) / DAY) * DAY;
+  const d = new Date(iso),
+    d0 = Math.floor((d.getTime() + offsetMin(tz, d) * MIN) / DAY) * DAY;
   const back = ms => new Date(ms - offsetMin(tz, new Date(ms)) * MIN).toISOString();
   return { start: back(d0), next: back(d0 + DAY) };
 }
 // Local midnight at the start of a 'YYYY-MM-DD' date in tz.
-export const dateStart = (tz, ymd) => localDay(tz, new Date(Date.parse(ymd + 'T12:00:00Z') - offsetMin(tz, new Date(Date.parse(ymd + 'T12:00:00Z'))) * MIN).toISOString()).start;
+export const dateStart = (tz, ymd) =>
+  localDay(tz, new Date(Date.parse(ymd + 'T12:00:00Z') - offsetMin(tz, new Date(Date.parse(ymd + 'T12:00:00Z'))) * MIN).toISOString()).start;
 
 export function calendar(tenant) {
-  const days = new Set(String(tenant.work_days ?? '1,2,3,4,5,6').split(',').filter(Boolean).map(Number));
+  const days = new Set(
+    String(tenant.work_days ?? '1,2,3,4,5,6')
+      .split(',')
+      .filter(Boolean)
+      .map(Number),
+  );
   return { tz: tenant.timezone || 'Asia/Kolkata', start: hm(tenant.work_start || '09:00'), end: hm(tenant.work_end || '17:00'), days };
 }
-const toLocal = (cal, iso) => { const d = new Date(iso); return d.getTime() + offsetMin(cal.tz, d) * MIN; };
+const toLocal = (cal, iso) => {
+  const d = new Date(iso);
+  return d.getTime() + offsetMin(cal.tz, d) * MIN;
+};
 const fromLocal = (cal, ms) => new Date(ms - offsetMin(cal.tz, new Date(ms)) * MIN).toISOString();
 // working window [start, end) of the local day containing ms, or null on a day off
 function windowOf(cal, ms) {
@@ -54,11 +77,13 @@ function windowOf(cal, ms) {
 // The instant reached after `minutes` of working time from `iso`.
 export function addWorking(cal, iso, minutes) {
   if (!cal.days.size || cal.end <= cal.start) throw new Error('No working hours configured');
-  let t = toLocal(cal, iso), left = Math.max(0, minutes);
+  let t = toLocal(cal, iso),
+    left = Math.max(0, minutes);
   for (let i = 0; i < 4000; i++) {
     const w = windowOf(cal, t);
     if (w && t < w[1]) {
-      const from = Math.max(t, w[0]), avail = (w[1] - from) / MIN;
+      const from = Math.max(t, w[0]),
+        avail = (w[1] - from) / MIN;
       if (left <= avail) return fromLocal(cal, from + left * MIN);
       left -= avail;
     }
@@ -69,7 +94,9 @@ export function addWorking(cal, iso, minutes) {
 
 // Working minutes between two instants (0 if b <= a).
 export function workingBetween(cal, a, b) {
-  let t = toLocal(cal, a), end = toLocal(cal, b), sum = 0;
+  let t = toLocal(cal, a),
+    end = toLocal(cal, b),
+    sum = 0;
   for (let i = 0; t < end && i < 4000; i++) {
     const w = windowOf(cal, t);
     if (w) sum += Math.max(0, Math.min(end, w[1]) - Math.max(t, w[0])) / MIN;

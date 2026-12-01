@@ -157,6 +157,7 @@ Teams post notices for students (Notices in the staff menu): a title, a message,
 ## Same-day duplicate reports
 
 When several students report the same problem on the same day (same campus, service, room and dropdown answer), their reports join one ticket automatically; a typed "Other" answer joins only when it is nearly identical to an earlier one (filler words ignored, about 85% alike). Every student still gets their own ticket number and tracking link, and sees only their own notes. The provider sees one ticket listing every student with their number, complaint and photos. A provider can **Join** a ticket into another of the same service and room (any day) and **Split out** a student, who keeps their number; a student whose own ticket had been joined gets it back. Two emails go to students, **Handled with others** and **Handled separately** (both on the Desk emails page), and each names only that student's own number. Whether duplicates join silently or ask first is still the super-admin setting on the Tenants page (silent / confirm).
+
 ## Leads from the WhatsApp bot (tele-callers)
 
 Enquiries that come in on the campus WhatsApp bot land in **Leads** (staff menu). Tele-callers call each one back, write down how the call went and when to call next. Campus admins see the whole team. It is kept apart from the ticket desk, with its own tables (`leads.js`, `public/leads.js`).

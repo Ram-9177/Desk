@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import nspell from 'nspell';
 
-const here = path.dirname(fileURLToPath(import.meta.url)), require = createRequire(import.meta.url), dictDir = require.resolve('dictionary-en-gb').replace(/index\.js$/, '');
+const here = path.dirname(fileURLToPath(import.meta.url)),
+  require = createRequire(import.meta.url),
+  dictDir = require.resolve('dictionary-en-gb').replace(/index\.js$/, '');
 const spell = nspell(fs.readFileSync(dictDir + 'index.aff'), fs.readFileSync(dictDir + 'index.dic'));
 const VOCAB = `
 checked checking cleaned cleaning changed changing replaced replacing replacement repaired repairing repair damaged damage ordered ordering installed installing installation
@@ -53,32 +55,66 @@ blanket laundry uniform vehicle vehicles parking pickup routes conductor diesel 
 dressing bandage appointment consultation physiotherapy therapy exercise equipment instrument instruments wheelchair stretcher oxygen gloves cleanliness sweeping mopping dusting
 mosquito mosquitoes fogging spraying pesticide patrol visitor visitors footage incident stolen property belongings wallet served serving cooked cooking vegetable vegetables
 chicken snacks drinking glasses plates spoons
-`.split(/\s+/).filter(Boolean);
+`
+  .split(/\s+/)
+  .filter(Boolean);
 
-const never = new Set(fs.readFileSync(path.join(here, 'never-touch.txt'), 'utf8').split(/\s+/).filter(Boolean).map(w => w.toLowerCase()));
+const never = new Set(
+  fs
+    .readFileSync(path.join(here, 'never-touch.txt'), 'utf8')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(w => w.toLowerCase()),
+);
 const isWord = w => spell.correct(w) || spell.correct(w[0].toUpperCase() + w.slice(1));
-const slips = w => { const out = new Set();
+const slips = w => {
+  const out = new Set();
   for (let i = 1; i < w.length; i++) out.add(w.slice(0, i) + w.slice(i + 1)); // a letter left out (never the first)
   for (let i = 1; i < w.length - 1; i++) if (w[i] !== w[i + 1]) out.add(w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2)); // two neighbours swapped
   for (let i = 1; i < w.length; i++) out.add(w.slice(0, i + 1) + w[i] + w.slice(i + 1)); // a letter doubled (never the first)
-  out.delete(w); return [...out]; };
+  out.delete(w);
+  return [...out];
+};
 // every dictionary word a slip could have come from
-const origins = v => { const out = new Set(), tryIt = x => { if (x !== v && spell.correct(x)) out.add(x); };
+const origins = v => {
+  const out = new Set(),
+    tryIt = x => {
+      if (x !== v && spell.correct(x)) out.add(x);
+    };
   for (let i = 1; i <= v.length; i++) for (const c of 'abcdefghijklmnopqrstuvwxyz') tryIt(v.slice(0, i) + c + v.slice(i));
   for (let i = 0; i < v.length - 1; i++) if (v[i] !== v[i + 1]) tryIt(v.slice(0, i) + v[i + 1] + v[i] + v.slice(i + 2));
   for (let i = 1; i < v.length; i++) if (v[i] === v[i - 1]) tryIt(v.slice(0, i) + v.slice(i + 1));
-  return out; };
+  return out;
+};
 
 const bad = VOCAB.filter(w => w.length < 6 || !/^[a-z]+$/.test(w) || !spell.correct(w));
-if (bad.length) { console.error('Not usable (under 6 letters or not in the dictionary):', bad.join(' ')); process.exit(1); }
-const map = {}, dropped = { word: 0, never: 0, unclear: 0 };
-for (const w of [...new Set(VOCAB)]) for (const v of slips(w)) {
-  if (v.length < 6) continue; // shorter slips are too easily somebody's name (Wahed, Sumit)
-  if (isWord(v)) { dropped.word++; continue; }
-  if (never.has(v)) { dropped.never++; console.error('  name or term, left alone:', v, '(would have become', w + ')'); continue; }
-  const from = origins(v); if (from.size !== 1 || !from.has(w)) { dropped.unclear++; continue; }
-  map[v] = w;
+if (bad.length) {
+  console.error('Not usable (under 6 letters or not in the dictionary):', bad.join(' '));
+  process.exit(1);
 }
+const map = {},
+  dropped = { word: 0, never: 0, unclear: 0 };
+for (const w of [...new Set(VOCAB)])
+  for (const v of slips(w)) {
+    if (v.length < 6) continue; // shorter slips are too easily somebody's name (Wahed, Sumit)
+    if (isWord(v)) {
+      dropped.word++;
+      continue;
+    }
+    if (never.has(v)) {
+      dropped.never++;
+      console.error('  name or term, left alone:', v, '(would have become', w + ')');
+      continue;
+    }
+    const from = origins(v);
+    if (from.size !== 1 || !from.has(w)) {
+      dropped.unclear++;
+      continue;
+    }
+    map[v] = w;
+  }
 const keys = Object.keys(map).sort();
 fs.writeFileSync(path.join(here, '..', 'typos.json'), '{\n' + keys.map(k => `${JSON.stringify(k)}:${JSON.stringify(map[k])}`).join(',\n') + '\n}\n');
-console.log(`typos.json: ${keys.length} slips of ${new Set(VOCAB).size} words (left out: ${dropped.word} real words, ${dropped.never} names or terms, ${dropped.unclear} that could be more than one word)`);
+console.log(
+  `typos.json: ${keys.length} slips of ${new Set(VOCAB).size} words (left out: ${dropped.word} real words, ${dropped.never} names or terms, ${dropped.unclear} that could be more than one word)`,
+);
