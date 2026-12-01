@@ -27,6 +27,7 @@ import {
   FOOD_CATEGORIES,
   mealAt,
   isEmail,
+  OAMS_URL,
 } from './shared.js';
 import { initCanteen, canteenCard, studentCanteen, canteenPage } from './canteen.js';
 import { initLeads, leadsPage } from './leads.js';
@@ -82,6 +83,7 @@ const TONE = {
   history: 'blue',
   file: 'blue',
   mail: 'blue',
+  calendar: 'blue',
   home: 'blue',
   chart: 'blue',
   ticket: 'blue',
@@ -122,6 +124,8 @@ const I = (n, s = 20) =>
   `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${
     {
       home: '<path d="M3 11l9-8 9 8v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"/>',
+      calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',
+      external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
       tasks: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>',
       plus: '<path d="M12 5v14M5 12h14"/>',
       chart: '<path d="M4 20V10M10 20V4M16 20v-6M22 20H2"/>',
@@ -1527,6 +1531,8 @@ async function shell(active, render, title) {
     S.foodOk && ['c/food', 'Food scores', 'utensils'],
     S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'],
     S.mailOk && ['c/mail', 'AI Mail', 'mail'],
+    // the Executive appointments app (OAMS): admins only, when the campus has it on and the super admin left it on for them
+    campusOn(tenantObj(), 'appointments') && f('appointments') && ['c/appointments', 'Appointments', 'calendar'],
     S.leadsOk && ['c/leads', 'Leads', 'phone'],
     f('attention') && ['c/attention', 'Attention', 'bell'],
     mine('reports') && ['c/reports', 'Reports', 'chart'],
@@ -1552,7 +1558,7 @@ async function shell(active, render, title) {
   if (!all.some(n => n[0] === active) && !['c/me', 'c/food', 'c/canteen', 'c/leads'].includes(active) && title !== 'Ticket') return location.replace('#/c');
   const nav = all.filter(n => n[0] !== 'c/new'); // New ticket is the Home header's primary button and the phone's centre tab
   // desktop header: the everyday screens; set-up screens (SLA, Email, People, Audit, Tenants) sit under More so the header never overflows
-  const MAIN = ['c', 'c/canteen', 'c/mail', ...(S.leadsOn ? ['c/leads'] : []), 'c/food', 'c/attention', 'c/reports', 'c/services'],
+  const MAIN = ['c', 'c/canteen', 'c/mail', 'c/appointments', ...(S.leadsOn ? ['c/leads'] : []), 'c/food', 'c/attention', 'c/reports', 'c/services'],
     navMain = nav.filter(n => MAIN.includes(n[0])),
     navMore = nav.filter(n => !MAIN.includes(n[0]));
   const cur = h => (active === h ? 'class="on" aria-current="page"' : '');
@@ -1587,7 +1593,7 @@ async function shell(active, render, title) {
     <nav class="bnav" aria-label="Primary" ${S.canteenOnly || S.leadsOnly ? 'hidden' : ''}>${bn('c', 'Home', 'home')}
       <a href="${bellHref}" ${bellAttr} ${active === 'c/attention' ? 'class="on" aria-current="page"' : ''}>${I('bell', 22)}<span>Attention</span><i class="ndot" hidden></i></a>
       <a href="#/c/new" class="newt" aria-label="New ticket">${I('plus', 24)}</a>
-      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/leads', 'c/notices'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
+      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/appointments', 'c/leads', 'c/notices'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
   app.querySelectorAll('[data-overdue]').forEach(
     a =>
       (a.onclick = () => {
@@ -1774,11 +1780,32 @@ const NEED_FEATURE = {
   'c/email': 'email',
   'c/food': 'food',
   'c/audit': 'audit',
+  'c/appointments': 'appointments',
 };
 const noAccess = k => main => {
   main.innerHTML = `<div class="card empty" style="text-align:center;padding:36px 20px"><div style="display:flex;justify-content:center">${tile('shield', 22)}</div><h2 style="margin:12px 0 6px">${esc(ADMIN_FEATURES.find(x => x[0] === k)[1])} is turned off for you</h2>
   <p class="muted">The super admin decides which features each campus admin can use. Ask them if you need this one.</p><a class="btn" href="#/c">Back to Home</a></div>`;
 };
+// Appointments: the Executive appointments app (OAMS) is a separate app with its own sign-in; this page opens it.
+// Who sees the item is decided here (campus feature + the admin's feature), what they can do there by OAMS itself.
+function appointmentsPage(main) {
+  const app = `${OAMS_URL}/login`,
+    request = `${OAMS_URL}/request`;
+  main.innerHTML = `<div class="card" style="max-width:720px">${cardHeading('calendar', 'Appointments (OAMS)')}
+    <p>Requests to meet an Executive, the shared queue, the calendar and to-dos of each Executive's desk live in the <b>Appointments</b> app.</p>
+    <p class="muted small">It opens in a new tab. Sign in there with your appointments account; what you can do is set on each Executive's desk (Access page).</p>
+    <p style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px"><a class="btn primary" href="${esc(app)}" target="_blank" rel="noopener">${I('external', 16)} Open Appointments</a>
+    <button type="button" class="btn" id="oamsCopy">${I('copy', 16)} Copy the request link</button></p>
+    <p class="muted small">The request link (<a href="${esc(request)}" target="_blank" rel="noopener">${esc(request)}</a>) is the public page where anyone asks for a meeting.</p></div>`;
+  $('#oamsCopy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(request);
+      $('#oamsCopy').innerHTML = `${I('check', 16)} Copied`;
+    } catch {
+      prompt('Copy the request link', request);
+    }
+  };
+}
 async function bellDot(admin) {
   const show = () => document.querySelectorAll('.ndot').forEach(d => (d.hidden = !S.bell?.on));
   show();
@@ -5667,6 +5694,7 @@ async function route() {
         'c/food': foodPage,
         'c/canteen': canteenPage,
         'c/leads': leadsPage,
+        'c/appointments': appointmentsPage,
       };
       if (page === 'c/inventory') {
         sessionStorage.setItem('canteen-go', 'inventory');

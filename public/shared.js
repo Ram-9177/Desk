@@ -164,6 +164,7 @@ export const ADMIN_FEATURES = [
     'Mail desk',
     'Mail settings (mailboxes, officers, reply targets, templates) and every mailbox of the campus. Off: only the mailboxes they are an officer of',
   ],
+  ['appointments', 'Appointments', 'Open the Executive appointments app (OAMS) from the desk: requests, queue, calendar and to-dos'],
 ];
 export const ADMIN_FEATURE_KEYS = ADMIN_FEATURES.map(f => f[0]);
 // features turned off for this user (only ever for campus admins)
@@ -186,7 +187,10 @@ export const CAMPUS_FEATURES = [
   ['notices', 'Notice board', 'Team and campus notices on the campus page, and the pop-up before raising a ticket'],
   ['policies', 'Policies', "Each team's policies on its form, and sharing them in replies"],
   ['mail', 'Mail desk', 'Shared mailboxes (reach@, hr@ …) — connect Microsoft 365 in Mail → Settings after turning on', true],
+  ['appointments', 'Appointments (OAMS)', 'Executive appointment requests, shared queue, calendar and to-dos, in the OAMS app', true],
 ];
+// The Executive appointments app (OAMS): a separate app with its own sign-in, opened from the Appointments item.
+export const OAMS_URL = 'https://stmarys-oams.supercxo.ai';
 export const CAMPUS_OPT_IN = CAMPUS_FEATURES.filter(f => f[3]).map(f => f[0]); // off until turned on
 const jsonList = v => {
   try {
