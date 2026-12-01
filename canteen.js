@@ -147,8 +147,9 @@ const PAY_DEFAULT = { cash: true, upi_id: '', upi_name: '', delivery: false, del
 const FLOORS = ['Ground floor', '1st floor', '2nd floor', '3rd floor', '4th floor', '5th floor', '6th floor'];
 export const payOf = tn => { try { return { ...PAY_DEFAULT, ...JSON.parse(tn.canteen_pay || '{}') }; } catch { return { ...PAY_DEFAULT }; } };
 // what the screens need to print: paper, and where bills and KOTs go (kot_to: counter, kitchen or none)
-export const printCfg = pr => ({ paper: pr.paper, auto_bill: pr.auto_bill !== false, kot_at_counter: !!pr.kot_at_counter && !pr.auto_kot, auto_kot: !!pr.auto_kot, footer: pr.bill_footer, tagline: pr.tagline,
-  kot_to: pr.auto_kot ? 'kitchen' : pr.kot_at_counter ? 'counter' : 'none' });
+// tn: with section printers on, KOTs print as section slips through the print helper, never on a screen or print station
+export const printCfg = (pr, tn) => ({ paper: pr.paper, auto_bill: pr.auto_bill !== false, kot_at_counter: !!pr.kot_at_counter && !pr.auto_kot, auto_kot: !!pr.auto_kot, footer: pr.bill_footer, tagline: pr.tagline,
+  sections: !!tn?.canteen_kot_sections, kot_to: tn?.canteen_kot_sections ? 'none' : pr.auto_kot ? 'kitchen' : pr.kot_at_counter ? 'counter' : 'none' });
 // print stations: the counter and kitchen computers ask for their prints every few seconds; one seen in the last 25 s is on
 const stations = new Map(), STATION_MS = 25000;
 const stationOn = (tid, role) => Date.now() - (stations.get(tid + ':' + role) || 0) < STATION_MS;
@@ -1035,7 +1036,7 @@ export function canteen(d) {
   S.get('/canteen/orders', wrap(async req => { const a0 = await needCan(req, 'orders'); await expire(a0.tenant); const a = a0, day = /^\d{4}-\d{2}-\d{2}$/.test(req.query.day || '') ? req.query.day : dayOf(a.tenant.timezone);
     const rows = await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND (day=? OR (day<? AND status IN ${LIVE})) ORDER BY day DESC, token_no DESC`, req.tenantId, day, day);
     const pr = payOf(a.tenant);
-    return { sla: { prep: pr.prep_sla_min, delivery: pr.delivery_sla_min }, print: printCfg(pr), upi: pr.upi_id ? { id: pr.upi_id } : null, day, open: isOpen(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), today_check: dayCheck(req.tenantId, day), orders: (await withCashier(rows)).map(o => ({ ...pub(o), check_code: checkCode(o), email: o.email, phone: o.phone, earlier: o.day !== day })) }; }));
+    return { sla: { prep: pr.prep_sla_min, delivery: pr.delivery_sla_min }, print: printCfg(pr, a.tenant), upi: pr.upi_id ? { id: pr.upi_id } : null, day, open: isOpen(a.tenant), state: stateOf(a.tenant), name: canteenName(a.tenant), today_check: dayCheck(req.tenantId, day), orders: (await withCashier(rows)).map(o => ({ ...pub(o), check_code: checkCode(o), email: o.email, phone: o.phone, earlier: o.day !== day })) }; }));
   S.post('/canteen/orders/:id/:to(accepted|rejected|ready|out|collected)', wrap(async req => {
     const to = req.params.to, a = await needCan(req, ...{ accepted: ['pay'], rejected: ['reject'], ready: ['ready', 'kitchen'], out: ['handover'], collected: ['handover', 'pos'] }[to]), o = await one('SELECT * FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId);
     if (!o) throw notFound();
@@ -1053,7 +1054,7 @@ export function canteen(d) {
       catch (e) { if (e.code === '23505') throw bad('That UPI reference is already used on another order'); throw e; }
       if (!r0.changes) throw bad('Someone else just updated this order. Please refresh.'); Object.assign(o, { pay_mode: pm, upi_ref: ref });
       o.bill_no = await giveBill(req.tenantId, o.id); Object.assign(o, { pay_status: 'paid', paid_at: now(), paid_by: req.user.id, cashier_name: req.user.name, status: 'accepted', accepted_at: now() });
-      await stockOut(req.tenantId, o, req.user); }
+      await stockOut(req.tenantId, o, req.user); await queueKots(req.tenantId, o); }
     const col = { accepted: 'accepted_at', ready: 'ready_at', out: 'out_at', collected: 'collected_at', rejected: 'closed_at' }[to];
     const r = to === 'accepted' ? { changes: 1 } : await run(`UPDATE canteen_orders SET status=?, ${col}=?, ${to === 'collected' ? 'closed_at=?,' : ''} reject_reason=?, handled_by=? WHERE id=? AND status=?`,
       to, now(), ...(to === 'collected' ? [now()] : []), to === 'rejected' ? reason : o.reject_reason, req.user.id, o.id, o.status);
@@ -1076,7 +1077,7 @@ export function canteen(d) {
     const link = `upi://pay?${new URLSearchParams({ pa: p.upi_id, pn: p.upi_name || canteenName(a.tenant), am: (amt / 100).toFixed(2), cu: 'INR', tn: `${canteenName(a.tenant)} counter bill` })}`;
     res.set({ 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }).send(await qrSvg(link)); } catch (e) { next(e); } });
   S.get('/canteen/pos', wrap(async req => { const a = await needCan(req, 'pos'), p = payOf(a.tenant);
-    return { name: canteenName(a.tenant), open: isOpen(a.tenant), upi: true, upi_id: p.upi_id, cash: true, blocks: await blocksOf(a.tenant), floors: FLOORS, delivery_fee_paise: Math.round(p.delivery_fee * 100), print: printCfg(p), left: await portionsLeft(req.tenantId), ...(await menuOf(req.tenantId)) }; }));
+    return { name: canteenName(a.tenant), open: isOpen(a.tenant), upi: true, upi_id: p.upi_id, cash: true, blocks: await blocksOf(a.tenant), floors: FLOORS, delivery_fee_paise: Math.round(p.delivery_fee * 100), print: printCfg(p, a.tenant), left: await portionsLeft(req.tenantId), ...(await menuOf(req.tenantId)) }; }));
   S.post('/canteen/pos', wrap(async req => { const a = await needCan(req, 'pos'), tn = a.tenant, b = req.body;
     if (!isOpen(tn)) throw bad('Open the canteen for the day first');
     const mode = b.pay_mode === 'upi' ? 'upi' : 'cash', lines = Array.isArray(b.items) ? b.items.slice(0, MAX_LINES + 1) : [];
@@ -1114,7 +1115,7 @@ export function canteen(d) {
         service, table_no: service === 'dine_in' ? str(b.table_no, 10) || null : null, deliver_to: deliverTo, deliver_addr: addr ? JSON.stringify(addr) : null, delivery_fee_paise: fee };
       try { await run(`INSERT INTO canteen_orders (${Object.keys(o).join(',')}) VALUES (${Object.keys(o).map(() => '?').join(',')})`, ...Object.values(o)); }
       catch (e) { if (e.code !== '23505') throw e; if (/upi/.test(e.constraint || '')) throw bad('That UPI reference is already used on another order'); continue; }
-      o.bill_no = await giveBill(tn.id, o.id); await stockOut(tn.id, o, req.user);
+      o.bill_no = await giveBill(tn.id, o.id); await stockOut(tn.id, o, req.user); await queueKots(tn.id, o);
       return { ...pub({ ...o, cashier_name: req.user.name }), change_paise: tendered != null ? tendered - total : 0 };
     }
     throw new HttpErr(503, 'BUSY', 'Busy, please try again');
@@ -1215,6 +1216,37 @@ export function canteen(d) {
     else await run("UPDATE canteen_print_jobs SET status='failed', error=? WHERE id=?", err, j.id);
     if (j.section_id) await run('UPDATE canteen_sections SET last_status=?, last_error=?, last_at=? WHERE id=?', okd ? 'ok' : 'error', okd ? null : err, n, j.section_id);
     return { ok: true }; }));
+  // A paid order's KOT as one slip per kitchen section (its category's section; none: the default section). A combo prints as its
+  // parts, each on its own section's slip. Slips are kept with their lines, so a category moved later does not change them.
+  async function queueKots(tid, o, { reprint = false } = {}) {
+    const tn = await tenantRow(tid); if (!tn?.canteen_kot_sections) return 0;
+    const secs = await sectionsOf(tid), def = secs.find(x => x.is_default); if (!def) return 0;
+    const lines = []; for (const l of typeof o.items === 'string' ? JSON.parse(o.items) : o.items || []) {
+      if (Array.isArray(l.parts) && l.parts.length) for (const p of l.parts) lines.push({ id: p.id, name: p.name, qty: p.qty * l.qty, of: l.name, booked: l.booked });
+      else lines.push({ id: l.id, name: l.name, qty: l.qty, booked: l.booked }); }
+    if (!lines.length) return 0;
+    const where = Object.fromEntries((await all('SELECT i.id, c.section_id FROM canteen_items i LEFT JOIN canteen_categories c ON c.id=i.category_id WHERE i.tenant_id=? AND i.id = ANY(?::text[])', tid, [...new Set(lines.map(l => String(l.id)))]))
+      .map(r => [r.id, secs.some(x => x.id === r.section_id) ? r.section_id : def.id]));
+    const groups = new Map(); for (const l of lines) { const sid = where[l.id] || def.id; groups.set(sid, [...(groups.get(sid) || []), l]); }
+    const at = new Date(o.accepted_at || o.paid_at || Date.now()).toLocaleTimeString('en-IN', { timeZone: tn.timezone || 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+    const how = o.fulfil === 'delivery' ? `Delivery: ${o.deliver_to || ''}` : o.service === 'dine_in' ? `Dine in${o.table_no ? ` · table ${o.table_no}` : ''}` : o.channel === 'counter' ? 'Takeaway' : 'Pickup';
+    for (const [sid, ls] of groups) { const x = secs.find(s => s.id === sid);
+      await queueJob(tid, { order_id: o.id, section_id: sid, kind: 'kot', reprint: reprint ? 1 : 0, title: `KOT ${tokenLabel(o.token_no)} · ${x.name}`,
+        lines: [{ t: x.name, center: true, bold: true }, { t: `KOT ${tokenLabel(o.token_no)}`, big: true, center: true }, { t: `${at} · ${how}`, center: true }, { hr: true },
+          ...ls.map(l => ({ t: `${l.qty} x ${l.name}${l.of ? ` (${l.of})` : ''}${l.booked ? ' - was out of stock' : ''}`, bold: true })),
+          ...(o.note ? [{ hr: true }, { t: `Note: ${o.note}` }] : []), { hr: true }, { t: o.name || '' }] }); }
+    return groups.size; }
+  // the Kitchen screen: how each order's slips went (latest per section)
+  const slipsOf = async (tid, ids) => { if (!ids.length) return {}; const secs = await sectionsOf(tid), m = {};
+    for (const j of await all('SELECT DISTINCT ON (order_id, section_id) order_id, section_id, status, error FROM canteen_print_jobs WHERE tenant_id=? AND order_id = ANY(?::text[]) ORDER BY order_id, section_id, created_at DESC', tid, ids))
+      (m[j.order_id] ||= []).push({ section: secs.find(x => x.id === j.section_id)?.name || 'Kitchen', status: j.status, error: j.error });
+    return m; };
+  // Print KOT again (Kitchen screen): with section printers on, the order's section slips go again, marked REPRINT
+  S.post('/canteen/orders/:id/kot', wrap(async req => { const a = await needCan(req, 'kitchen', 'print_bill');
+    const o = await one('SELECT * FROM canteen_orders WHERE id=? AND tenant_id=?', req.params.id, req.tenantId); if (!o) throw notFound();
+    if (!a.tenant.canteen_kot_sections) throw bad('Section printers are off: print the KOT from this screen');
+    if (o.pay_status !== 'paid') throw bad('A KOT is printed once the order is paid');
+    return { slips: await queueKots(req.tenantId, o, { reprint: true }) }; }));
   // a print station's queue: the bills and KOTs this computer should print now. role = counter or kitchen; since = when it became a station
   S.get('/canteen/print/queue', wrap(async req => { const role = req.query.role === 'kitchen' ? 'kitchen' : 'counter', a = await needCan(req, ...(role === 'kitchen' ? ['kitchen', 'print_bill'] : ['print_bill']));
     stations.set(req.tenantId + ':' + role, Date.now());
@@ -1222,9 +1254,9 @@ export function canteen(d) {
     const since = new Date(Math.max(Date.parse(req.query.since) || Date.now(), Date.now() - 6 * 3600e3)).toISOString(); // a station prints what came after it was switched on (by the server's clock; never more than 6 hours back)
     const bills = role === 'counter' ? await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND pay_status='paid' AND status NOT IN ('rejected','cancelled') AND (bill_ask=1 OR (? AND coalesce(bill_prints,0)=0 AND paid_at >= ?)) ORDER BY paid_at LIMIT 10`, req.tenantId, !!pr.auto_bill, since) : [];
     const autoKot = role === 'kitchen' ? pr.auto_kot : pr.kot_at_counter && !pr.auto_kot;
-    const kots = kr === role || autoKot ? await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND status IN ('accepted','ready','out','collected') AND ((kot_ask=1 AND ?) OR (? AND status='accepted' AND coalesce(kot_prints,0)=0 AND accepted_at >= ?)) ORDER BY accepted_at LIMIT 10`, req.tenantId, kr === role, !!autoKot, since) : [];
+    const kots = !a.tenant.canteen_kot_sections && (kr === role || autoKot) ? await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND status IN ('accepted','ready','out','collected') AND ((kot_ask=1 AND ?) OR (? AND status='accepted' AND coalesce(kot_prints,0)=0 AND accepted_at >= ?)) ORDER BY accepted_at LIMIT 10`, req.tenantId, kr === role, !!autoKot, since) : [];
     const withC = await withCashier([...bills, ...kots]);
-    return { name: canteenName(a.tenant), print: printCfg(pr), day, jobs: [...bills.map(o => ({ kind: 'bill', order: pub(withC.find(x => x.id === o.id) || o) })), ...kots.map(o => ({ kind: 'kot', order: pub(o) }))],
+    return { name: canteenName(a.tenant), print: printCfg(pr, a.tenant), day, jobs: [...bills.map(o => ({ kind: 'bill', order: pub(withC.find(x => x.id === o.id) || o) })), ...kots.map(o => ({ kind: 'kot', order: pub(o) }))],
       since, other: { counter: stationOn(req.tenantId, 'counter'), kitchen: stationOn(req.tenantId, 'kitchen') }, kot_to: pr.auto_kot ? 'kitchen' : pr.kot_at_counter ? 'counter' : 'none' }; }));
   // the cashier's shift: what this person took today (cash drawer check)
   S.get('/canteen/shift', wrap(async req => { const a = await needCan(req, 'pos', 'pay'), day = dayOf(a.tenant.timezone);
@@ -1238,8 +1270,8 @@ export function canteen(d) {
     const rows = await all(`SELECT * FROM canteen_orders WHERE tenant_id=? AND (status='accepted' OR (status IN ('ready','out','collected') AND ready_at > ?)) ORDER BY accepted_at`, req.tenantId, new Date(Date.now() - 2 * 3600e3).toISOString());
     const pr = payOf(a.tenant);
     const inv = await all('SELECT id, name, unit, qty, min_qty, category FROM canteen_inv_items WHERE tenant_id=? AND active=1 ORDER BY lower(name)', req.tenantId), inRec = new Set((await all('SELECT DISTINCT inv_id FROM canteen_recipes WHERE tenant_id=?', req.tenantId)).map(r => r.inv_id));
-    return { sla: { prep: pr.prep_sla_min }, print: printCfg(pr), name: canteenName(a.tenant), cook: !!a.cook, low: inv.filter(i => i.qty <= i.min_qty).map(i => ({ ...i, out: i.qty <= 0 })),
-      take: a.can.kitchen_out ? inv.map(i => ({ ...i, recipe: inRec.has(i.id) })) : null, kots: rows.filter(o => o.status === 'accepted').map(pub), done: rows.filter(o => o.status !== 'accepted').reverse().slice(0, 20).map(pub) }; }));
+    return { sla: { prep: pr.prep_sla_min }, print: printCfg(pr, a.tenant), name: canteenName(a.tenant), cook: !!a.cook, low: inv.filter(i => i.qty <= i.min_qty).map(i => ({ ...i, out: i.qty <= 0 })),
+      take: a.can.kitchen_out ? inv.map(i => ({ ...i, recipe: inRec.has(i.id) })) : null, kots: await (async () => { const ks = rows.filter(o => o.status === 'accepted'), sl = await slipsOf(req.tenantId, ks.map(o => o.id)); return ks.map(o => ({ ...pub(o), print: sl[o.id] || [] })); })(), sections_on: !!a.tenant.canteen_kot_sections, done: rows.filter(o => o.status !== 'accepted').reverse().slice(0, 20).map(pub) }; }));
   S.post('/canteen/kitchen/:id/start', wrap(async req => { await needKitchen(req);
     const r = await run(`UPDATE canteen_orders SET kot_started_at=?, kot_by=? WHERE id=? AND tenant_id=? AND status='accepted' AND kot_started_at IS NULL`, now(), req.user.id, req.params.id, req.tenantId);
     if (!r.changes) throw bad('This KOT was already started or is no longer in the kitchen. Please refresh.'); return { ok: true }; }));
