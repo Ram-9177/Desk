@@ -618,7 +618,7 @@ try {
   );
   // a late report does not undo a newer state
   await stopAgents();
-  const o6 = await sell([{ id: tea.id, qty: 5 }]);
+  await sell([{ id: tea.id, qty: 5 }]);
   const got = (await api('/canteen-print/jobs', { headers: { 'x-print-key': key2 } })).data,
     j6 = got.find(j => j.title.includes('Tea'));
   await api(`/canteen-print/jobs/${j6.id}`, { method: 'POST', headers: { 'x-print-key': key2 }, body: { ok: true } });
