@@ -11236,6 +11236,24 @@ async function uiSmoke(tok, id) {
     check('…no script errors on the Leads screens', !errors.length, errors.join(' | ').slice(0, 200));
     await visit('campus admin: Leads with every tele-caller', '/c/leads', tok.asha, '.ld-bar #ldcf');
     check('…Leads is in the desk header while it is on', await js(`return !!document.querySelector('header nav a[href="#/c/leads"]')`));
+    // Appointments (OAMS): off until the campus turns it on; then in the header for a campus admin, unless their feature is off
+    check('…no Appointments in the header while the campus has it off', await js(`return !document.querySelector('header nav a[href="#/c/appointments"]')`));
+    const apOn = (await q("SELECT features_on FROM tenants WHERE slug='alpha'"))[0].features_on,
+      ashaOff = (await q("SELECT perm_off FROM users WHERE email='asha@example.com'"))[0].perm_off;
+    await q("UPDATE tenants SET features_on=? WHERE slug='alpha'", JSON.stringify([...JSON.parse(apOn || '[]'), 'appointments']));
+    await visit('campus admin: Appointments opens the OAMS app', '/c/appointments', tok.asha, '#oamsCopy');
+    check(
+      '…Appointments is in the desk header and opens OAMS in a new tab',
+      await js(`const a = document.querySelector('#main a.btn.primary');
+      return !!document.querySelector('header nav a[href="#/c/appointments"]') && a?.href === 'https://stmarys-oams.supercxo.ai/login' && a.target === '_blank' && a.rel === 'noopener'`),
+    );
+    await visit('provider: no Appointments, a typed link goes Home', '/c/appointments', tok.pavan, '.tcard');
+    check('…provider is sent Home without the item', await js(`return location.hash === '#/c' && !document.querySelector('a[href="#/c/appointments"]')`));
+    await q("UPDATE users SET perm_off=? WHERE email='asha@example.com'", JSON.stringify([...JSON.parse(ashaOff || '[]'), 'appointments']));
+    await visit('campus admin with Appointments turned off', '/c/appointments', tok.asha, 'header nav');
+    check('…is sent Home without the Appointments item', await js(`return location.hash === '#/c' && !document.querySelector('a[href="#/c/appointments"]')`));
+    await q("UPDATE users SET perm_off=? WHERE email='asha@example.com'", ashaOff);
+    await q("UPDATE tenants SET features_on=? WHERE slug='alpha'", apOn);
     check(
       '…Set up shows the link, the key (hidden until Show), the tele-callers and the CSV import',
       await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 25 && !document.querySelector('#ldimp'); i++) await new Promise(r => setTimeout(r, 200));
