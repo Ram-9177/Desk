@@ -385,6 +385,10 @@ async function targetHours(tenantId, serviceId, priority) {
 const fmtIST = iso => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 const addH = (iso, h) => new Date(new Date(iso).getTime() + h * 3600e3).toISOString();
 const tenantRow = async id => await one('SELECT * FROM tenants WHERE id=?', id);
+// A campus row as the browser may have it: without the keys kept on it (the leads webhook key and Meta app secret, the print key's hash).
+// Those have their own screens, for the people who manage them; every other answer that carries a campus row goes through here.
+const TENANT_SECRETS = ['leads_key', 'leads_cfg', 'canteen_print_key_hash'];
+const tenantOut = t => (t ? Object.fromEntries(Object.entries(t).filter(([k]) => !TENANT_SECRETS.includes(k))) : t);
 // A department's working hours: its own, else its main team's, else the campus's
 const teamHours = (tn, s) =>
   s?.work_days
@@ -1842,17 +1846,48 @@ async function publicTicket(t, viewer, shown_no) {
 }
 // A number opens the ticket it is on: the ticket's own (its first requestor), or a joiner's (viewer = their row). A ticket joined into
 // another opens the one it went into, as the same person there. The number alone opens it; it stays in the header as opened.
-async function findPublic(slug, no) {
+// Who may open a ticket's public page: whoever holds its link (the key in every email about it, and given when it is raised), or
+// whoever knows its number AND the email or phone it was raised with. A number alone opens nothing: numbers run 0001, 0002, …
+// and a page carries what the person wrote, their photos and the team's replies. A wrong try is answered like a number that
+// does not exist, and counted per address, so neither the numbers nor the contacts can be tried one after another.
+const sameText = (a, b) => {
+  const x = Buffer.from(String(a ?? '')),
+    y = Buffer.from(String(b ?? ''));
+  return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const contactKey = c => {
+  const v = String(c ?? '')
+    .trim()
+    .toLowerCase();
+  return v.includes('@') ? v : v.replace(/\D/g, '').slice(-10);
+};
+const PUBLIC_MISSES = 40; // wrong numbers, keys or contacts per address per hour
+const proofOf = req => ({ k: req.query.k ?? req.body?.k, c: req.query.c ?? req.body?.c, ip: req.ip });
+async function findPublic(slug, no, proof) {
   const tn = await tenantBySlug(slug),
-    shown_no = normNo(no);
+    shown_no = normNo(no),
+    miss = () => {
+      if (proof) limit('pub-miss:' + proof.ip, PUBLIC_MISSES);
+      return notFound();
+    };
+  if (proof && tooMany('pub-miss:' + proof.ip, PUBLIC_MISSES, 3600e3)) throw new HttpErr(429, 'RATE_LIMIT', 'Too many tries. Please try again in an hour.');
   let t = await one('SELECT * FROM tickets WHERE tenant_id=? AND ticket_no=?', tn.id, shown_no),
     viewer = null;
   if (!t) {
     viewer = await one('SELECT * FROM ticket_requestors WHERE tenant_id=? AND ticket_no=? AND detached_at IS NULL', tn.id, shown_no);
     t = viewer && (await one('SELECT * FROM tickets WHERE id=?', viewer.ticket_id));
   }
-  if (!t || t.is_internal) throw notFound(); // a request between staff is not on the public side at all
-  if (!t.joined_into) return { t, viewer, shown_no };
+  if (!t || t.is_internal) throw miss(); // a request between staff is not on the public side at all
+  // the person this number belongs to: their key, and the contacts they gave
+  const own = viewer || (await one('SELECT * FROM ticket_requestors WHERE ticket_id=? AND is_first=1', t.id)),
+    key = (viewer ? viewer.tracking_token : t.tracking_token) || own?.tracking_token || null;
+  if (proof) {
+    const person = await one('SELECT email, phone FROM requestors WHERE id=?', own?.requestor_id || t.requestor_id),
+      c = contactKey(proof.c),
+      byContact = c.length >= 6 && [own?.contact, person?.email, person?.phone].some(x => x && contactKey(x) === c);
+    if (!sameText(proof.k, key) && !byContact) throw miss();
+  }
+  if (!t.joined_into) return { t, viewer, shown_no, key };
   // joined away: the person is whoever the number was opened as, all the way along (never someone on a ticket in between)
   const opened =
     viewer ||
@@ -1872,7 +1907,7 @@ async function findPublic(slug, no) {
       raised_at: opened?.raised_at,
       event_id: opened?.event_id,
     };
-  return { t, viewer, shown_no };
+  return { t, viewer, shown_no, key };
 }
 
 const P = express.Router();
@@ -1925,8 +1960,8 @@ P.post(
 P.get(
   '/:slug/tickets/:no',
   wrap(async req => {
-    const { t, viewer, shown_no } = await findPublic(req.params.slug, req.params.no);
-    return await publicTicket(t, viewer, shown_no);
+    const { t, viewer, shown_no, key } = await findPublic(req.params.slug, req.params.no, proofOf(req));
+    return { ...(await publicTicket(t, viewer, shown_no)), key }; // the key goes on in the page's address, so the page keeps opening
   }),
 );
 // What a student does from their page is theirs: their name on it, their row in its meta (so only they, and the team, see it).
@@ -1939,7 +1974,7 @@ const notOnIt = viewer => {
 P.post(
   '/:slug/tickets/:no/notes',
   wrap(async req => {
-    const { t, viewer: v, shown_no } = await findPublic(req.params.slug, req.params.no),
+    const { t, viewer: v, shown_no } = await findPublic(req.params.slug, req.params.no, proofOf(req)),
       viewer = await viewerOf(t, v);
     limit('note:' + t.id + ':' + (viewer.id || 'first'), 20); // per student: one busy student does not silence the others
     notOnIt(viewer);
@@ -1956,7 +1991,7 @@ P.post(
 P.post(
   '/:slug/tickets/:no/reopen',
   wrap(async req => {
-    const { t, viewer: v, shown_no } = await findPublic(req.params.slug, req.params.no),
+    const { t, viewer: v, shown_no } = await findPublic(req.params.slug, req.params.no, proofOf(req)),
       viewer = await viewerOf(t, v),
       tn = await one('SELECT * FROM tenants WHERE id=?', t.tenant_id);
     notOnIt(viewer);
@@ -2047,36 +2082,13 @@ const botNo = q => (q.match(/(?:#|\bno\.?\s*|\bticket\s*(?:no\.?|number)?\s*)(\d
 const said = (q, re) => re.test(q.toLowerCase());
 const lastUpdate = async t =>
   await one("SELECT body, created_at FROM ticket_events WHERE ticket_id=? AND is_internal=0 AND coalesce(body,'')<>'' ORDER BY id DESC LIMIT 1", t.id);
-// The latest update one student may read: the team's, or their own (never another student's note).
-const lastUpdateFor = async (t, row) =>
-  seenBy(
-    row,
-    (
-      await all(
-        "SELECT event_type, actor_type, body, created_at, meta FROM ticket_events WHERE ticket_id=? AND is_internal=0 AND coalesce(body,'')<>'' ORDER BY id DESC LIMIT 50",
-        t.id,
-      )
-    ).map(e => {
-      let m = {};
-      try {
-        m = JSON.parse(e.meta || '{}');
-      } catch {
-        /* none */
-      }
-      return { ...e, requestor_row: m.requestor_row || null };
-    }),
-    () => null,
-  ).find(Boolean);
 const REQ_CHIPS = ['Track my ticket', 'How to raise a ticket', 'Which teams can help?', 'How long will it take?', 'Daily limit', 'Reopen a ticket'];
 async function publicBot(tn, q) {
   const no = botNo(q),
     raiseLink = { title: 'Raise a ticket', href: `#/d/${tn.slug}/raise` };
   if (no) {
-    const {
-      t,
-      viewer,
-      shown_no: tno,
-    } = await findPublic(tn.slug, no).catch(e => {
+    // by its number alone the bot says where a ticket stands (status, team, target): nothing the person wrote, and no replies
+    const { t, shown_no: tno } = await findPublic(tn.slug, no).catch(e => {
       if (e.status === 404) return {};
       throw e;
     });
@@ -2086,7 +2098,6 @@ async function publicBot(tn, q) {
         chips: ['Track my ticket', 'How to raise a ticket'],
       };
     const svc = await one('SELECT name FROM services WHERE id=?', t.service_id),
-      up = await lastUpdateFor(t, await viewerOf(t, viewer)),
       names = (await handlersOf(tn.id, t.service_id)).map(p => p.name.split(' ')[0]).join(', ');
     const qi = t.status === 'open' ? await queueInfo(t) : null;
     const when =
@@ -2107,9 +2118,9 @@ async function publicBot(tn, q) {
                   : 'This ticket was not accepted. You can raise a new one.';
     return {
       text:
-        `Ticket ${tno} is ${BOT_ST[t.status]}.\n${svc.name}${t.location ? ' · ' + t.location : ''}\n${when}${names ? `\nHandled by ${names}.` : ''}` +
-        `${t.affected_count > 1 ? `\nKnown issue: ${t.affected_count} people reported this.` : ''}${up ? `\nLatest update (${fmtIST(up.created_at)}): ${up.body}` : ''}`,
-      items: [{ title: `Open ticket ${tno}`, href: `#/d/${tn.slug}/t/${tno}` }],
+        `Ticket ${tno} is ${BOT_ST[t.status]}.\n${svc.name}\n${when}${names ? `\nHandled by ${names}.` : ''}` +
+        `${t.affected_count > 1 ? `\nKnown issue: ${t.affected_count} people reported this.` : ''}\nTo see the team's replies, open the link in your email, or open the ticket with the email or phone you gave.`,
+      items: [{ title: `Open ticket ${tno}`, href: `#/d/${tn.slug}/track?no=${tno}` }],
       chips: ['Reopen a ticket', 'How long will it take?'],
     };
   }
@@ -2521,7 +2532,7 @@ S.get(
           : await all(`${ORGJ} WHERE t.id=?`, u.tenant_id);
     return {
       user: u,
-      tenants,
+      tenants: tenants.map(tenantOut),
       org: u.tenant_id ? (await one('SELECT o.* FROM orgs o JOIN tenants t ON t.org_id=o.id WHERE t.id=?', u.tenant_id)) || null : null,
       work: u.role === 'super_admin' ? [] : await workOf(u),
     };
@@ -2563,7 +2574,7 @@ S.get(
   wrap(async () => {
     const orgs = await all('SELECT * FROM orgs ORDER BY name'),
       tns = await all('SELECT * FROM tenants ORDER BY name');
-    return orgs.map(o => ({ ...o, campuses: tns.filter(t => t.org_id === o.id) }));
+    return orgs.map(o => ({ ...o, campuses: tns.filter(t => t.org_id === o.id).map(tenantOut) }));
   }),
 );
 S.post(
@@ -2715,7 +2726,7 @@ S.patch(
     }
     if (b.org_id !== undefined && b.org_id !== t.org_id) await run('UPDATE services SET dept_key=id WHERE tenant_id=?', t.id); // its departments are no longer copies of the old tenant's
     await audit({ user: req.user, tenantId: t.id }, 'tenant.update', 'tenant', t.id, b);
-    return await one('SELECT * FROM tenants WHERE id=?', t.id);
+    return tenantOut(await one('SELECT * FROM tenants WHERE id=?', t.id));
   }),
 );
 

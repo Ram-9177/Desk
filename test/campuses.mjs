@@ -350,6 +350,27 @@ try {
     JSON.stringify(old),
   );
 
+  sec('6b. Security: a campus row sent to the browser carries no keys');
+  // the leads webhook key, the Meta app secret and the print key's hash live on the campus row: no screen needs them from /me
+  await q(
+    `UPDATE tenants SET leads_key='lk-SECRET-0001', leads_cfg='{"app_secret":"meta-SECRET-0002","verify_token":"vt-SECRET-0004"}', canteen_print_key_hash='hash-SECRET-0003' WHERE id=?`,
+    c1.id,
+  );
+  const leak = v => ['lk-SECRET-0001', 'meta-SECRET-0002', 'hash-SECRET-0003', 'vt-SECRET-0004'].filter(x => JSON.stringify(v).includes(x));
+  for (const [who, t] of [
+    ['a provider', RAVI],
+    ['a campus admin', HARI],
+    ['the super admin', SA],
+  ]) {
+    const me = await ok(`/me for ${who}`, '/me', { token: t });
+    check(`…${who}'s campus rows carry no keys`, me.tenants.length >= 1 && !leak(me).length, leak(me).join(', '));
+  }
+  const orgsOut = await ok('the tenants list (super admin)', '/orgs', { token: SA });
+  check('…carries no keys either', !leak(orgsOut).length, leak(orgsOut).join(', '));
+  const patched = await api(`/tenants/${c1.id}`, { token: SA, method: 'PATCH', body: { name: 'Hyderabad' } });
+  check('…nor does the answer to a campus change', patched.status === 200 && !leak(patched.data).length, `${patched.status} ${leak(patched.data).join(', ')}`);
+  await q('UPDATE tenants SET leads_key=NULL, leads_cfg=NULL, canteen_print_key_hash=NULL WHERE id=?', c1.id);
+
   sec('7. Review fixes');
   // a mail-desk manager is manager on their home campus only (mail.user_roles has no campus)
   for (const t of [c1, c2]) await ok(`mail desk on for ${t.code}`, `/tenants/${t.id}`, { method: 'PATCH', token: SA, body: { features_on: ['mail'] } });

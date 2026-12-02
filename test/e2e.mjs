@@ -141,11 +141,36 @@ function check(name, cond, detail = '') {
     console.log(`  ✗ ${name}${detail ? ' — ' + detail : ''}`);
   }
 }
-async function api(p, { method = 'GET', body, token, tenant, raw } = {}) {
+// A ticket's public page opens with its key (the link in the emails carries it), or its number plus the email or phone it was
+// raised with. These tests act as the person holding the link: the key is added for them, unless a call says bare (or gives its own proof).
+const PUB_TICKET = /^\/public\/([^/]+)\/tickets\/([^/?]+)(\/(?:notes|reopen))?(\?.*)?$/;
+const keyOf = async (slug, no) => {
+  const n = /^\d+$/.test(no) ? no.padStart(4, '0') : no.toUpperCase(),
+    r = await q(
+      `SELECT coalesce((SELECT t.tracking_token FROM tickets t JOIN tenants n ON n.id=t.tenant_id WHERE n.slug=? AND t.ticket_no=?),
+        (SELECT r.tracking_token FROM ticket_requestors r JOIN tenants n ON n.id=r.tenant_id WHERE n.slug=? AND r.ticket_no=? AND r.detached_at IS NULL LIMIT 1)) k`,
+      slug,
+      n,
+      slug,
+      n,
+    );
+  return r[0]?.k || null;
+};
+async function api(p, { method = 'GET', body, token, tenant, raw, bare, ip } = {}) {
+  const pt = !bare && PUB_TICKET.exec(p);
+  if (pt && !/[?&][kc]=/.test(p) && !(body && (body.k || body.c))) {
+    const k = await keyOf(pt[1], decodeURIComponent(pt[2]));
+    if (k) p += (p.includes('?') ? '&' : '?') + 'k=' + k;
+  }
   const r = await fetch(API + p, {
     method,
     body: body ? JSON.stringify(body) : undefined,
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}), ...(tenant ? { 'x-tenant-id': tenant } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: 'Bearer ' + token } : {}),
+      ...(tenant ? { 'x-tenant-id': tenant } : {}),
+      ...(ip ? { 'x-forwarded-for': ip } : {}), // the server trusts this from the same machine (as from nginx): a test can be another visitor
+    },
   });
   if (raw) return r;
   const j = await r.json().catch(() => ({}));
@@ -575,7 +600,37 @@ try {
   check('general ticket 0003 raised', r.data?.ticket_no === '0003');
   r = await raise('beta', { service_id: gen.id, name: 'Ben', email: 'b1@example.com', subject: 'Beta ticket', location: 'Office' });
   check('each campus numbers from 0001', r.data?.ticket_no === '0001');
-  const p1 = await ok('track 0001 by number only', `/public/alpha/tickets/1`);
+  const p1 = await ok('the link from the email opens ticket 0001', `/public/alpha/tickets/1`);
+  // privacy: numbers run 0001, 0002, …, so a number alone must open nothing
+  const key1 = await keyOf('alpha', '0001'),
+    V = { bare: true, ip: '10.77.0.1' }; // another visitor, with no link
+  check('…the ticket has a long random key', (key1 || '').length >= 30);
+  await fails('a ticket number alone opens nothing', '/public/alpha/tickets/0001', V, 404);
+  await fails('…nor with a wrong key', `/public/alpha/tickets/0001?k=${'x'.repeat(key1.length)}`, V, 404);
+  await fails("…nor with another ticket's key", `/public/alpha/tickets/0002?k=${key1}`, V, 404);
+  await fails("…nor with someone else's email", '/public/alpha/tickets/0001?c=r9@example.com', V, 404);
+  await fails('…nor with an empty email', '/public/alpha/tickets/0001?c=', V, 404);
+  const byMail = await api('/public/alpha/tickets/0001?c=R1@Example.com%20', V);
+  check(
+    'the number with the email it was raised with opens it, and gives the key to go on with',
+    byMail.status === 200 && byMail.data.ticket_no === '0001' && byMail.data.key === key1,
+    `${byMail.status} ${byMail.error?.message || ''}`,
+  );
+  await fails('a note needs the key too', '/public/alpha/tickets/0001/notes', { ...V, method: 'POST', body: { body: 'Not mine' } }, 404);
+  await fails('…and so does a reopen request', '/public/alpha/tickets/0001/reopen', { ...V, method: 'POST', body: { reason: 'Not mine' } }, 404);
+  check(
+    '…nothing was written by those tries',
+    (await q("SELECT count(*)::int n FROM ticket_events WHERE body IN ('Not mine') OR to_value='Not mine'"))[0].n === 0,
+  );
+  {
+    // trying numbers or contacts one after another is cut off, per visitor
+    const G = { bare: true, ip: '10.77.0.2' };
+    let last;
+    for (let i = 0; i < 45; i++) last = await api(`/public/alpha/tickets/${String(i + 1).padStart(4, '0')}`, G);
+    check('guessing is cut off after 40 wrong tries in an hour', last.status === 429, String(last.status));
+    check('…even a right guess is then refused, for that visitor', (await api(`/public/alpha/tickets/0001?k=${key1}`, G)).status === 429);
+    check('…while the person with the link still opens it', (await api('/public/alpha/tickets/0001')).status === 200);
+  }
   check(
     'ticket page shows provider, location and the stamped photo',
     p1.providers[0].name === 'Pavan Provider' &&
@@ -1585,10 +1640,11 @@ try {
     b = (await pb('status of ticket 0001')).data;
     check(
       'requestor: a ticket number gives its status, team and a link',
-      /Ticket 0001 is/.test(b.text) && /Electrical/.test(b.text) && b.items[0].href === '#/d/alpha/t/0001' && !/r1@example\.com|Ria/.test(b.text),
+      /Ticket 0001 is/.test(b.text) && /Electrical/.test(b.text) && b.items[0].href === '#/d/alpha/track?no=0001' && !/r1@example\.com|Ria/.test(b.text),
       b.text,
     );
     check('requestor: no personal details of others (no requestor name or email)', !/@example\.com/.test(JSON.stringify(b)));
+    check('requestor: by the number alone the bot gives no place and none of the replies', !/Room 214|Main block|Latest update/.test(b.text), b.text);
     b = (await pb('how do I raise a complaint?')).data;
     check('requestor: how to raise, with links to the form and the guide', /To raise a ticket/.test(b.text) && b.items.some(x => x.href === '#/d/alpha/raise'));
     b = (await pb('which teams can help')).data;
@@ -10381,8 +10437,20 @@ async function uiSmoke(tok, id) {
     );
     await visit('raise form (student type)', '/d/alpha/raise/EXAM', null, '#f [name=fd_stu_id]');
     await visit('track page', '/d/alpha/track', null, '#f [name=no]');
-    await visit('requestor ticket page', '/d/alpha/t/0001', null, '.stamps li');
-    await visit("a joiner's own ticket page", '/d/alpha/t/' + id.joinerNo, null, '.mine');
+    check(
+      '…a number with the wrong email opens nothing, and says so',
+      await js(`document.querySelector('#f [name=no]').value = '0001'; document.querySelector('#f [name=c]').value = 'nobody@example.com'; document.querySelector('#f').requestSubmit();
+      for (let i = 0; i < 30 && !document.querySelector('#err').textContent; i++) await new Promise(r => setTimeout(r, 200));
+      return /No ticket with that number and that email or phone/.test(document.querySelector('#err').textContent) && /track/.test(location.hash)`),
+    );
+    check(
+      '…the number with the email it was raised with opens the ticket page, key in the address',
+      await js(`document.querySelector('#f [name=c]').value = 'r1@example.com'; document.querySelector('#f').requestSubmit();
+      for (let i = 0; i < 40 && !document.querySelector('.stamps li'); i++) await new Promise(r => setTimeout(r, 200));
+      return /#\\/d\\/alpha\\/t\\/0001\\?k=/.test(location.hash) && !!document.querySelector('.stamps li')`),
+    );
+    await visit('requestor ticket page', `/d/alpha/t/0001?k=${await keyOf('alpha', '0001')}`, null, '.stamps li');
+    await visit("a joiner's own ticket page", `/d/alpha/t/${id.joinerNo}?k=${await keyOf('alpha', id.joinerNo)}`, null, '.mine');
     await visit('staff login', '/login', null, '#f [name=password]');
     await visit('provider home with ticket cards', '/c', tok.pavan, '.tcard');
     check('staff screens offer no guide card (the guide is for requestors)', !(await js("return !!document.querySelector('.guidecard')")));
@@ -10668,7 +10736,7 @@ async function uiSmoke(tok, id) {
     );
     // a merged ticket: the requestor sees the known-issue note; the provider sees every requestor
     const mt = (await q("SELECT id, ticket_no, affected_count FROM tickets WHERE location_key='hostel block:203' AND problem_key='fan'"))[0];
-    await visit('requestor ticket page of a merged ticket', `/d/alpha/t/${mt.ticket_no}`, null, '.stamps li');
+    await visit('requestor ticket page of a merged ticket', `/d/alpha/t/${mt.ticket_no}?k=${await keyOf('alpha', mt.ticket_no)}`, null, '.stamps li');
     check(
       'it says how many others reported it',
       await js(`return /Known issue: ${mt.affected_count - 1} others reported this too/.test(document.querySelector('.knownissue')?.textContent || '')`),

@@ -918,7 +918,7 @@ async function portal(slug, q, view, code) {
       <h1>Need help?<br><span>We're</span> on it.</h1><p class="muted">${esc(tenant.name)} service desk. No login needed to raise or track a ticket.</p>
       ${seen ? '' : guideCard('guide/requestor.html', 'New here?', 'Watch the full guide', '2 minutes, step by step, with voice in English or తెలుగు.')}
       ${opt(`#/d/${slug}/raise`, 'plus', 'c0', 'Raise a ticket', 'Report a problem and get a ticket number instantly')}
-      ${opt(`#/d/${slug}/track`, 'search', 'c2', 'Track ticket', 'Check status with your ticket number')}
+      ${opt(`#/d/${slug}/track`, 'search', 'c2', 'Track ticket', 'With your ticket number and your email or phone')}
       <div id="nboard"></div>
       <div id="cboard"></div>
       ${seen ? `<a class="guidelink" href="guide/requestor.html">${I('book', 16)}<span>Full guide: how to raise and track a ticket, with voice</span>${I('chev', 14)}</a>` : ''}${iosHintHtml()}</div>${installBtn()}`;
@@ -1278,19 +1278,28 @@ function raiseForm(slug, tenant, svc, related, kind = 'issue') {
   };
 }
 
-async function track(slug) {
+// Track a ticket: its number and the email or phone it was raised with (the number alone opens nothing; the link in the emails opens it directly)
+async function track(slug, q = new URLSearchParams()) {
   document.body.className = '';
+  const no0 = (q.get('no') || '').replace(/[^\w-]/g, '').slice(0, 12);
   app.innerHTML = `<div class="wrap"><div class="head"><a class="iconbtn" href="#/d/${slug}" aria-label="Back">${I('back')}</a><h1>Track a ticket</h1></div><form id="f" class="card">
-    <label>Ticket number</label><input name="no" required placeholder="0001" inputmode="numeric" class="mono">
+    <label>Ticket number</label><input name="no" required placeholder="0001" inputmode="numeric" class="mono" value="${esc(no0)}">
+    <label>Email or phone you gave on the ticket</label><input name="c" required autocomplete="email" placeholder="you@example.com or 98765 43210" maxlength="120">
+    <div class="muted small">For your privacy, a ticket opens only for the person who raised it. The link in your ticket email opens it without this step.</div>
     <div class="err" id="err"></div><p><button class="btn primary big">${I('search')} Find my ticket</button></p></form></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
-    const v = formVals(e.target);
+    const v = formVals(e.target),
+      no = v.no.trim();
     try {
-      await api(`/public/${slug}/tickets/${encodeURIComponent(v.no.trim())}`);
-      location.hash = `#/d/${slug}/t/${/^\d+$/.test(v.no.trim()) ? v.no.trim().padStart(4, '0') : v.no.trim().toUpperCase()}`;
+      const t = await api(`/public/${slug}/tickets/${encodeURIComponent(no)}?c=${encodeURIComponent(v.c.trim())}`);
+      location.hash = `#/d/${slug}/t/${/^\d+$/.test(no) ? no.padStart(4, '0') : no.toUpperCase()}${t.key ? `?k=${encodeURIComponent(t.key)}` : ''}`;
     } catch (er) {
-      $('#err').textContent = er.offline ? er.message : 'No ticket with that number.';
+      $('#err').textContent = er.offline
+        ? er.message
+        : er.status === 429
+          ? er.message
+          : 'No ticket with that number and that email or phone. Check both, or open the link in your ticket email.';
     }
   }; // a connection problem is said as one
 }
@@ -1337,7 +1346,7 @@ async function ticketPage(slug, no, q) {
       $('#retry').onclick = () => route();
       return;
     }
-    return track(slug);
+    return track(slug, new URLSearchParams({ no })); // no key, or not the right one: ask who they are
   }
   const label = e =>
     ({
@@ -5751,7 +5760,7 @@ async function route() {
   botFor(seg[0] === 'd' && seg[1] ? `/public/${seg[1]}/bot` : seg[0] === 'c' && S.token ? '/bot' : null); // the bot, for who is looking
   try {
     if (seg[0] === 'd' && seg[2] === 't') return await ticketPage(seg[1], seg[3], q);
-    if (seg[0] === 'd' && seg[2] === 'track') return await track(seg[1]);
+    if (seg[0] === 'd' && seg[2] === 'track') return await track(seg[1], q);
     if (seg[0] === 'd' && seg[2] === 'canteen') return await studentCanteen(seg[1], seg[3], seg[4], q);
     if (seg[0] === 'd' && seg[2] === 'notices') return await noticesPage(seg[1], seg[3]);
     if (seg[0] === 'd') return await portal(seg[1], q, seg[2], seg[3] && decodeURIComponent(seg[3]));
