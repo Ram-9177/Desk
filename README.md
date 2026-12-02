@@ -28,6 +28,19 @@ On the first start the server creates the super admin from `SUPER_ADMIN_EMAIL` (
 
 AWS EC2 t3.micro, Ubuntu 26.04: **nginx** (HTTPS via Let's Encrypt) → **pm2** (one Node process) → **PostgreSQL** on the same box.
 
+### Quick setup on a new AWS account
+
+1. In the new account, launch the EC2 instance as in step 1 below (Ubuntu, 20 GB disk, Elastic IP, security group, DNS `A` record).
+2. SSH in as `ubuntu` and run the setup script. It does steps 2–5 for you and can be run again safely:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/Ram-9177/Desk/main/deploy/setup-server.sh -o setup-server.sh
+   DOMAIN=stmarys-desk.supercxo.ai CERT_EMAIL=you@example.com SUPER_ADMIN_EMAIL=you@example.com bash setup-server.sh
+   ```
+
+3. **Deploy on every push to `main`** (optional): in GitHub → Settings → Secrets and variables → Actions, add `AWS_HOST` (the Elastic IP) and `AWS_SSH_KEY` (the whole `.pem` file of the instance's key pair). The _Deploy to AWS_ workflow then runs `./deploy.sh` on the server after each push (or by hand from the Actions tab). Port 22 must be reachable from GitHub Actions for this. Without the secrets the workflow skips itself.
+4. Moving data from the old account: on the old server `sudo -u postgres pg_dump -Fc onedesk > onedesk.dump` and copy `data/uploads/`; on the new one, in the app folder, `pg_restore --clean --if-exists --no-owner -d "$(sed -n 's/^DATABASE_URL=//p' .env)" onedesk.dump` and put the photos back in `data/uploads/`. Then `pm2 restart one-desk`.
+
 ### 1. AWS
 
 - **Disk**: 20 GB gp3 (the default 8 GB fills up quickly).

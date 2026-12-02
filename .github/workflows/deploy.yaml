@@ -1,0 +1,43 @@
+name: Deploy to AWS
+
+# Every push to main deploys to the EC2 server over SSH (runs ./deploy.sh there). Also runs from the Actions tab.
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   AWS_HOST     the server's Elastic IP or host name
+#   AWS_SSH_KEY  the private key (.pem) of the EC2 key pair, the whole file
+#   AWS_USER     optional, default ubuntu
+#   AWS_APP_DIR  optional, the app's folder on the server, default one-desk (in the user's home)
+# Without AWS_HOST and AWS_SSH_KEY the job does nothing, so pushes still pass.
+# The security group must allow SSH (22) from GitHub Actions for this to connect.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-aws
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to the EC2 server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        env:
+          HOST: ${{ secrets.AWS_HOST }}
+          KEY: ${{ secrets.AWS_SSH_KEY }}
+          USER_NAME: ${{ secrets.AWS_USER }}
+          APP_DIR: ${{ secrets.AWS_APP_DIR }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KEY" ]; then
+            echo "::notice::AWS_HOST / AWS_SSH_KEY secrets are not set: skipping the deploy."
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+          ssh-keyscan -T 15 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/aws.pem -o ConnectTimeout=20 "${USER_NAME:-ubuntu}@$HOST" \
+            "cd ~/${APP_DIR:-one-desk} && ./deploy.sh"
