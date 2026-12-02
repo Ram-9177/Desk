@@ -120,6 +120,16 @@ const avatar = (name, size = 36, variant = 'neutral') =>
 // EmptyState: a 600 title and one grey line
 const emptyState = (title, line = '') => `<div class="empty"><span class="et">${title}</span>${line ? `<span>${line}</span>` : ''}</div>`;
 const cap = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+// a YYYY-MM-DD day as people read it: 26 Nov (with the year when it is not this year)
+const ymdLabel = ymd =>
+  /^\d{4}-\d{2}-\d{2}$/.test(ymd || '')
+    ? new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+        ...(ymd.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' } : {}),
+      })
+    : ymd || '';
 const I = (n, s = 20) =>
   `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${
     {
@@ -189,6 +199,8 @@ const I = (n, s = 20) =>
       shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
       copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
       send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+      chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>',
+      printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
     }[n]
   }</svg>`;
 const ICONS = ['wifi', 'bolt', 'bed', 'bus', 'tool', 'drop', 'book', 'cash', 'grid'];
@@ -1528,7 +1540,7 @@ async function shell(active, render, title) {
   const all = [
     ['c', 'Home', 'home'],
     ['c/new', 'New ticket', 'plus'],
-    S.foodOk && ['c/food', 'Food scores', 'utensils'],
+    S.foodOk && ['c/food', 'Food scores', 'star'],
     S.canteenOk && campusOn(tenantObj(), 'canteen') && ['c/canteen', 'Canteen', 'utensils'],
     S.mailOk && ['c/mail', 'AI Mail', 'mail'],
     // the Executive appointments app (OAMS): admins only, when the campus has it on and the super admin left it on for them
@@ -1831,6 +1843,7 @@ function moreSheet(items) {
     `<div class="msheet-back"></div><div class="msheet" role="dialog" aria-modal="true" aria-labelledby="mshT"><div class="grab"></div>
     <div class="msheet-h"><h2 id="mshT">More</h2><button type="button" class="msheet-x" aria-label="Close">${I('x', 20)}</button></div>
     ${items.map(([h, l, ic]) => row('a', { a: `href="#/${h}"` }, ic, l)).join('')}${row('a', { a: 'href="#/settings"' }, 'settings', 'Settings')}
+    ${$('#botbtn') ? row('button', { a: 'type="button"', cls: 'bot' }, 'chat', 'Help chat') : ''}
     ${canInstall() ? row('button', { a: 'type="button"', cls: 'install' }, 'download', 'Install app') : ''}</div>`,
   );
   const sheet = document.querySelector('.msheet'),
@@ -1847,6 +1860,9 @@ function moreSheet(items) {
   sheet.querySelector('.msheet-x').onclick = close;
   document.addEventListener('keydown', esc_);
   sheet.querySelectorAll('.mrow').forEach(r => r.addEventListener('click', () => setTimeout(close, 0)));
+  // phone: the help chat lives here, not as a floating button over the page
+  const bot = sheet.querySelector('.mrow.bot');
+  if (bot) bot.onclick = () => setTimeout(() => $('#botbtn')?.click(), 0);
   sheet.querySelector('.msheet-x').focus();
 }
 const tenantObj = () => S.me.tenants.find(t => t.id === S.tenant);
@@ -2009,7 +2025,7 @@ async function queue(main) {
     ].filter(([k]) => !['reopen'].includes(k) || counts[k] || st.status === k);
     main.innerHTML = `<div class="home">
       <div class="greet"><div><div class="eyebrow"><span class="d-only">${day({ weekday: 'long', day: 'numeric', month: 'long' })} · ${every ? 'All my campuses' : esc(tn?.name || '')}</span><span class="m-only">${day({ weekday: 'short', day: 'numeric', month: 'short' })} · ${every ? 'All' : esc(tn?.code || '')}</span></div>
-        <h1>${greet}, ${esc(S.me.user.name.split(' ')[0])} <span class="wave" aria-hidden="true">👋</span></h1></div>
+        <h1>${greet}, ${esc(S.me.user.name.split(' ')[0])}</h1></div>
         <div class="greet-r">${fm ? `<a href="#/c/me" class="ptschip" aria-label="Fair Score ${fm.eligible ? fm.score : 'not ranked yet'}. Open my score">${I('star', 16)}<span>${fm.eligible ? `${fm.score.toFixed(0)} · #${fm.rank}` : `${fm.tickets}/${fair.cfg.min_tickets} tickets`}</span></a>` : ''}
           <a href="#/c/new" class="btn primary d-only">${I('plus', 16)}New ticket</a></div></div>
       <div class="ovr"><div class="card wk"><span class="d-only">${ringSvg(pct, 88, 8)}</span><span class="m-only">${ringSvg(pct, 64, 7)}</span><div><div class="eyebrow up">This week</div><div class="wk-l">${done} of ${total} tickets closed</div><div class="wk-s d-only">${total - done} still open this week</div></div></div>
@@ -3802,9 +3818,74 @@ async function reports(main, { sa }) {
     };
 }
 
+// Audit: who did what and when, in words (names, not ids), newest first, with a search
+const AUDIT_WORDS = {
+  create: 'created',
+  update: 'changed',
+  delete: 'deleted',
+  members: 'team members changed',
+  reset_password: 'password reset',
+  password_changed: 'changed their password',
+  file_add: 'file added',
+  file_remove: 'file removed',
+  reuse: 'reused from another campus',
+  split: 'split',
+  join: 'joined into another',
+  service: 'department settings changed',
+};
+const AUDIT_THINGS = { service: 'Department', user: 'Person', ticket: 'Ticket', notice: 'Notice', sla: 'SLA', food: 'Food', fair: 'Fair score' };
+const AUDIT_ONE = { provision: 'Set up from the setup file', setting_change: 'Setting changed', backup_now: 'Backup taken', key_replace: 'Key replaced' };
+const AUDIT_KEYS = { user_ids: 'People', user_id: 'Person', codes: 'Departments', from: 'From', to: 'To', added: 'Added', removed: 'Removed' };
+const auditTitle = a => {
+  if (AUDIT_ONE[a.action]) return AUDIT_ONE[a.action];
+  const [thing, verb] = String(a.action || '').split('.');
+  if (!verb) return cap(String(a.action || '').replace(/_/g, ' '));
+  return `${AUDIT_THINGS[thing] || cap(thing.replace(/_/g, ' '))} ${AUDIT_WORDS[verb] || verb.replace(/_/g, ' ')}`;
+};
+const auditDetails = a => {
+  let m;
+  try {
+    m = JSON.parse(a.meta || 'null');
+  } catch {
+    return a.meta ? [esc(String(a.meta).slice(0, 200))] : [];
+  }
+  if (!m || typeof m !== 'object') return m == null ? [] : [esc(String(m))];
+  const nm = v => (typeof v === 'string' && a.names?.[v] ? a.names[v] : v),
+    val = v =>
+      Array.isArray(v)
+        ? v.length
+          ? v
+              .map(x => esc(String(nm(x)).slice(0, 60)))
+              .slice(0, 8)
+              .join(', ') + (v.length > 8 ? ` +${v.length - 8} more` : '')
+          : 'none'
+        : v && typeof v === 'object'
+          ? esc(JSON.stringify(v).slice(0, 120))
+          : esc(String(nm(v)).slice(0, 120));
+  return Object.entries(m).map(([k, v]) => `<span class="au-k">${esc(AUDIT_KEYS[k] || cap(k.replace(/_ids?$/, '').replace(/_/g, ' ')))}</span> ${val(v)}`);
+};
 async function auditPage(main) {
   const rows = await api('/audit');
-  main.innerHTML = `<div class="tblwrap"><table><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr>${rows.map(a => `<tr><td>${fmt(a.created_at)}</td><td>${esc(a.actor)}</td><td class="mono">${esc(a.action)}</td><td style="font-size:12px" class="muted">${esc(a.meta)}</td></tr>`).join('')}</table></div>`;
+  const draw = q => {
+    const qq = q.trim().toLowerCase(),
+      list = qq ? rows.filter(a => [a.actor, auditTitle(a), a.meta, ...Object.values(a.names || {})].join(' ').toLowerCase().includes(qq)) : rows;
+    $('#aulist').innerHTML =
+      list
+        .map(a => {
+          const subj = a.entity_id && a.names?.[a.entity_id];
+          return `<li class="au-row"><div class="au-h"><b>${esc(auditTitle(a))}</b>${subj ? `<span class="au-s">${esc(subj)}</span>` : ''}</div>
+        <div class="au-m muted small">${esc(a.actor || 'System')} · ${fmt(a.created_at)}</div>${(() => {
+          const d = auditDetails(a);
+          return d.length ? `<div class="au-d small">${d.map(x => `<span>${x}</span>`).join('')}</div>` : '';
+        })()}</li>`;
+        })
+        .join('') || '<li class="muted au-none">Nothing matches.</li>';
+  };
+  main.innerHTML = `<p class="muted small" style="margin-top:0">The last 200 changes on this campus: who made them and when.</p>
+    <div class="search au-q">${I('search', 18)}<input id="auq" placeholder="Search by person, change or name" aria-label="Search the audit log"></div>
+    <ul class="au-list card" id="aulist"></ul>`;
+  draw('');
+  $('#auq').oninput = e => draw(e.target.value);
 }
 
 async function tenants(main) {
@@ -3830,11 +3911,11 @@ async function tenants(main) {
       )
       .join('');
   main.innerHTML = `<p class="muted" style="margin-top:0">A <b>tenant</b> is an organisation; its <b>campuses</b> each have their own portal, departments, campus admins and reports. The people of a tenant can be put on teams in any of its campuses.</p>
-    <p><button class="btn primary" id="addorg">+ New tenant</button></p>
+    <p><button class="btn primary" id="addorg">${I('plus', 16)} New tenant</button></p>
     ${orgs
       .map(
         o => `<div class="card tn-org"><div class="tn-orgh"><div><b>${esc(o.name)}</b> <span class="mono muted small">${esc(o.code)}</span><div class="muted small">${o.campuses.length} campus${o.campuses.length === 1 ? '' : 'es'}</div></div>
-      <span class="sp"></span><button class="btn soft" data-ren="${o.id}">Rename</button><button class="btn primary" data-addc="${o.id}">+ New campus</button></div>
+      <span class="sp"></span><button class="btn soft" data-ren="${o.id}">Rename</button><button class="btn primary" data-addc="${o.id}">${I('plus', 16)} New campus</button></div>
       ${o.campuses.length ? `<div class="tblbox keep tn-tbl"><table><tr><th>Code</th><th>Name</th><th>Portal</th><th>Reopen days</th><th>Features</th><th></th></tr>${campusRows(o.campuses)}</table></div>` : '<p class="muted small">No campuses yet.</p>'}</div>`,
       )
       .join('')}
@@ -4957,7 +5038,7 @@ async function foodPage(main, { admin }) {
           ${st.range === 'custom' ? `<input type="date" id="ffrom" value="${esc(from)}"><input type="date" id="fto" value="${esc(to)}">` : ''}
           <select id="floc"><option value="">All messes / canteens</option>${d.locations.map(l => `<option value="${l.id}" ${st.location === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
           <button class="btn" id="fcsv">${I('copy', 16)} Export CSV</button></div>
-        <div class="fsec-h"><h2>Feedback</h2><span class="muted small">Ratings and reviews from students · not tickets · ${pr.days[0] === pr.days.at(-1) ? pr.days[0] : `${pr.days[0]} → ${pr.days.at(-1)}`}</span></div>
+        <div class="fsec-h"><h2>Feedback</h2><span class="muted small">Ratings and reviews from students · not tickets · ${pr.days[0] === pr.days.at(-1) ? ymdLabel(pr.days[0]) : `${ymdLabel(pr.days[0])} – ${ymdLabel(pr.days.at(-1))}`}</span></div>
         <div class="fsplit"><div class="card fov"><span class="muted small">Overall</span><b class="fm-avg">${pr.avg == null ? '—' : pr.avg.toFixed(1) + ' ★'}</b>
           <div class="fov-n"><span><b>${pr.rated}</b> feedback</span><span><b>${happy == null ? '—' : happy + '%'}</b> happy (4–5 ★)</span></div>${distBars(dist)}</div>
           ${ML.filter(m => m.active !== false || pr.per_meal[m.key].count)
@@ -4985,7 +5066,7 @@ async function foodPage(main, { admin }) {
               : '<p class="muted small" style="margin:8px 0 0">No complaints in this period.</p>'
           }</div>
         <div class="fsec-h"><h2>Trends and comments</h2></div>
-        <div class="card"><b>Average score per meal</b> <span class="muted small">${pr.days[0]} → ${pr.days.at(-1)} · ${pr.rated} ratings · overall ${pr.avg == null ? '—' : pr.avg.toFixed(1) + ' ★'}</span>${svgLine(pr.days, pr.series, ML)}${legendHtml(ML)}</div>
+        <div class="card"><b>Average score per meal</b> <span class="muted small">${ymdLabel(pr.days[0])} – ${ymdLabel(pr.days.at(-1))} · ${pr.rated} ratings · overall ${pr.avg == null ? '—' : pr.avg.toFixed(1) + ' ★'}</span>${svgLine(pr.days, pr.series, ML)}${legendHtml(ML)}</div>
         <div class="card"><b>By day and meal</b> <span class="muted small">average stars (number of ratings), newest day first</span><div class="scrollx"><table class="rtable dmgrid"><thead><tr><th>Day</th>${ML.map(m => `<th><i class="mdot" style="background:${m.color}"></i>${esc(m.name)}</th>`).join('')}</tr></thead>
           <tbody>${pr.days
             .slice()
@@ -5844,4 +5925,35 @@ if ('serviceWorker' in navigator && isSecureContext) addEventListener('load', ()
 addEventListener('appinstalled', () => {
   document.querySelectorAll('.install').forEach(b => b.closest('p')?.remove());
   toast('ONE Desk installed. Find it on your home screen.');
+});
+// Tab rows that do not fit (a phone): fade the edge that has more tabs past it, and bring the chosen tab into view,
+// so a cut-off row reads as "scroll for more" and not as a broken label. One watcher covers every screen's tab row.
+const tabEdges = t => {
+  const max = t.scrollWidth - t.clientWidth;
+  t.classList.toggle('tb-more', max > 2);
+  t.classList.toggle('tb-s', t.scrollLeft <= 2);
+  t.classList.toggle('tb-e', t.scrollLeft >= max - 2);
+};
+const fitTabs = () =>
+  document.querySelectorAll('.tabs, .sn-list').forEach(t => {
+    if (!t.dataset.fit) {
+      t.dataset.fit = '1';
+      t.addEventListener('scroll', () => tabEdges(t), { passive: true });
+      const on = t.querySelector('.on, [aria-selected="true"]');
+      if (on && t.scrollWidth > t.clientWidth) {
+        const a = t.getBoundingClientRect(),
+          b = on.getBoundingClientRect();
+        t.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+      }
+    }
+    tabEdges(t);
+  });
+let fitT;
+new MutationObserver(() => {
+  clearTimeout(fitT);
+  fitT = setTimeout(fitTabs, 60);
+}).observe(document.body, { childList: true, subtree: true });
+addEventListener('resize', () => {
+  clearTimeout(fitT);
+  fitT = setTimeout(fitTabs, 100);
 });

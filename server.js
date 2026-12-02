@@ -5658,13 +5658,36 @@ S.put(
 S.get(
   '/audit',
   may('audit'),
-  wrap(
-    async req =>
-      await all(
-        `SELECT a.*, u.name actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id WHERE a.tenant_id=?${req.user.role === 'super_admin' ? ' OR a.tenant_id IS NULL' : ''} ORDER BY a.created_at DESC LIMIT 200`,
-        req.tenantId,
-      ),
-  ),
+  wrap(async req => {
+    const rows = await all(
+      `SELECT a.*, u.name actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id WHERE a.tenant_id=?${req.user.role === 'super_admin' ? ' OR a.tenant_id IS NULL' : ''} ORDER BY a.created_at DESC LIMIT 200`,
+      req.tenantId,
+    );
+    // the people, teams and campuses an entry points to, by name (the screen shows names, not ids)
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      ids = new Set();
+    const walk = v =>
+      Array.isArray(v) ? v.forEach(walk) : v && typeof v === 'object' ? Object.values(v).forEach(walk) : typeof v === 'string' && UUID.test(v) && ids.add(v);
+    for (const r of rows) {
+      if (r.entity_id && UUID.test(r.entity_id)) ids.add(r.entity_id);
+      try {
+        walk(JSON.parse(r.meta || 'null'));
+      } catch {
+        /* plain text */
+      }
+    }
+    const list = [...ids].slice(0, 2000),
+      names = {};
+    if (list.length)
+      for (const n of await all(
+        `SELECT id, name FROM users WHERE id = ANY(?::text[]) UNION ALL SELECT id, name FROM services WHERE id = ANY(?::text[]) UNION ALL SELECT id, name FROM tenants WHERE id = ANY(?::text[])`,
+        list,
+        list,
+        list,
+      ))
+        names[n.id] = n.name;
+    return rows.map(r => ({ ...r, names: Object.fromEntries(Object.entries(names).filter(([k]) => r.entity_id === k || (r.meta || '').includes(k))) }));
+  }),
 );
 // group-wide report (super admin; mounted before tenant scope via separate path)
 // ---------- Email page: connection, events, test, delivery log ----------

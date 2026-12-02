@@ -10414,7 +10414,7 @@ async function uiSmoke(tok, id) {
     await visit('a provider typing #/c/users is sent Home', '/c/users', tok.pavan, '.tcard');
     check('…the address is #/c', await js(`return location.hash === '#/c';`));
     await visit('admin reports', '/c/reports', tok.asha, '.kpi2');
-    await visit('admin audit', '/c/audit', tok.asha, '#main table');
+    await visit('admin audit', '/c/audit', tok.asha, '#main .au-list .au-row');
     await visit('super admin email page', '/c/email', tok.sa, '#cf [name=url]');
     await js(`document.querySelector('[data-tab=events]').click();`);
     await sleep(1200); // the "Emails sent" tab lists every event

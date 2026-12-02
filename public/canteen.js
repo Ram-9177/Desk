@@ -15,6 +15,13 @@ export const initCanteen = h => {
   H = h;
 };
 const rupees = p => '₹' + (p / 100).toFixed(p % 100 ? 2 : 0);
+// a wait in minutes, as people say it: 12 min, 1 h 5 min, 1 day 18 h (an order left from yesterday read "2525 min")
+const minsText = m =>
+  m < 60
+    ? `${m} min`
+    : m < 1440
+      ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+      : `${Math.floor(m / 1440)} day${m >= 2880 ? 's' : ''}${Math.floor((m % 1440) / 60) ? ` ${Math.floor((m % 1440) / 60)} h` : ''}`;
 const ls = {
   get: (k, d) => {
     try {
@@ -302,7 +309,7 @@ const stState = () => {
 const stButton = () => {
   const st = station(),
     bad = st && stLast && !stLast.ok;
-  return `<button type="button" class="btn soft cn-stbtn ${st ? (bad ? 'bad' : 'on') : ''}" id="cnstation" aria-haspopup="dialog">🖨 ${st ? `${st.role === 'counter' ? 'Counter' : 'Kitchen'} printer${bad ? ' · offline' : ' · on'}` : 'Printer on this computer'}</button>`;
+  return `<button type="button" class="btn soft cn-stbtn ${st ? (bad ? 'bad' : 'on') : ''}" id="cnstation" aria-haspopup="dialog">${H.I('printer', 16)} ${st ? `${st.role === 'counter' ? 'Counter' : 'Kitchen'} printer${bad ? ' · offline' : ' · on'}` : 'Printer on this computer'}</button>`;
 };
 const stTick = async () => {
   const st = station();
@@ -533,7 +540,7 @@ export async function studentCanteen(slug, view, id, q) {
         : ''
     }
     <div class="cn-search">${I('search', 18)}<input id="cnq" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off"></div>
-    <div class="cn-filters" role="group" aria-label="Filters"><button type="button" class="tab cn-fclear" id="cnfclear" hidden>✕ Clear filters</button>${[...items.values()].some(i => i.deal) ? '<button type="button" class="tab cn-offf" data-f="deal">🏷️ Offers</button>' : ''}<button type="button" class="tab" data-f="veg">🟢 Veg only</button><button type="button" class="tab" data-f="cheap">Under ₹50</button><button type="button" class="tab" data-f="avail">Available now</button><button type="button" class="tab" data-f="sort">Price: low to high</button></div>
+    <div class="cn-filters" role="group" aria-label="Filters"><button type="button" class="tab cn-fclear" id="cnfclear" hidden>✕ Clear filters</button>${[...items.values()].some(i => i.deal) ? '<button type="button" class="tab cn-offf" data-f="deal">🏷️ Offers</button>' : ''}<button type="button" class="tab" data-f="veg"><i class="cn-veg v" aria-hidden="true"></i> Veg only</button><button type="button" class="tab" data-f="cheap">Under ₹50</button><button type="button" class="tab" data-f="avail">Available now</button><button type="button" class="tab" data-f="sort">Price: low to high</button></div>
     ${mine ? `<a class="svc" href="#/d/${slug}/canteen/mine"><span class="chip c2">${I('ticket', 22)}</span><span class="t"><b>My orders</b><span class="muted small">Tokens and live status</span></span><span class="chev">${I('chev')}</span></a>` : ''}
     ${groups.length > 1 ? `<div class="tabs cn-cats">${groups.map(g => `<a class="tab" href="#" data-go="${g.id}">${esc(g.name)}</a>`).join('')}</div>` : ''}
     <p class="muted" id="cnnone" hidden ${groups.length ? '' : 'data-empty="1"'}>Nothing on the menu matches. <button type="button" class="linkbtn" id="cnfclear2">Clear filters</button></p>
@@ -1492,13 +1499,13 @@ export async function canteenPage(main) {
       (o.status === 'out' && o.out_at && (Date.now() - Date.parse(o.out_at)) / 6e4 > (d.sla?.delivery || 20));
     const mini =
       o => `<button type="button" class="card cn-om s-${o.status} ${late(o) ? 'late' : ''}" data-open="${o.id}" data-tk="${o.token_no}" aria-haspopup="dialog" aria-label="Order ${o.token}, ${esc(o.name)}, ${o.total}: open">
-      <span class="cn-tk s-${o.status}">${o.token}</span><span class="cn-omn"><b>${esc(o.name)}</b><small>${new Date(o.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}${o.earlier ? ' · ' + esc(o.day) : ''} · ${o.items.reduce((n, i) => n + i.qty, 0)} item${o.items.reduce((n, i) => n + i.qty, 0) === 1 ? '' : 's'}</small></span><b class="cn-amt">${o.total}</b>
+      <span class="cn-tk s-${o.status}">${o.token}</span><span class="cn-omn"><b>${esc(o.name)}</b><small>${new Date(o.created_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}${o.earlier ? ' · ' + esc(new Date(o.day + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })) : ''} · ${o.items.reduce((n, i) => n + i.qty, 0)} item${o.items.reduce((n, i) => n + i.qty, 0) === 1 ? '' : 's'}</small></span><b class="cn-amt">${o.total}</b>
       <span class="cn-omb"><span class="cn-b ${o.pay_status}">${o.pay_mode === 'upi' ? 'UPI' : 'Cash'} · ${o.pay_status === 'paid' ? 'paid' : o.pay_status === 'claimed' ? 'check UTR' : 'not paid'}</span>${o.fulfil === 'delivery' ? `<span class="cn-b del">${I('pin', 11)} Delivery</span>` : ''}${o.channel === 'counter' ? '<span class="cn-b ctr">Counter</span>' : ''}${o.kot_started_at && o.status === 'accepted' ? '<span class="cn-b paid">Cooking</span>' : ''}${late(o) ? '<span class="cn-b unpaid">Late</span>' : ''}${o.has_booked && o.status === 'placed' ? `<span class="cn-b unpaid">${I('alert', 11)} Out of stock</span>` : ''}${o.note ? `<span class="cn-b" title="${esc(o.note)}">${I('pencil', 11)} Note</span>` : ''}</span></button>`;
     const col = (t, list, empty) =>
       `<section class="cn-col"><h3>${t} <span class="cnt">${list.length}</span></h3>${list.map(mini).join('') || `<p class="muted small">${empty}</p>`}</section>`;
     const done = by(['collected', 'rejected', 'cancelled']),
       pend = by(['placed', 'accepted', 'ready', 'out']).length;
-    main.innerHTML = `${head()}<div class="card cn-openbar ${d.open ? 'on' : ''}"><div>${I(d.open ? 'ccheck' : 'clock', 18)} ${d.today_check ? `<div class="cn-todayck" style="--ck:${d.today_check.hex}"><span>Today's receipt colour</span><b>${esc(d.today_check.color)}</b></div>` : ''}<b>${esc(d.name)}: ${d.open ? 'open for orders today' : 'closed'}</b><div class="muted small">${d.open && d.state && !d.state.accepting ? 'Opened, but outside the canteen timings: students can order once the timings allow. ' : ''}${d.state?.hours ? hoursText(d.state.hours) + ' · ' : ''}${d.open ? 'Students can order now. Mark items sold out with the Stock button.' : 'Open the canteen to start taking orders. Sold-out marks reset each new day.'}</div></div>
+    main.innerHTML = `${head()}<div class="card cn-openbar ${d.open ? 'on' : ''}"><div class="cn-ob"><div class="cn-obh"><span class="cn-obi">${I(d.open ? 'ccheck' : 'clock', 18)}</span><span class="cn-obt"><b class="cn-obn">${esc(d.name)}</b><span class="cn-obs">${d.open ? 'Open today' : 'Closed'}</span></span></div><div class="muted small">${d.open && d.state && !d.state.accepting ? 'Opened, but outside the canteen timings: students can order once the timings allow. ' : ''}${d.state?.hours ? hoursText(d.state.hours) + ' · ' : ''}${d.open ? 'Students can order now. Mark items sold out with the Stock button.' : 'Open the canteen to start taking orders. Sold-out marks reset each new day.'}</div>${d.today_check ? `<div class="cn-todayck" style="--ck:${d.today_check.hex}"><i aria-hidden="true"></i><span>Today's receipt colour</span><b>${esc(d.today_check.color)}</b></div>` : ''}</div>
       <input id="cnfind" class="cn-find" inputmode="numeric" placeholder="Find token, e.g. 47" aria-label="Find token">${can.openclose ? `<button class="btn ${d.open ? '' : 'primary'}" id="cnopen">${d.open ? 'Close for today' : 'Open canteen for the day'}</button>` : ''}</div>
       <div class="cn-board">${col('Waiting for payment', by(['placed']).reverse(), 'Nobody waiting to pay')}${col('In the kitchen', by(['accepted']).reverse(), 'Nothing being prepared')}${col('Ready', by(['ready']).reverse(), 'Nothing waiting')}${col('Out for delivery', by(['out']).reverse(), 'No deliveries on the way')}</div>
       <details class="card cn-done" ${openDone ? 'open' : ''}><summary><b>Done today</b> · ${done.length} (${by(['collected']).length} collected)</summary>${done.map(o => `<div class="cn-item"><span><span class="cn-tk sm s-${o.status}">${o.token}</span> ${esc(o.name)} · ${o.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ')}</span><span class="muted small">${o.status === 'rejected' ? (['paid', 'claimed'].includes(o.pay_status) ? 'Rejected · refund ' + o.total : 'Rejected') : o.status === 'cancelled' ? esc(o.reject_reason || 'Cancelled by student') : o.total + (o.fulfil === 'delivery' ? ' · delivered' : '')}</span></div>`).join('') || '<p class="muted small">Nothing yet.</p>'}</details>`;
@@ -1930,7 +1937,7 @@ export async function canteenPage(main) {
   // Kitchen: each paid order is a KOT (kitchen order ticket): items and quantities, start cooking, then ready
   async function kitchen() {
     const k = await api('/canteen/kitchen'),
-      age = iso => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 6e4));
+      age = iso => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 6e4)) || 0; // no time known: 0, never NaN
     const ids = k.kots.map(o => o.id),
       fresh = kotSeen ? k.kots.filter(o => !kotSeen.includes(o.id)) : [];
     if (fresh.length) {
@@ -1942,7 +1949,7 @@ export async function canteenPage(main) {
     nameNow = k.name;
     const fq = n => (Math.round(n * 1000) / 1000).toLocaleString('en-IN');
     const kot =
-      o => `<div class="card cn-kot ${o.kot_started_at ? 'cooking' : 'new'} ${age(o.accepted_at) > (k.sla?.prep || 15) ? 'late' : ''}" data-tk="${o.token_no}"><div class="cn-koth"><b>KOT ${o.token}</b><span>${o.fulfil === 'delivery' ? `${I('pin', 13)} Delivery` : 'Pickup'}</span><span class="cn-age">${age(o.accepted_at)} min</span></div>
+      o => `<div class="card cn-kot ${o.kot_started_at ? 'cooking' : 'new'} ${age(o.accepted_at || o.paid_at || o.created_at) > (k.sla?.prep || 15) ? 'late' : ''}" data-tk="${o.token_no}"><div class="cn-koth"><b>KOT ${o.token}</b><span>${o.fulfil === 'delivery' ? `${I('pin', 13)} Delivery` : 'Pickup'}</span><span class="cn-age">${minsText(age(o.accepted_at || o.paid_at || o.created_at))}</span></div>
       <table class="cn-ktab"><tbody>${o.items.map(i => `<tr><td class="q">${i.qty}</td><td>${thumb(i.img, 'sm')}${esc(i.name)}${i.booked ? ' <span class="cn-oos">was out of stock</span>' : ''}${i.parts?.length ? `<div class="muted small">${i.parts.map(p => `${p.qty * i.qty} × ${esc(p.name)}`).join(' · ')}</div>` : ''}</td></tr>`).join('')}</tbody></table>
       ${o.note ? `<div class="cn-note">${I('pencil', 13)} ${esc(o.note)}</div>` : ''}<div class="muted small">${esc(o.name)} · paid ${new Date(o.accepted_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</div>
       <div class="fact">${o.kot_started_at ? `<button class="btn primary" data-k="ready" data-id="${o.id}">${I('bell', 16)} ${o.fulfil === 'delivery' ? 'Ready · packed' : 'Ready'}</button>` : `<button class="btn primary" data-k="start" data-id="${o.id}">${I('play', 16)} Start cooking</button>`}${k.sections_on ? `<button class="btn ${o.print?.some(p => p.status === 'failed') ? 'danger' : ''}" data-reslip="${o.id}" aria-label="Print KOT ${o.token} again on the section printers">${o.print?.some(p => p.status === 'failed') ? 'Reprint' : 'Print again'}</button>` : `<button class="btn" data-print="${o.id}" aria-label="Print KOT ${o.token}">Print</button>`}</div>
