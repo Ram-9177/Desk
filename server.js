@@ -78,7 +78,10 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url)); // the app's own fold
 
 const app = express();
 // Behind nginx on the same host: take the client IP from X-Forwarded-For so per-IP rate limits work.
-app.set('trust proxy', 'loopback');
+// Behind a hosting proxy that is not on this host (Railway, Render), set TRUST_PROXY=1: trust one hop.
+// Otherwise every visitor looks like the proxy and shares one set of rate limits.
+const trustProxy = process.env.TRUST_PROXY?.trim() || 'loopback';
+app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true' ? true : trustProxy);
 app.disable('x-powered-by');
 // What a page of this site may load and run: its own scripts only, so no script written into a page (by a bug, or by someone's
 // typed text) can run, and nothing can be sent to another site. Fonts come from Google Fonts. Pictures: this site's own (item
