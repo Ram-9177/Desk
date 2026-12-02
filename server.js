@@ -65,11 +65,15 @@ import {
 } from './public/shared.js';
 
 const PORT = process.env.PORT || 4300;
-const SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
 if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
   console.error('Set JWT_SECRET (32+ random characters) before running in production.');
   process.exit(1);
 }
+// No JWT_SECRET (a development start): a key made for this run. It used to be a fixed word in this file, so on a server whose
+// .env had lost NODE_ENV and JWT_SECRET anyone could sign themselves in. With a made-up key sessions simply end at each restart.
+const SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+if (!process.env.JWT_SECRET)
+  console.warn('JWT_SECRET is not set: using a key made for this run (everyone is signed out at each restart). Set JWT_SECRET in .env on a real server.');
 const BASE = `http://localhost:${PORT}`;
 const base = () => mailConfig(BASE).base; // public address used in email links (Email page → Connection)
 const UPLOAD_DIR = process.env.UPLOAD_DIR || 'data/uploads';
@@ -115,9 +119,18 @@ const jsonBody = limit =>
 const bigBody = jsonBody('40mb'),
   smallBody = jsonBody('1mb');
 const WITH_FILES = /^\/api\/public\/[^/]+\/(tickets(\/[^/]+\/notes)?|food\/complaint)\/?$/;
-app.use((req, res, next) =>
-  (/^Bearer \S/.test(req.headers.authorization || '') || (req.method === 'POST' && WITH_FILES.test(req.path)) ? bigBody : smallBody)(req, res, next),
-);
+// "signed in" here means a session token whose signature and date are right (checked before a byte of the body is read): a
+// made-up "Bearer x" gets the small limit like anyone else. Whether the account still stands is the routes' own check.
+const signedIn = req => {
+  const a = req.headers.authorization || '';
+  if (!/^Bearer \S/.test(a)) return false;
+  try {
+    return !!verify(a.slice(7));
+  } catch {
+    return false;
+  }
+};
+app.use((req, res, next) => (signedIn(req) || (req.method === 'POST' && WITH_FILES.test(req.path)) ? bigBody : smallBody)(req, res, next));
 const noNul = v =>
   typeof v === 'string'
     ? v.replace(/\u0000/g, '')
@@ -5544,6 +5557,29 @@ S.get(
     const n = now(),
       tz = (await tenantRow(req.tenantId))?.timezone || 'Asia/Kolkata';
     const { from, to } = periodOf(req, tz, n);
+    const counts = await one(
+      `SELECT count(*) FILTER (WHERE status='open' AND queued=0) open, count(*) FILTER (WHERE status='open' AND queued=1) queued, count(*) FILTER (WHERE status='in_progress') in_progress, count(*) FILTER (WHERE status='hold') hold, count(*) FILTER (WHERE status IN ('open','in_progress') AND due_at<?) overdue,
+      count(*) FILTER (WHERE status='closed' AND closed_at>=? AND closed_at<?) closed_period, count(*) FILTER (WHERE created_at>=? AND created_at<?) created_period,
+      round(avg(CASE WHEN status='closed' AND due_at IS NOT NULL AND closed_at>=? AND closed_at<? THEN extract(epoch FROM closed_at::timestamptz - created_at::timestamptz)/3600 - held_minutes/60.0 END),1) avg_hours,
+      round(100.0*count(*) FILTER (WHERE status='closed' AND closed_at>=? AND closed_at<? AND closed_at<=due_at)/greatest(1,count(*) FILTER (WHERE status='closed' AND due_at IS NOT NULL AND closed_at>=? AND closed_at<?)),0) on_time_pct,
+      count(*) FILTER (WHERE status='closed' AND reopen_requested_at IS NOT NULL)::int reopen_requests, count(*) FILTER (WHERE kind='suggestion' AND status IN ('open','in_progress','hold'))::int suggestions
+      FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS}`,
+      n,
+      from,
+      to,
+      from,
+      to,
+      from,
+      to,
+      from,
+      to,
+      from,
+      to,
+      ...base,
+    );
+    // Home asks for its own counts only (?for=home, open to an admin whose Reports is switched off): that is all it gets,
+    // and none of the report's other ten queries run for a screen that polls
+    if (req.query.for === 'home') return { counts };
     // where every ticket raised in the period is now (Raised = these added up); duplicates joined into another ticket are counted apart
     const raisedNow = Object.fromEntries(
       (
@@ -5566,26 +5602,7 @@ S.get(
     return {
       range: { from, to: to === '9999' ? n : to },
       raised_now: raisedNow,
-      counts: await one(
-        `SELECT count(*) FILTER (WHERE status='open' AND queued=0) open, count(*) FILTER (WHERE status='open' AND queued=1) queued, count(*) FILTER (WHERE status='in_progress') in_progress, count(*) FILTER (WHERE status='hold') hold, count(*) FILTER (WHERE status IN ('open','in_progress') AND due_at<?) overdue,
-      count(*) FILTER (WHERE status='closed' AND closed_at>=? AND closed_at<?) closed_period, count(*) FILTER (WHERE created_at>=? AND created_at<?) created_period,
-      round(avg(CASE WHEN status='closed' AND due_at IS NOT NULL AND closed_at>=? AND closed_at<? THEN extract(epoch FROM closed_at::timestamptz - created_at::timestamptz)/3600 - held_minutes/60.0 END),1) avg_hours,
-      round(100.0*count(*) FILTER (WHERE status='closed' AND closed_at>=? AND closed_at<? AND closed_at<=due_at)/greatest(1,count(*) FILTER (WHERE status='closed' AND due_at IS NOT NULL AND closed_at>=? AND closed_at<?)),0) on_time_pct,
-      count(*) FILTER (WHERE status='closed' AND reopen_requested_at IS NOT NULL)::int reopen_requests, count(*) FILTER (WHERE kind='suggestion' AND status IN ('open','in_progress','hold'))::int suggestions
-      FROM tickets WHERE ${campsIn('tenant_id')} AND ${inS}`,
-        n,
-        from,
-        to,
-        from,
-        to,
-        from,
-        to,
-        from,
-        to,
-        from,
-        to,
-        ...base,
-      ),
+      counts,
       by_service: await all(
         `SELECT s.name, count(*)::int raised, count(*) FILTER (WHERE t.status='open') open, count(*) FILTER (WHERE t.status='in_progress') in_progress, count(*) FILTER (WHERE t.status='hold') hold, count(*) FILTER (WHERE t.status='closed') closed, count(*) FILTER (WHERE t.status='rejected') rejected,
       count(*) FILTER (WHERE t.status IN ('open','in_progress') AND t.due_at<?) overdue,

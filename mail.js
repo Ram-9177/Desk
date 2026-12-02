@@ -3027,7 +3027,10 @@ export async function mail(d) {
         steps.push({ ok: false, text: e.message });
       }
     };
-    const tmp = path.join(os.tmpdir(), `onedesk-${day}-${process.pid}.dump`);
+    // the copy of the whole database waits for its upload in a folder only this server's own user can open (made for this run,
+    // with a name nobody can guess or put there first), not as a readable file in the shared temp folder
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-backup-')),
+      tmp = path.join(tmpDir, `onedesk-${day}.dump`);
     try {
       await step('OneDrive is connected', async () => {
         if (!d?.account) throw new Error('OneDrive is not connected: connect it on Mail → Settings first');
@@ -3098,7 +3101,7 @@ export async function mail(d) {
         },
       );
     } finally {
-      fs.promises.unlink(tmp).catch(() => {});
+      fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
       backingUp = false;
     }
     const res = { ok: steps.every(x => x.ok), steps, at: now(), started, day, reason };

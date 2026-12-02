@@ -8,7 +8,15 @@ fs.mkdirSync(process.env.UPLOAD_DIR || 'data/uploads', { recursive: true });
 pg.types.setTypeParser(20, Number);
 pg.types.setTypeParser(1700, parseFloat);
 pg.types.setTypeParser(1082, v => v); // DATE stays 'YYYY-MM-DD', not a JS Date at the server's own midnight
-export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres://localhost/onedesk', max: 10 });
+// 10 connections is right for one small server. Two guard rails so one stuck piece of work cannot take the pool with it:
+// a request waits at most 10 s for a free connection (then fails, instead of hanging for ever), and a transaction left open
+// and idle for a minute is ended by the database (its connection comes back).
+export const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL || 'postgres://localhost/onedesk',
+  max: 10,
+  connectionTimeoutMillis: 10000,
+  idle_in_transaction_session_timeout: 60000,
+});
 pool.on('error', e => console.error('postgres idle client', e.message));
 
 // After a reboot the app may start before Postgres is ready: wait for it (about a minute) instead of exiting at once.
@@ -235,6 +243,13 @@ CREATE INDEX IF NOT EXISTS att_key ON attachments (storage_key);
 CREATE INDEX IF NOT EXISTS nf_notice ON notice_files (notice_id);
 CREATE INDEX IF NOT EXISTS ntf_ticket ON notifications (ticket_id);
 CREATE INDEX IF NOT EXISTS ntf_queue ON notifications (status) WHERE status='queued';
+-- lookups that ran over the whole table as it grew: a campus's tickets by day (the daily limit on every public ticket, reports),
+-- a ticket's people (the partial tr_contact does not serve "everyone on this ticket"), a person by email, the audit page
+CREATE INDEX IF NOT EXISTS t_created ON tickets (tenant_id, created_at);
+CREATE INDEX IF NOT EXISTS tr_ticket ON ticket_requestors (ticket_id);
+CREATE INDEX IF NOT EXISTS tr_person ON ticket_requestors (requestor_id);
+CREATE INDEX IF NOT EXISTS req_email ON requestors (tenant_id, lower(email));
+CREATE INDEX IF NOT EXISTS audit_time ON audit_logs (tenant_id, created_at DESC);
 `);
 } finally {
   await boot.query('SELECT pg_advisory_unlock(746100)').catch(() => {});

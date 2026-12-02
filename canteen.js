@@ -147,6 +147,14 @@ CREATE TABLE IF NOT EXISTS canteen_print_jobs (id TEXT PRIMARY KEY, tenant_id TE
   reprint INT DEFAULT 0, error TEXT, next_at TEXT, created_at TEXT, claimed_at TEXT, printed_at TEXT);
 CREATE INDEX IF NOT EXISTS cpj_q ON canteen_print_jobs(tenant_id, status);
 CREATE INDEX IF NOT EXISTS cpj_o ON canteen_print_jobs(order_id) WHERE order_id IS NOT NULL;
+-- the screens that ask every few seconds (orders board, kitchen, print stations, a student's order page) used to read through
+-- every order the campus ever had: these keep them to the live and recent ones
+CREATE INDEX IF NOT EXISTS cord_live ON canteen_orders (tenant_id, status) WHERE status IN ('placed','accepted','ready','out');
+CREATE INDEX IF NOT EXISTS cord_paid ON canteen_orders (tenant_id, paid_at) WHERE pay_status='paid';
+CREATE INDEX IF NOT EXISTS cord_accepted ON canteen_orders (tenant_id, accepted_at) WHERE accepted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS cord_ready ON canteen_orders (tenant_id, ready_at) WHERE ready_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS cord_asked ON canteen_orders (tenant_id) WHERE bill_ask=1 OR kot_ask=1;
+CREATE INDEX IF NOT EXISTS cord_created ON canteen_orders (tenant_id, created_at);
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_key_hash TEXT; -- sha256 of the print helper's key (the key itself is shown once)
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_seen TEXT; -- when the print helper last asked for jobs
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_kot_sections INT DEFAULT 0; -- 1 = KOTs print as section slips (not at the print stations)
@@ -1471,13 +1479,16 @@ export function canteen(d) {
       limit('cver-ip:' + req.ip, 3000);
       const o = await one('SELECT * FROM canteen_otps WHERE tenant_id=? AND email=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1', tn.id, email);
       if (!o || o.expires_at < now()) throw bad('That code has expired. Please ask for a new one.');
-      if (o.attempts >= 5) throw bad('Too many wrong tries. Please ask for a new code.');
+      // every try is counted before the code is looked at, in one step: many tries sent at once cannot all be checked
+      // against the same count (5 tries is 5 tries, however fast they come)
+      const counted = await one('UPDATE canteen_otps SET attempts=attempts+1 WHERE id=? AND attempts<5 RETURNING attempts', o.id);
+      if (!counted) throw bad('Too many wrong tries. Please ask for a new code.');
       const want = otpHash(tn.id, email, code);
-      if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(o.code_hash))) {
-        await run('UPDATE canteen_otps SET attempts=attempts+1 WHERE id=?', o.id);
+      if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(o.code_hash)))
         throw bad('That code is not right. Please check the email and try again.');
-      }
-      await run('UPDATE canteen_otps SET used_at=? WHERE id=?', now(), o.id);
+      // …and a code verifies one device: of two right tries at once, one wins
+      if (!(await one('UPDATE canteen_otps SET used_at=? WHERE id=? AND used_at IS NULL RETURNING id', now(), o.id)))
+        throw bad('That code has expired. Please ask for a new one.');
       const device = crypto.randomBytes(24).toString('base64url');
       await run(
         'INSERT INTO canteen_devices (token_hash, tenant_id, email, created_at, last_used_at) VALUES (?,?,?,?,?)',

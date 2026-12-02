@@ -273,8 +273,21 @@ function exifTurn(t) {
 }
 
 // HEIC → JPEG, at most `max` pixels on the long side (phone photos are 3000–8000 px; 1920 shows the problem clearly)
-export async function heicToJpeg(buf, max = 1920) {
-  const { width, height, data } = await decodeHeic({ buffer: buf });
+// A HEIC file says how big its picture is, and decoding takes width × height × 4 bytes of memory whatever the file's own size:
+// a small file can claim a huge picture. The claim is read first and anything past maxPixels (no phone camera comes near
+// 50 megapixels at full size… the largest today are 48–50) is refused before a byte of it is decoded.
+export const HEIC_MAX_PIXELS = 60e6;
+export async function heicToJpeg(buf, max = 1920, maxPixels = HEIC_MAX_PIXELS) {
+  const pictures = await decodeHeic.all({ buffer: buf });
+  let width, height, data;
+  try {
+    const first = pictures[0];
+    if (!first || !(first.width > 0 && first.height > 0)) throw new Error('not a readable HEIC picture');
+    if (first.width * first.height > maxPixels) throw new Error(`picture too large to convert (${first.width}×${first.height})`);
+    ({ width, height, data } = await first.decode());
+  } finally {
+    pictures.dispose();
+  }
   const k = Math.min(1, max / Math.max(width, height)),
     W = Math.max(1, Math.round(width * k)),
     H = Math.max(1, Math.round(height * k));

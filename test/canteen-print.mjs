@@ -869,6 +869,48 @@ try {
     403,
     'canteen job',
   );
+
+  sec('9. Security: one-time codes, oversized requests, photo size');
+  {
+    // a one-time code allows 5 wrong tries, however fast they come (30 at once used to all be checked before the count moved)
+    await ok('a student asks for a code', '/public/tmn/canteen/otp', { method: 'POST', body: { email: 'race@example.com' } });
+    const tries = await Promise.all(
+      Array.from({ length: 30 }, (_, i) =>
+        api('/public/tmn/canteen/verify', { method: 'POST', body: { email: 'race@example.com', code: String(100000 + i) } }),
+      ),
+    );
+    const checked = tries.filter(r => /not right/.test(r.error?.message || '')).length,
+      refused = tries.filter(r => /Too many wrong tries/.test(r.error?.message || '')).length;
+    check(
+      '30 wrong codes at once: at most 5 are checked, the rest are refused',
+      checked <= 5 && checked + refused === 30,
+      `checked ${checked}, refused ${refused}`,
+    );
+    check('…the count on the code never passes 5', (await q("SELECT max(attempts) m FROM canteen_otps WHERE email='race@example.com'"))[0].m <= 5);
+  }
+  {
+    // a large body is for signed-in people and the public photo forms: a made-up "Bearer" does not buy 40 MB
+    const big = JSON.stringify({ email: 'a@b.co', password: 'x', pad: 'p'.repeat(2 * 1024 * 1024) }),
+      post = (p, auth, body = big) =>
+        fetch(`http://127.0.0.1:${PORT}/api${p}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) },
+          body,
+        }).then(r => r.status);
+    check('2 MB to the sign-in address with a made-up Bearer is refused as too large', (await post('/auth/login', 'Bearer made.up.token')) === 413);
+    check('…and without any Bearer, as before', (await post('/auth/login', '')) === 413);
+    check('…a signed-in person may still send a large body', (await post('/canteen/open', 'Bearer ' + SA)) !== 413);
+  }
+  {
+    const { heicToJpeg } = await import(pathToFileURL(path.join(ROOT, 'images.js')).href),
+      heic = fs.readFileSync(path.join(ROOT, 'test/fixtures/photo.heic'));
+    check('a phone HEIC photo still converts', (await heicToJpeg(heic)).length > 1000);
+    const tooBig = await heicToJpeg(heic, 1920, 1000).then(
+      () => null,
+      e => e.message,
+    );
+    check('a HEIC that declares more pixels than allowed is refused before it is decoded', /too large/i.test(tooBig || ''), String(tooBig));
+  }
 } catch (e) {
   failed++;
   failures.push('crashed: ' + e.stack);
