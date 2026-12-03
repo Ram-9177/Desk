@@ -251,6 +251,8 @@ try {
   await ok('test print on the Tea section', `/canteen/sections/${sTea.id}/test`, { ...H, method: 'POST' });
   check('…printer A prints it', await waitFor(() => A.text().some(t => t.includes('Test print'))), A.text().join('|'));
   check('…printer B does not', !B.text().some(t => t.includes('Test print')));
+  // the helper reports each job's result just after the printer takes it: wait for that report
+  await waitFor(async () => (await api('/canteen/printers', H)).data?.sections?.find(s => s.id === sTea.id)?.last_status === 'ok');
   pr = await ok('Printers page after', '/canteen/printers', H);
   check(
     '…the helper shows online and the Tea section printed',
@@ -499,7 +501,13 @@ try {
     body: { items: [{ id: combo.id, qty: 2 }], pay_mode: 'cash', service: 'takeaway' },
   });
   check('…the bill has the combo at ₹100 each', oc?.total_paise === 20000 && oc.items[0].parts?.length === 2, JSON.stringify(oc?.items));
-  await waitFor(() => A.got.length > nA5 && B.got.length > nB5);
+  // the combo's tickets come after any still on their way from the orders before: wait for the combo's own
+  await waitFor(
+    () =>
+      A.text()
+        .slice(nA5)
+        .some(t => t.includes('(Tea & Biryani)')) && B.got.length > nB5,
+  );
   check(
     "…Tea printer: the combo's tea",
     A.text()
