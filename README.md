@@ -329,7 +329,7 @@ Staff are added as providers who must set their own password; their invite email
 Two things to back up: the **database** and **`data/uploads/`** (photos). The email connection settings and templates are in the database. There are two layers:
 
 1. **Nightly copy** (`deploy/backup.sh`): a database dump and a tarball of `data/uploads`, kept 7 days in `~/backups` on the server and, when `BACKUP_BUCKET` is set in `.env`, sent to S3. Install once on the server: `sudo ./deploy/backup.sh --install` (runs daily at 02:15 IST; log in `~/backups/backup.log`, time of the last good run in `~/backups/last-ok`). Run it by hand any time: `./deploy/backup.sh`.
-2. **Disk snapshots**: a Data Lifecycle Manager policy snapshots the server's disk daily and keeps 7. A snapshot brings back the whole server (system, app, `.env`, database) as a new disk.
+2. **Disk snapshots**: a Data Lifecycle Manager policy snapshots the server's disk weekly (Sunday 02:30 IST) and keeps the last 2 (the volume is tagged `Backup=one-desk-weekly`). A snapshot brings back the whole server (system, app, `.env`, database) as a new disk.
 
 For S3 the server needs no AWS CLI: curl signs the upload with the instance role. Give the role **only** `s3:PutObject` on the bucket, so the server can add backups but never read or delete them. Turn on versioning and a lifecycle rule (expire after 35 days) on the bucket.
 
