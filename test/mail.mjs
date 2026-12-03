@@ -2042,6 +2042,49 @@ try {
   );
   check('…the waiting reply is sent', await waitFor(async () => (await q('SELECT state FROM mail.outbound_emails WHERE id=?', qOff))[0].state === 'sent'));
   check('…and the Mail tab is back for the officer', (await api('/maildesk/me', { token: n1.token })).data?.role === 'officer');
+  // leave and mail roles stay inside the campus: Cara (campus admin here) cannot touch another campus's people or a mail admin
+  sec('Mail leave and roles: one campus only');
+  const campB = await ok('a second campus of the same tenant', '/tenants', {
+    method: 'POST',
+    token: T.sa,
+    body: { code: 'SMRB', name: "St. Mary's B", slug: 'smrb', org_id: camp.org_id },
+  });
+  const bUser = await ok('a provider of the second campus', '/users', {
+    token: T.sa,
+    tenant: campB.id,
+    method: 'POST',
+    body: { name: 'Bala Other Campus', email: 'bala@example.com', role: 'provider' },
+  });
+  const CA = { token: cadmin.token, tenant: camp.id };
+  await fails(
+    'Cara cannot put a person of the other campus on leave',
+    '/maildesk/leave',
+    {
+      ...CA,
+      method: 'POST',
+      body: { user_id: bUser.id, from_day: '2026-12-01', to_day: '2026-12-31' },
+    },
+    400,
+  );
+  await run_("INSERT INTO mail.officer_leave (id, user_id, from_day, to_day) VALUES ('lvB', ?, '2000-01-01', '2999-12-31')", bUser.id);
+  check('…nor sees their leave', !(await api('/maildesk/settings', CA)).data.leave.some(l => l.id === 'lvB'));
+  await api('/maildesk/leave/lvB', { ...CA, method: 'DELETE' });
+  check('…nor removes it', (await q("SELECT count(*)::int n FROM mail.officer_leave WHERE id='lvB'"))[0].n === 1);
+  await run_("DELETE FROM mail.officer_leave WHERE id='lvB'");
+  const caraLv = await ok('Cara puts Nita (her own campus) on leave', '/maildesk/leave', {
+    ...CA,
+    method: 'POST',
+    body: { user_id: n1.id, from_day: '2999-01-01', to_day: '2999-01-02' },
+  });
+  await ok('…and takes it back', `/maildesk/leave/${caraLv.id}`, { ...CA, method: 'DELETE' });
+  await run_("INSERT INTO mail.user_roles (user_id, role) VALUES (?, 'admin') ON CONFLICT (user_id) DO UPDATE SET role='admin'", other.id);
+  await fails('Cara cannot take the mail admin role away', '/maildesk/roles', { ...CA, method: 'PUT', body: { user_id: other.id, role: null } }, 403);
+  await fails('…nor turn a mail admin into a manager', '/maildesk/roles', { ...CA, method: 'PUT', body: { user_id: other.id, role: 'manager' } }, 403);
+  check('…the role is still admin', (await q('SELECT role FROM mail.user_roles WHERE user_id=?', other.id))[0]?.role === 'admin');
+  await ok('the super admin can', '/maildesk/roles', { ...A, method: 'PUT', body: { user_id: other.id, role: null } });
+  await ok('Cara can still add a mail manager of her campus', '/maildesk/roles', { ...CA, method: 'PUT', body: { user_id: other.id, role: 'manager' } });
+  await ok('…and remove it', '/maildesk/roles', { ...CA, method: 'PUT', body: { user_id: other.id, role: null } });
+
   // the desk's own switches: Mail in Tenants → Features (per campus) and in People → Features (per campus admin)
   await ok('super admin turns Mail off for the campus admin Cara (People → Features)', `/users/${cadmin.id}`, {
     ...A,

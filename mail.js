@@ -366,6 +366,10 @@ export async function mail(d) {
     if (!a.admin) throw forbid('Only a super admin can manage the AI and Microsoft keys');
     return a;
   };
+  // a person this campus may mark on leave: one of its own people, or an officer (or backup) of one of its mailboxes. Leave is
+  // per person, so a campus must not change it for the other campuses' officers. Takes the campus id twice.
+  const OWN_PERSON = `(u.tenant_id=? OR EXISTS (SELECT 1 FROM mail.mailbox_officers o JOIN mail.channels c ON c.id=o.channel_id
+    WHERE c.tenant_id=? AND (o.user_id=u.id OR o.backup_user_id=u.id)))`;
   const channelIn = async (req, id) => {
     const c = await one('SELECT * FROM mail.channels WHERE id=? AND tenant_id=?', id, req.tenantId);
     if (!c) throw notFound();
@@ -1931,7 +1935,8 @@ export async function mail(d) {
         ),
         services: await all('SELECT id, name FROM services WHERE tenant_id=? AND is_active=1 ORDER BY sort_order, name', tid),
         leave: await all(
-          `SELECT l.id, l.user_id, u.name, l.from_day, l.to_day FROM mail.officer_leave l JOIN users u ON u.id=l.user_id WHERE ${SAME_ORG('u.tenant_id')} AND l.to_day>=? ORDER BY l.from_day`,
+          `SELECT l.id, l.user_id, u.name, l.from_day, l.to_day FROM mail.officer_leave l JOIN users u ON u.id=l.user_id WHERE ${OWN_PERSON} AND l.to_day>=? ORDER BY l.from_day`,
+          tid,
           tid,
           today((await tenantRow(tid))?.timezone),
         ),
@@ -2233,7 +2238,8 @@ export async function mail(d) {
       await needSetup(req);
       const b = req.body,
         d = /^\d{4}-\d{2}-\d{2}$/;
-      if (!(await one(`SELECT 1 x FROM users u WHERE id=? AND ${SAME_ORG('u.tenant_id')}`, b.user_id, req.tenantId))) throw bad('Pick a person of this campus');
+      if (!(await one(`SELECT 1 x FROM users u WHERE u.id=? AND ${OWN_PERSON}`, b.user_id, req.tenantId, req.tenantId)))
+        throw bad('Pick a person of this campus');
       if (!d.test(b.from_day || '') || !d.test(b.to_day || '') || b.from_day > b.to_day) throw bad('Leave: a start date on or before the end date');
       return insert('mail.officer_leave', { id: uid(), user_id: b.user_id, from_day: b.from_day, to_day: b.to_day, created_at: now() });
     }),
@@ -2242,7 +2248,7 @@ export async function mail(d) {
     '/maildesk/leave/:id',
     wrap(async req => {
       await needSetup(req);
-      await run(`DELETE FROM mail.officer_leave l USING users u WHERE l.id=? AND u.id=l.user_id AND ${SAME_ORG('u.tenant_id')}`, req.params.id, req.tenantId);
+      await run(`DELETE FROM mail.officer_leave l USING users u WHERE l.id=? AND u.id=l.user_id AND ${OWN_PERSON}`, req.params.id, req.tenantId, req.tenantId);
       return { ok: true };
     }),
   );
@@ -2382,10 +2388,13 @@ export async function mail(d) {
   S.put(
     '/maildesk/roles',
     wrap(async req => {
-      await needSetup(req);
+      const a = await needSetup(req);
       const b = req.body;
       const u = await one('SELECT id, role FROM users WHERE id=? AND tenant_id=?', b.user_id, req.tenantId);
       if (!u) throw bad('Pick a person of this campus');
+      // a mail admin can open every campus's mail: only a super admin may take that role away or change it
+      if (!a.admin && (await one('SELECT role FROM mail.user_roles WHERE user_id=?', u.id))?.role === 'admin')
+        throw forbid('Only a super admin can change a mail admin');
       if (b.role === null || b.role === '') await run('DELETE FROM mail.user_roles WHERE user_id=?', u.id);
       else {
         if (b.role !== 'manager') throw bad('A campus can add mail managers only');

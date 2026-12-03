@@ -1425,10 +1425,11 @@ async function createTicket(tenant, b, opts) {
           ? await one('SELECT * FROM requestors WHERE tenant_id=? AND phone=?', tenant.id, phone)
           : null;
       first = !r || !(await one('SELECT 1 AS x FROM ticket_requestors WHERE requestor_id=? LIMIT 1', r.id));
+      // anyone can type any email on the public form, so a new report only fills what the record lacks: it never changes the
+      // name, phone or details on someone's older tickets (this report keeps the name typed here on its own requestor row)
       if (r)
         await run(
-          'UPDATE requestors SET name=?, email=coalesce(?,email), phone=coalesce(?,phone), requestor_type=coalesce(?,requestor_type), identifier=coalesce(?,identifier), department=coalesce(?,department) WHERE id=?',
-          b.name,
+          'UPDATE requestors SET email=coalesce(email,?), phone=coalesce(phone,?), requestor_type=coalesce(requestor_type,?), identifier=coalesce(identifier,?), department=coalesce(department,?) WHERE id=?',
           email,
           phone,
           b.requestor_type || null,
@@ -2458,6 +2459,8 @@ async function leaveTeams(userId) {
   await run('UPDATE services SET escalation_user_id=NULL WHERE escalation_user_id=?', userId);
   await run("UPDATE tickets SET escalated_at=NULL, escalated_to=NULL WHERE escalated_to=? AND status IN ('open','in_progress','hold')", userId);
 }
+// wrong passwords for one account from all addresses together, per hour (each address also gets 10 per 15 minutes)
+const LOGIN_ACCOUNT_TRIES = Number(process.env.LOGIN_ACCOUNT_TRIES) || 50;
 app.post(
   '/api/auth/login',
   wrap(async req => {
@@ -2465,13 +2468,17 @@ app.post(
     limit('login:' + req.ip, 300, 900e3);
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '',
       pw = typeof req.body.password === 'string' ? req.body.password.slice(0, 200) : '';
-    const tries = `login-bad:${req.ip}:${email}`;
+    const tries = `login-bad:${req.ip}:${email}`,
+      acct = `login-acct:${email}`; // the same account guessed from many addresses at once
     if (tooMany(tries, 10)) throw new HttpErr(429, 'RATE_LIMIT', 'Too many wrong tries for this account. Wait 15 minutes, or tap “Forgot password?”.');
+    if (tooMany(acct, LOGIN_ACCOUNT_TRIES, 3600e3))
+      throw new HttpErr(429, 'RATE_LIMIT', 'Too many wrong tries for this account. Wait an hour, or tap “Forgot password?”.');
     const u = email ? await one('SELECT * FROM users WHERE lower(email)=? AND is_active=1', email) : null;
     const own = checkPw(pw, u ? u.password_hash : NO_ACCOUNT) && !!u; // the same work whether or not the account exists
     const temp = !!u && !own && !!u.temp_pw_hash && u.temp_pw_expires > now() && checkPw(pw, u.temp_pw_hash);
     if (!own && !temp) {
       strike(tries);
+      strike(acct);
       throw new HttpErr(401, 'UNAUTHORIZED', 'Wrong email or password');
     }
     // the temporary password an admin issued (new account, reset) works for TEMP_PW_DAYS days
@@ -2860,12 +2867,14 @@ S.patch(
     if (b.role && b.role !== u.role) {
       if (req.user.role !== 'super_admin' || !['provider', 'tenant_admin'].includes(b.role)) throw forbid();
     }
-    const email = b.email ? String(b.email).trim() : u.email;
-    if ((b.is_active !== undefined && b.is_active !== u.is_active) || (b.role && b.role !== u.role) || email.toLowerCase() !== u.email.toLowerCase())
-      await notShared(req, u);
+    const email = b.email ? String(b.email).trim() : u.email,
+      emailChanged = email.toLowerCase() !== u.email.toLowerCase();
+    if ((b.is_active !== undefined && b.is_active !== u.is_active) || (b.role && b.role !== u.role) || emailChanged) await notShared(req, u);
+    // the email is how an account signs in and gets a new password: a session left open must not move it to another inbox
+    if (emailChanged && u.id === req.user.id && !checkPw(String(b.current_password || ''), req.user.password_hash))
+      throw bad('Enter your current password to change your email');
     if (b.email && !isEmail(email)) throw bad('Enter a valid email (one address)');
-    if (email.toLowerCase() !== u.email.toLowerCase() && (await one('SELECT 1 FROM users WHERE lower(email)=lower(?)', email)))
-      throw new HttpErr(409, 'CONFLICT', 'Email already in use');
+    if (emailChanged && (await one('SELECT 1 FROM users WHERE lower(email)=lower(?)', email))) throw new HttpErr(409, 'CONFLICT', 'Email already in use');
     await run(
       'UPDATE users SET name=?, email=?, phone=?, role=?, is_active=? WHERE id=?',
       String(b.name ?? u.name).trim() || u.name,
@@ -2889,11 +2898,17 @@ S.patch(
       await run('UPDATE users SET perm_off=? WHERE id=?', off.length ? JSON.stringify(off) : null, u.id);
     }
     if (b.role === 'provider' && u.role === 'tenant_admin') await run('UPDATE users SET perm_off=NULL WHERE id=?', u.id); // back to provider: nothing to keep
+    if (emailChanged) {
+      // a forgot-password email already sent stops working, and the old address is told (it may be the real owner)
+      await run('UPDATE users SET temp_pw_hash=NULL, temp_pw_expires=NULL WHERE id=?', u.id);
+      await notify({ tenant_id: req.tenantId }, [u.email], 'email_changed', { ...(await staffVars(u)), new_email: email, changed_by: req.user.name });
+    }
     if (b.role === 'tenant_admin' && u.role !== 'tenant_admin' && u.tenant_id !== req.tenantId)
       await run('UPDATE users SET tenant_id=? WHERE id=?', req.tenantId, u.id); // made campus admin of this campus
     if (b.is_active === 0 || (b.role && b.role !== 'provider'))
       await dropCaller(u.id, b.is_active === 0 ? 'account switched off' : 'no longer a service provider'); // so does a tele-caller's: their open leads go to the others
-    await audit(req, 'user.update', 'user', u.id, b);
+    const { current_password, ...logged } = b; // never a password in the audit log
+    await audit(req, 'user.update', 'user', u.id, logged);
     return { ok: true };
   }),
 );
@@ -6152,7 +6167,8 @@ async function ensureSuperAdmin(email, envPw = '') {
     await leaveTeams(u.id);
     return console.log(`Super admin ${email}: made super admin (was ${u.role}); password unchanged. Sign in as before; you now see every campus.`);
   }
-  const pw = envPw || tempPw();
+  const pw = envPw || tempPw(),
+    issued = envPw ? null : now(); // a made-up temporary password (it is also in the server log) works for 14 days, like an invite's; a restart makes a new one
   if (!u)
     await insert('users', {
       id: uid(),
@@ -6163,11 +6179,13 @@ async function ensureSuperAdmin(email, envPw = '') {
       password_hash: hashPw(pw),
       is_active: 1,
       must_change_pw: 1,
+      pw_issued_at: issued,
     });
   else {
     await run(
-      "UPDATE users SET role='super_admin', tenant_id=NULL, password_hash=?, is_active=1, must_change_pw=1, temp_pw_hash=NULL, temp_pw_expires=NULL, pw_issued_at=NULL, token_v=coalesce(token_v,0)+1 WHERE id=?",
+      "UPDATE users SET role='super_admin', tenant_id=NULL, password_hash=?, is_active=1, must_change_pw=1, temp_pw_hash=NULL, temp_pw_expires=NULL, pw_issued_at=?, token_v=coalesce(token_v,0)+1 WHERE id=?",
       hashPw(pw),
+      issued,
       u.id,
     );
     await leaveTeams(u.id);

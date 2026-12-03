@@ -315,6 +315,17 @@ export const MAIL_EVENTS = [
       'If you did not make this change, tell your admin straight away so they can reset it. Keep this email private, or delete it once your password is saved somewhere safe.',
   },
   {
+    key: 'email_changed',
+    label: 'Sign-in email changed',
+    who: 'Staff member (their old address)',
+    when: 'The email they sign in with is changed',
+    vars: ['staff_name', 'new_email', 'changed_by', 'login_link', 'campus'],
+    subject: '[ONE Desk] Your sign-in email was changed',
+    body:
+      'Hi {{staff_name}},\nThe email you use to sign in to ONE Desk was changed by {{changed_by}}. From now on you sign in with: {{new_email}}\n' +
+      'This address no longer receives ONE Desk sign-in or password emails.\nIf you did not expect this change, tell your admin straight away.\n[[Sign in to ONE Desk|{{login_link}}]]',
+  },
+  {
     key: 'password_forgot',
     label: 'Forgot password',
     who: 'Staff member',

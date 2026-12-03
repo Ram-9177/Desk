@@ -1089,7 +1089,7 @@ try {
   sec('Email connection, delivery, templates');
   T.sa = await login(SUPER.email, SUPER.password);
   const cfg0 = await ok('super admin reads mail config', '/mail/config', { token: T.sa });
-  check('28 email steps listed, none connected yet', cfg0.events.length === 28 && !cfg0.url);
+  check('29 email steps listed, none connected yet', cfg0.events.length === 29 && !cfg0.url);
   await fails('campus admin cannot read the connection', '/mail/config', { token: T.asha }, 403);
   await fails('flow URL must be https', '/mail/config', { token: T.sa, method: 'PUT', body: { url: 'ftp://x' } }, 400);
   await fails('short key rejected', '/mail/config', { token: T.sa, method: 'PUT', body: { key: 'short' } }, 400);
@@ -1207,6 +1207,52 @@ try {
   await fails('campus admin cannot change roles', `/users/${omarR.id}`, { token: T.asha, method: 'PATCH', body: { role: 'provider' } }, 403);
   await ok('super admin sets Omar back to provider', `/users/${omarR.id}`, { ...A, method: 'PATCH', body: { role: 'provider' } });
   await ok('edit Omar’s phone', `/users/${omarR.id}`, { token: T.asha, method: 'PATCH', body: { phone: '9000012345' } });
+  {
+    // the sign-in email moves only with the current password; the old address is told and a pending forgot-password stops
+    const me_ = (await api('/me', { token: T.asha })).data.user;
+    await fails(
+      'changing your own email needs your current password',
+      `/users/${me_.id}`,
+      {
+        token: T.asha,
+        method: 'PATCH',
+        body: { email: 'asha.new@example.com' },
+      },
+      400,
+    );
+    await fails(
+      '…a wrong one is refused',
+      `/users/${me_.id}`,
+      {
+        token: T.asha,
+        method: 'PATCH',
+        body: { email: 'asha.new@example.com', current_password: 'Wrong2026ok' },
+      },
+      400,
+    );
+    await api('/auth/forgot', { method: 'POST', body: { email: 'asha@example.com' } });
+    await ok('…the right one moves it', `/users/${me_.id}`, {
+      token: T.asha,
+      method: 'PATCH',
+      body: { email: 'asha.new@example.com', current_password: 'Asha2026ok' },
+    });
+    const told = (await q("SELECT body FROM notifications WHERE template_key='email_changed' AND recipient='asha@example.com'"))[0];
+    check('…the old address is told, with the new one', !!told && told.body.includes('asha.new@example.com'));
+    check('…a forgot-password sent before stops working', !(await q('SELECT temp_pw_hash FROM users WHERE id=?', me_.id))[0].temp_pw_hash);
+    await q("DELETE FROM notifications WHERE template_key='password_forgot' AND recipient='asha@example.com'"); // the forgot-password test below counts its own
+    check('…the password is not kept in the audit log', !(await q("SELECT 1 FROM audit_logs WHERE entity_id=? AND meta LIKE '%Asha2026ok%'", me_.id)).length);
+    await ok('…and back', `/users/${me_.id}`, { token: T.asha, method: 'PATCH', body: { email: 'asha@example.com', current_password: 'Asha2026ok' } });
+    await ok('an admin changes Omar’s email without a password of theirs', `/users/${omarR.id}`, {
+      token: T.asha,
+      method: 'PATCH',
+      body: { email: 'omar.ops@example.com' },
+    });
+    check(
+      '…Omar’s old address is told',
+      (await q("SELECT 1 FROM notifications WHERE template_key='email_changed' AND recipient='omar@example.com'")).length === 1,
+    );
+    await ok('…and back', `/users/${omarR.id}`, { token: T.asha, method: 'PATCH', body: { email: 'omar@example.com' } });
+  }
   const rs = await ok('reset Omar’s password', `/users/${omarR.id}/reset-password`, { token: T.asha, method: 'POST' });
   check(
     'old temporary password stops working, new one works and must be changed',
@@ -1518,6 +1564,31 @@ try {
       (await q("SELECT r.identifier, r.requestor_type FROM requestors r WHERE lower(r.email)='prof.rao@example.com'"))[0]?.identifier === 'FAC9',
     r.error?.message,
   );
+  {
+    // anyone can type Prof Rao's email: that report must not rename him or change his phone or ID on his older tickets
+    const before = (await q("SELECT name, phone, identifier, requestor_type FROM requestors WHERE lower(email)='prof.rao@example.com'"))[0];
+    const rr = await raise('alpha', {
+      service_id: exam.id,
+      name: 'Mallory Other',
+      email: 'Prof.Rao@example.com',
+      phone: '9111111111',
+      subject: 'Exam duty again',
+      requestor_type: 'faculty',
+      identifier: 'FAC99',
+      department: 'Other dept',
+      form_data: { what_do_you_need: 'Results' },
+    });
+    const after = (await q("SELECT name, phone, identifier, requestor_type FROM requestors WHERE lower(email)='prof.rao@example.com'"))[0];
+    check(
+      "a report with someone's email keeps their name, phone, ID and type",
+      rr.status === 200 && JSON.stringify(before) === JSON.stringify(after) && after.name === 'Prof Rao',
+      JSON.stringify({ status: rr.status, err: rr.error, before, after }),
+    );
+    check(
+      '…the new report keeps the name typed on it',
+      (await q('SELECT name FROM ticket_requestors WHERE tenant_id=? AND ticket_no=?', alpha.id, rr.data?.ticket_no))[0]?.name === 'Mallory Other',
+    );
+  }
   r = await raise('alpha', {
     service_id: exam.id,
     name: 'Stu Dent',
@@ -5643,6 +5714,16 @@ try {
 
   sec('Sessions, headers and checks (18 Nov audit)');
   {
+    // one account guessed from many addresses: after 50 wrong passwords in an hour it is locked for everyone, other accounts are not
+    const bad = i =>
+      api('/auth/login', { method: 'POST', ip: `10.88.${i >> 8}.${i & 255}`, body: { email: 'spread-guess@example.com', password: `Wrong${i}x` } });
+    for (let i = 0; i < 50; i++) await bad(i);
+    const r = await bad(999);
+    check('50 wrong passwords for one account from 50 addresses: the next is refused', r.status === 429, r.status);
+    const other = await api('/auth/login', { method: 'POST', ip: '10.88.9.9', body: { email: 'someone-else@example.com', password: 'Wrong1x' } });
+    check('…another account is not affected', other.status === 401, other.status);
+  }
+  {
     const page = await fetch(APP + '/'),
       csp = page.headers.get('content-security-policy') || '';
     check(
@@ -6620,6 +6701,10 @@ try {
       'the built-in owner is created as super admin; the temporary password is emailed and in the server log',
       !!opw && inv.length === 1 && !!(await login('owner@smru.example.com', opw)),
       so.out().slice(-300),
+    );
+    check(
+      '…that temporary password expires like an invite (it is in the log)',
+      !!(await q("SELECT pw_issued_at FROM users WHERE email='owner@smru.example.com'"))[0]?.pw_issued_at,
     );
     await q("UPDATE users SET role='provider', tenant_id=(SELECT id FROM tenants LIMIT 1) WHERE email='owner@smru.example.com'");
     await login('owner@smru.example.com', opw);

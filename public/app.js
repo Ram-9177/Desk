@@ -3526,6 +3526,7 @@ async function users(main, { sa }) {
           dlg(
             `<h2>Edit ${esc(u.name)}</h2><label>Full name</label><input name="name" required value="${esc(u.name)}"><label>Email <small>(used to sign in)</small></label><input name="email" type="email" required value="${esc(u.email)}" ${!sa && u.shared ? 'readonly title="Works on other campuses too: the super admin changes the email"' : ''}>
         <label>Phone</label><input name="phone" type="tel" value="${esc(u.phone || '')}">
+        ${u.id === me.id ? '<label>Current password <small>(only to change your email)</small></label><input name="current_password" type="password" autocomplete="current-password">' : ''}
         ${sa && u.id !== me.id ? `<label>Role</label><select name="role"><option value="provider" ${u.role === 'provider' ? 'selected' : ''}>Service provider</option><option value="tenant_admin" ${u.role === 'tenant_admin' ? 'selected' : ''}>Campus admin</option></select>${featPick(featuresOff(u))}` : ''}`,
             async f => {
               const body = { ...formVals(f), feat: undefined };
