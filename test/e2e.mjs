@@ -221,6 +221,7 @@ async function start(extra = {}, { expectExit } = {}) {
       USER: process.env.USER,
       ...pgEnv,
       DATABASE_URL: DB_URL,
+      ALLOW_PRIVATE_URLS: '1', // the flow and app stubs run on this machine
       UPLOAD_DIR: UPLOADS,
       PROVISION_DIR: path.join(TMP, 'provision'),
       PORT: String(PORT),

@@ -20,6 +20,7 @@ const Anthropic = async () => (anthropicSdk ??= (await import('@anthropic-ai/sdk
 import { pool, one, all, run, uid, now, tx, insert, SAME_ORG } from './db.js';
 import { polish } from './polish.js'; // the desk's own spelling check (on this server, no AI, no cost)
 import { kindOf } from './images.js'; // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
+import { guardedFetch, urlAllowed } from './netguard.js'; // addresses typed into settings never reach this server or its network
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -540,7 +541,7 @@ export async function mail(d) {
       sec = L.unseal(KEY, row.secret_enc);
     if (!cfg.baseURL || !cfg.model || !sec.apiKey) throw new Error('Not set up: address, model and key are needed');
     if (cfg.provider === 'anthropic') return claudeCall(cfg, sec.apiKey, system, user, maxTokens);
-    const r = await fetch(String(cfg.baseURL).replace(/\/$/, '') + '/chat/completions', {
+    const r = await guardedFetch(String(cfg.baseURL).replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
       signal: AbortSignal.timeout(30000),
       headers: { authorization: 'Bearer ' + sec.apiKey, 'content-type': 'application/json' },
@@ -566,7 +567,7 @@ export async function mail(d) {
   // Claude model when it declines a request does so (server-side fallbacks); a decline that stands is a failure, and the next
   // provider in the list is tried.
   async function claudeCall(cfg, apiKey, system, user, maxTokens) {
-    const client = new (await Anthropic())({ apiKey, baseURL: cfg.baseURL || CLAUDE_URL, timeout: 60000, maxRetries: 1 });
+    const client = new (await Anthropic())({ apiKey, baseURL: cfg.baseURL || CLAUDE_URL, timeout: 60000, maxRetries: 1, fetch: guardedFetch });
     const effort = CLAUDE_EFFORTS.includes(cfg.reasoningEffort) ? cfg.reasoningEffort : 'low';
     const fallbacks = CLAUDE_FALLBACK_MODELS.some(m => cfg.model === m) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {};
     const r = await client.beta.messages.create({
@@ -2432,6 +2433,7 @@ export async function mail(d) {
       const u0 = str(b.baseURL, 300) || (provider === 'anthropic' ? CLAUDE_URL : ''),
         u = provider === 'anthropic' ? u0.replace(/\/v1\/?$/, '').replace(/\/+$/, '') : u0; // the Anthropic SDK adds /v1 itself
       if (!/^https?:\/\/\S+$/.test(u)) throw bad(provider === 'anthropic' ? `API address, e.g. ${CLAUDE_URL}` : 'API address, e.g. https://api.openai.com/v1');
+      if (!urlAllowed(u)) throw bad('The API address must be on the internet, not this server or a private network');
       const m = str(b.model, 120);
       if (!m) throw bad('Model required');
       const price = v => {
@@ -3208,7 +3210,7 @@ export async function mail(d) {
     try {
       const x = new URL(u);
       if (env.MAIL_ALLOW_HTTP_APPS === '1') return /^https?:$/.test(x.protocol);
-      return x.protocol === 'https:' && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[?::1\]?$|\[?f[cd])/i.test(x.hostname);
+      return x.protocol === 'https:' && urlAllowed(u); // and guardedFetch checks the address the name resolves to
     } catch {
       return false;
     }
@@ -3237,7 +3239,7 @@ export async function mail(d) {
     let msg,
       okk = false;
     try {
-      const r = await fetch(cfg.url, { method: cfg.method === 'PUT' ? 'PUT' : 'POST', headers, body, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+      const r = await guardedFetch(cfg.url, { method: cfg.method === 'PUT' ? 'PUT' : 'POST', headers, body, signal: AbortSignal.timeout(15000) }); // never follows a redirect
       const txt = (await r.text().catch(() => '')).slice(0, 200);
       okk = r.status >= 200 && r.status < 300;
       msg = `${okk ? 'Delivered' : 'Refused'} ${vars.event}${vars.ref ? ' ' + vars.ref : ''}: HTTP ${r.status}${okk ? '' : ` ${txt}`}`;

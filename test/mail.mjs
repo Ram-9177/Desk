@@ -620,6 +620,7 @@ const MAIL_ENV = {
   MS_CLIENT_SECRET: 'csecret',
   GRAPH_CLIENT_STATE: 'cs-test',
   MAIL_ALLOW_HTTP_APPS: '1',
+  ALLOW_PRIVATE_URLS: '1', // the AI, Graph and app stubs run on this machine
   MAIL_NOTIFY_URL: 'https://desk.example/api/inbound/graph',
 };
 // the desk's own tables: name, columns, types, defaults, constraints and indexes

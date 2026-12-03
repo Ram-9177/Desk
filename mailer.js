@@ -1,5 +1,6 @@
 // Outbound email through a Power Automate HTTP-triggered flow, configured from the Email page.
 import { all, run } from './db.js';
+import { guardedFetch } from './netguard.js';
 
 // Settings are read on every email, so they live in memory: loaded once at start, updated on every save (one app process).
 let settings = {};
@@ -859,7 +860,7 @@ export async function postToFlow(cfg, payload) {
   const t0 = Date.now();
   if (!cfg.url) return { ok: false, status: 0, ms: 0, hint: 'No flow URL saved yet.' };
   try {
-    const r = await fetch(cfg.url, {
+    const r = await guardedFetch(cfg.url, {
       method: 'POST',
       signal: AbortSignal.timeout(20000),
       headers: { 'content-type': 'application/json', 'x-desk-key': cfg.key || '' },

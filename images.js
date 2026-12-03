@@ -4,6 +4,7 @@
 import decodeHeic from 'heic-decode';
 import jpeg from 'jpeg-js';
 import zlib from 'node:zlib';
+import { Worker } from 'node:worker_threads';
 
 // Types browsers and email apps show as pictures. Other pictures (TIFF, BMP, AVIF) are kept as files to download.
 export const SHOWN = { jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
@@ -277,7 +278,44 @@ function exifTurn(t) {
 // a small file can claim a huge picture. The claim is read first and anything past maxPixels (no phone camera comes near
 // 50 megapixels at full size… the largest today are 48–50) is refused before a byte of it is decoded.
 export const HEIC_MAX_PIXELS = 60e6;
+// Decoding a big HEIC takes seconds of CPU and hundreds of MB: on the server's own thread that would stop every other
+// request meanwhile. So the server converts in a worker thread (heic-worker.js), one picture at a time, with a time limit;
+// a picture that hangs or crashes only ends its own worker. A short queue waits; past that the upload is told to try again.
+const HEIC_TIMEOUT_MS = Number(process.env.HEIC_TIMEOUT_MS) || 45000,
+  HEIC_QUEUE_MAX = 8;
+let heicTurn = Promise.resolve(),
+  heicWaiting = 0;
 export async function heicToJpeg(buf, max = 1920, maxPixels = HEIC_MAX_PIXELS) {
+  if (heicWaiting >= HEIC_QUEUE_MAX) throw new Error('too many photos are being converted right now: try again in a minute');
+  heicWaiting++;
+  const mine = heicTurn.then(() => heicInWorker(buf, max, maxPixels));
+  heicTurn = mine.catch(() => {});
+  try {
+    return await mine;
+  } finally {
+    heicWaiting--;
+  }
+}
+function heicInWorker(buf, max, maxPixels) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./heic-worker.js', import.meta.url), { workerData: { buf, max, maxPixels } });
+    let done = false;
+    const end = (err, jpg) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      w.terminate().catch(() => {});
+      if (err) reject(err);
+      else resolve(jpg);
+    };
+    const timer = setTimeout(() => end(new Error('the photo took too long to convert')), HEIC_TIMEOUT_MS);
+    w.on('message', m => (m.error ? end(new Error(m.error)) : end(null, Buffer.from(m.jpg))));
+    w.on('error', e => end(new Error(`could not convert the photo (${e.message})`)));
+    w.on('exit', () => end(new Error('could not convert the photo')));
+  });
+}
+// the conversion itself: run by heic-worker.js, never on the server's own thread
+export async function heicToJpegHere(buf, max = 1920, maxPixels = HEIC_MAX_PIXELS) {
   const pictures = await decodeHeic.all({ buffer: buf });
   let width, height, data;
   try {

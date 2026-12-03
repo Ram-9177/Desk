@@ -156,6 +156,7 @@ const srv = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server.js
     MS_CLIENT_SECRET: 'csecret',
     GRAPH_CLIENT_STATE: 'cs-load',
     MAIL_ALLOW_HTTP_APPS: '1',
+    ALLOW_PRIVATE_URLS: '1',
     MAIL_NOTIFY_URL: 'https://desk.example/api/inbound/graph',
   },
 });

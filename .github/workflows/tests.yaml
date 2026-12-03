@@ -51,6 +51,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Outbound address guard
+        run: npm run test:net
+
       - name: End-to-end tests
         run: npm test
 

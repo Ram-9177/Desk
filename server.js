@@ -36,6 +36,7 @@ import {
   HOW_IT_WORKS,
   cleanBase,
 } from './mailer.js';
+import { urlAllowed, allowPrivateUrls } from './netguard.js';
 import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './sla.js';
 import {
   CAMPUS_FEATURES,
@@ -5789,7 +5790,8 @@ M.put(
       c = mailConfig(BASE);
     if (b.url !== undefined) {
       const u = String(b.url).trim();
-      if (u && !/^https:\/\/\S+$/.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u)) throw bad('The flow URL must start with https://');
+      if (u && !/^https:\/\/\S+$/.test(u) && !(allowPrivateUrls() && /^http:\/\/\S+$/.test(u))) throw bad('The flow URL must start with https://');
+      if (u && !urlAllowed(u)) throw bad('The flow URL must be on the internet, not this server or a private network');
       await setSetting('pa_url', u);
     }
     if (b.key) {

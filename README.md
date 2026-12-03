@@ -326,12 +326,18 @@ Staff are added as providers who must set their own password; their invite email
 
 ## Backups
 
-Two things to back up: the **database** and **`data/uploads/`** (photos). The email connection settings and templates are in the database.
+Two things to back up: the **database** and **`data/uploads/`** (photos). The email connection settings and templates are in the database. There are two layers:
+
+1. **Nightly copy** (`deploy/backup.sh`): a database dump and a tarball of `data/uploads`, kept 7 days in `~/backups` on the server and, when `BACKUP_BUCKET` is set in `.env`, sent to S3. Install once on the server: `sudo ./deploy/backup.sh --install` (runs daily at 02:15 IST; log in `~/backups/backup.log`, time of the last good run in `~/backups/last-ok`). Run it by hand any time: `./deploy/backup.sh`.
+2. **Disk snapshots**: a Data Lifecycle Manager policy snapshots the server's disk daily and keeps 7. A snapshot brings back the whole server (system, app, `.env`, database) as a new disk.
+
+For S3 the server needs no AWS CLI: curl signs the upload with the instance role. Give the role **only** `s3:PutObject` on the bucket, so the server can add backups but never read or delete them. Turn on versioning and a lifecycle rule (expire after 35 days) on the bucket.
+
+Restore:
 
 ```bash
-# nightly at 02:00 server time (check `timedatectl`; Ubuntu on EC2 may be UTC or IST): database dump + uploads, kept 14 days
-mkdir -p ~/backups && crontab -e
-0 2 * * * cd ~/one-desk && pg_dump -Fc "$(grep ^DATABASE_URL .env | cut -d= -f2-)" > ~/backups/onedesk-$(date +\%F).dump && tar czf ~/backups/uploads-$(date +\%F).tgz data/uploads && find ~/backups -mtime +14 -delete
+pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" onedesk-YYYY-MM-DD.dump   # the database
+tar xzf uploads-YYYY-MM-DD.tgz -C data                                                 # the photos, from the app folder (it holds uploads/...)
 ```
 
-Restore: `pg_restore --clean -d "$DATABASE_URL" onedesk-YYYY-MM-DD.dump`. Copy the backups off the server too (S3), or add a daily **EBS snapshot** via Data Lifecycle Manager.
+Test a restore now and then into a scratch database (`createdb restore_test && pg_restore --no-owner -d restore_test …`).
