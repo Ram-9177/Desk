@@ -324,6 +324,21 @@ scp provision/hyderabad.private.json ubuntu@SERVER:~/one-desk/provision/
 
 Staff are added as providers who must set their own password; their invite emails are **held**, not sent. Send them from **Email → Delivery log → Send held or failed** (or per person with People → Reset password). Every addition is listed in the Audit log as `provision`.
 
+## Staging
+
+A test copy of the desk runs on the same server at **https://staging.desk.smru.edu.in**: its own folder (`~/one-desk-staging`, the `staging` branch), port 4310, its own database (`onedesk_staging`) and its own pm2 process (`one-desk-staging`). It has no email connection, no AI keys and none of the live data, so nothing done there reaches real people. Every page carries a STAGING label and search engines are told to skip it (`deploy/nginx-staging.conf`).
+
+Changes go to staging first, then live:
+
+```bash
+git push origin HEAD:staging                      # 1. the change goes to the staging branch
+cd ~/one-desk-staging && ./deploy.sh              # 2. on the server: staging runs it; check it in the browser
+git push origin staging:main                      # 3. when it is right: the same commit goes to main
+cd ~/one-desk && ./deploy.sh                      # 4. on the server: live runs it
+```
+
+Its `.env` holds `PORT=4310`, `PM2_NAME=one-desk-staging`, `PUBLIC_BASE_URL=https://staging.desk.smru.edu.in`, its own `DATABASE_URL`, `JWT_SECRET` and super admin. Never copy the live `.env` there: it would give staging the live database.
+
 ## Backups
 
 Two things to back up: the **database** and **`data/uploads/`** (photos). The email connection settings and templates are in the database. There are two layers:

@@ -1,8 +1,9 @@
 // pm2: `pm2 start ecosystem.config.cjs`. Exactly one process: the email queue, rate limits and settings cache live in memory.
+// Staging on the same server: `PM2_NAME=one-desk-staging pm2 start ecosystem.config.cjs` from the staging folder.
 module.exports = {
   apps: [
     {
-      name: 'one-desk',
+      name: process.env.PM2_NAME || 'one-desk',
       script: 'server.js',
       cwd: __dirname,
       node_args: '--no-warnings --env-file-if-exists=.env',
