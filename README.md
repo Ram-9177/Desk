@@ -326,7 +326,7 @@ Staff are added as providers who must set their own password; their invite email
 
 ## Staging
 
-A test copy of the desk runs on the same server at **https://staging.desk.smru.edu.in**: its own folder (`~/one-desk-staging`, the `staging` branch), port 4310, its own database (`onedesk_staging`) and its own pm2 process (`one-desk-staging`). It has no email connection, no AI keys and none of the live data, so nothing done there reaches real people. Every page carries a STAGING label and search engines are told to skip it (`deploy/nginx-staging.conf`).
+A test copy of the desk runs on the same server at **https://staging.desk.smru.edu.in**: its own folder (`~/one-desk-staging`, the `staging` branch), port 4310, its own database (`onedesk_staging`) and its own pm2 process (`one-desk-staging`). It has no email connection and no AI keys, so nothing done there reaches real people. Every page carries a STAGING label and search engines are told to skip it (`deploy/nginx-staging.conf`).
 
 Changes go to staging first, then live:
 
@@ -338,6 +338,8 @@ cd ~/one-desk && ./deploy.sh                      # 4. on the server: live runs 
 ```
 
 Its `.env` holds `PORT=4310`, `PM2_NAME=one-desk-staging`, `PUBLIC_BASE_URL=https://staging.desk.smru.edu.in`, its own `DATABASE_URL`, `JWT_SECRET` and super admin. Never copy the live `.env` there: it would give staging the live database.
+
+**Live data and demo accounts on staging.** `sudo ~/one-desk-staging/deploy/staging-refresh.sh` copies the live database and photos into staging (live is only read), cuts the copy off from email, AI keys and mailboxes, and then runs `tools/demo-seed.mjs`. That adds a **Demo Campus** (`/#/d/demo`) with a sign-in for every role (super admin, campus admin, three service providers, tele-caller, canteen manager, counter and kitchen; password `Demo@12345`, emails `demo.…@demo.smru.edu.in`), tickets in every state, notices, leads, a canteen menu with a combo, one unavailable and one sold-out item, counter sales and online orders. Run `node tools/demo-seed.mjs` on its own (in the staging folder) to reset just the demo passwords. It refuses to run unless `PUBLIC_BASE_URL` is a staging or local address. Staging sends no email: a canteen sign-in code shows in Email → Delivery log.
 
 ## Backups
 
