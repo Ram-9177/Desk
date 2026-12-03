@@ -7716,6 +7716,30 @@ try {
   check('…students see it sold out', [...(await api('/public/alpha/canteen')).data.categories.flatMap(c => c.items)].find(i => i.id === tea.id).sold_out === 1);
   await ok('kitchen staff put it back in stock', `/canteen/items/${tea.id}/stock`, { token: T.lata, method: 'POST', body: { sold_out: false } });
   await fails('…but cannot change its price', '/canteen/items/' + tea.id, { token: T.lata, method: 'PATCH', body: { price: '1' } }, 403);
+  // available / unavailable: shown on both menus, but nobody can order it, and opening a new day does not reset it
+  await ok('counter staff switch tea to unavailable', `/canteen/items/${tea.id}/stock`, { token: T.kavya, method: 'POST', body: { available: false } });
+  const stuTea = async () => [...(await api('/public/alpha/canteen')).data.categories.flatMap(c => c.items)].find(i => i.id === tea.id);
+  check('…students still see tea, marked unavailable', (await stuTea())?.available === 0);
+  const posTea = async () => {
+    const m = (await api('/canteen/pos', { token: T.kavya })).data;
+    return [...m.categories.flatMap(c => c.items), ...m.uncategorised].find(i => i.id === tea.id);
+  };
+  check('…so does the counter', (await posTea())?.available === 0);
+  check('…the Stock list shows it', (await api('/canteen/stock', { token: T.kavya })).data.find(i => i.id === tea.id)?.available === 0);
+  await fails(
+    '…a student cannot order it (not even book it)',
+    '/public/alpha/canteen/orders',
+    { method: 'POST', body: { device: dev.device, name: 'Stu', items: [{ id: tea.id, qty: 1 }] } },
+    400,
+    'unavailable',
+  );
+  await fails('…nor can the counter', '/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }] } }, 400, 'unavailable');
+  await fails('…a stranger cannot switch it', `/canteen/items/${tea.id}`, { method: 'PATCH', body: { available: true } }, 401);
+  await run("UPDATE tenants SET canteen_stock_day='2000-01-01' WHERE id=?", A2);
+  await ok('…a new day opens', '/canteen/open', { token: T.pavan, method: 'POST' });
+  check('…tea is still unavailable (only sold-out marks reset)', (await stuTea())?.available === 0);
+  await ok('kitchen staff make it available again', `/canteen/items/${tea.id}`, { token: T.lata, method: 'PATCH', body: { available: true } });
+  check('…students and the counter can order it', (await stuTea())?.available === 1 && (await posTea())?.available === 1);
   await fails(
     'the counter is told when the bill changed (a deal ended) instead of charging a different amount',
     '/canteen/pos',

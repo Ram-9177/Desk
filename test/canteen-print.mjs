@@ -541,6 +541,19 @@ try {
   await ok('Tea taken off the menu', `/canteen/items/${tea.id}`, { ...H, method: 'PATCH', body: { active: false } });
   check('…a combo with a part off the menu is sold out', (await posMenu()).find(i => i.id === combo.id)?.sold_out);
   await ok('Tea back on the menu', `/canteen/items/${tea.id}`, { ...H, method: 'PATCH', body: { active: true } });
+  // unavailable with a part
+  await ok('Veg biryani switched to unavailable', `/canteen/items/${bir.id}`, { ...H, method: 'PATCH', body: { available: false } });
+  cm = (await posMenu()).find(i => i.id === combo.id);
+  check('…the combo is unavailable too (and not sold out)', cm?.available === 0 && cm.unavailable_by === 'part' && !cm.sold_out, JSON.stringify(cm));
+  await fails(
+    '…and the counter cannot sell it',
+    '/canteen/pos',
+    { ...H, method: 'POST', body: { items: [{ id: combo.id, qty: 1 }], pay_mode: 'cash', service: 'takeaway' } },
+    400,
+    'unavailable',
+  );
+  await ok('Veg biryani available again', `/canteen/items/${bir.id}`, { ...H, method: 'PATCH', body: { available: true } });
+  check('…the combo with it', (await posMenu()).find(i => i.id === combo.id)?.available === 1);
   // deals
   await ok('sale on everything, 20%', '/canteen/deals/all', { ...H, method: 'POST', body: { pct: 20, minutes: 30, kind: 'eod' } });
   cm = (await posMenu()).find(i => i.id === combo.id);

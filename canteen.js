@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS canteen_recipes (tenant_id TEXT NOT NULL, item_id TEX
 CREATE INDEX IF NOT EXISTS crec_t ON canteen_recipes(tenant_id);
 ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS stock_out INT DEFAULT 0; -- 1 = its recipes were taken out of stock, 2 = put back (rejected before cooking)
 ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS emoji TEXT; -- the creator's pick (one of ITEM_EMOJIS); NULL = from the name
+ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS available INT DEFAULT 1; -- 0 = shown but cannot be ordered (POS or online) until switched back; unlike sold out, a new day does not reset it
 ALTER TABLE canteen_items ADD COLUMN IF NOT EXISTS sold_out_by TEXT; -- 'stock' = sold out because the store ran short (back by itself when stock comes in)
 ALTER TABLE canteen_inv_moves ADD COLUMN IF NOT EXISTS order_id TEXT;
 CREATE INDEX IF NOT EXISTS cinvm_o ON canteen_inv_moves(order_id) WHERE order_id IS NOT NULL;
@@ -640,6 +641,7 @@ export function itemRules(b, partial) {
   if (b.show_photo !== undefined) f.show_photo = b.show_photo ? 1 : 0;
   if (b.is_veg !== undefined) f.is_veg = b.is_veg ? 1 : 0;
   if (b.sold_out !== undefined) f.sold_out = b.sold_out ? 1 : 0;
+  if (b.available !== undefined) f.available = b.available ? 1 : 0;
   if (b.active !== undefined) f.active = b.active ? 1 : 0;
   if (Number.isInteger(b.sort_order)) f.sort_order = b.sort_order;
   if (b.deal_pct !== undefined) {
@@ -1113,17 +1115,18 @@ export function canteen(d) {
       deal = keys.some(k => DEAL_KEYS.includes(k) && (!create || b[k])),
       rest = keys.filter(k => !DEAL_KEYS.includes(k));
     if (deal) await needCan(req, 'menu_deals');
-    if (!create && rest.length && rest.every(k => k === 'sold_out')) return needCan(req, 'stock', 'menu_items');
+    if (!create && rest.length && rest.every(k => ['sold_out', 'available'].includes(k))) return needCan(req, 'stock', 'menu_items');
     if (!create && rest.length && rest.every(k => ['emoji', 'show_photo'].includes(k))) return needCan(req, 'menu_photos', 'menu_items'); // how the item looks: photo or emoji
     return create || rest.length || !deal ? needCan(req, 'menu_items') : needCan(req, 'menu_deals');
   };
 
-  // combos of a campus: their parts (in order) and whether they can be made: a part missing, off the menu or sold out makes the combo sold out
+  // combos of a campus: their parts (in order) and whether they can be made: a part missing, off the menu or sold out makes the combo sold out,
+  // a part switched to unavailable makes it unavailable
   const combosOf = async (tid, ids) => {
     const out = {};
     if (!ids.length) return out;
     const parts = await all(
-      `SELECT p.combo_id, p.item_id, p.qty, i.name, i.active, i.sold_out, i.price_paise, i.deal_pct, i.deal_kind, i.deal_until FROM canteen_combo_parts p LEFT JOIN canteen_items i ON i.id=p.item_id AND i.tenant_id=?
+      `SELECT p.combo_id, p.item_id, p.qty, i.name, i.active, i.sold_out, i.available, i.price_paise, i.deal_pct, i.deal_kind, i.deal_until FROM canteen_combo_parts p LEFT JOIN canteen_items i ON i.id=p.item_id AND i.tenant_id=?
       WHERE p.combo_id = ANY(?::text[]) ORDER BY p.sort_order, i.name`,
       tid,
       ids,
@@ -1133,6 +1136,7 @@ export function canteen(d) {
       out[id] = {
         parts: ps.filter(p => p.name).map(p => ({ id: p.item_id, name: p.name, qty: p.qty })),
         sold_out: !ps.length || ps.some(p => !p.name || !p.active || p.sold_out),
+        unavailable: ps.some(p => p.name && p.available === 0),
         worth: ps.reduce((a, p) => a + (p.name ? priceNow(p) * p.qty : 0), 0),
       };
     }
@@ -1180,7 +1184,7 @@ export function canteen(d) {
     const cats = await all('SELECT id, name, sort_order FROM canteen_categories WHERE tenant_id=? ORDER BY sort_order, name', tid);
     const items = (
       await all(
-        `SELECT id, category_id, name, description, emoji, show_photo, price_paise, is_veg, sold_out, sold_out_by, active, sort_order, image_key, is_combo, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`,
+        `SELECT id, category_id, name, description, emoji, show_photo, price_paise, is_veg, sold_out, sold_out_by, coalesce(available, 1) available, active, sort_order, image_key, is_combo, deal_pct, deal_kind, deal_until FROM canteen_items WHERE tenant_id=? ${all_ ? '' : 'AND active=1'} ORDER BY sort_order, name`,
         tid,
       )
     ).map(({ deal_pct, deal_kind, deal_until, image_key, ...i }) => {
@@ -1211,6 +1215,7 @@ export function canteen(d) {
         saves_paise: Math.max(0, c.worth - i.price_now),
         sold_out: i.sold_out || (c.sold_out ? 1 : 0),
         ...(c.sold_out && !i.sold_out ? { sold_out_by: 'part' } : {}),
+        ...(c.unavailable && i.available ? { available: 0, unavailable_by: 'part' } : {}),
       });
     }
     return {
@@ -1565,12 +1570,14 @@ export function canteen(d) {
           rows.filter(r => r.is_combo).map(r => r.id),
         );
       for (const r of rows) if (r.is_combo && cmb[r.id].sold_out) r.sold_out = 1; // a combo is sold out when a part is
+      for (const r of rows) if (r.is_combo && cmb[r.id].unavailable) r.available = 0; // and unavailable when a part is
       const tt = timedOf(tn);
       for (const l of lines) {
         const it = rows.find(r => r.id === String(l.id)),
           qty = Math.floor(Number(l.qty));
         if (!it || !it.active) throw bad('Something in your cart is no longer on the menu. Please refresh.');
         if (tt.off(it.id)) throw bad(offNow(it, tt));
+        if (it.available === 0) throw bad(`${it.name} is unavailable right now. Please remove it from your cart.`);
         // out of stock: still bookable; the manager confirms it can be made before the order goes to the kitchen
         if (!(qty >= 1 && qty <= MAX_QTY)) throw bad(`Quantity for ${it.name} must be 1 to ${MAX_QTY}`);
         const prev = out.find(x => x.id === it.id);
@@ -2386,6 +2393,17 @@ export function canteen(d) {
     '/canteen/items/:id/stock',
     wrap(async req => {
       await needCan(req, 'stock', 'menu_items');
+      if (req.body.available !== undefined && req.body.sold_out === undefined) {
+        // available / unavailable: stays as set until someone switches it back (a new day does not reset it)
+        const r = await run(
+          'UPDATE canteen_items SET available=? WHERE id=? AND tenant_id=? AND active=1',
+          req.body.available ? 1 : 0,
+          req.params.id,
+          req.tenantId,
+        );
+        if (!r.changes) throw notFound();
+        return { ok: true, short: [] };
+      }
       const r = await run(
         'UPDATE canteen_items SET sold_out=?, sold_out_by=NULL WHERE id=? AND tenant_id=? AND active=1',
         req.body.sold_out ? 1 : 0,
@@ -2434,7 +2452,10 @@ export function canteen(d) {
     '/canteen/stock',
     wrap(async req => {
       await needCan(req, 'stock', 'menu_items');
-      return await all('SELECT id, name, sold_out, sold_out_by FROM canteen_items WHERE tenant_id=? AND active=1 ORDER BY name', req.tenantId);
+      return await all(
+        'SELECT id, name, sold_out, sold_out_by, coalesce(available, 1) available FROM canteen_items WHERE tenant_id=? AND active=1 ORDER BY name',
+        req.tenantId,
+      );
     }),
   );
   // an item's photo: a JPEG/PNG/GIF/WebP (iPhone HEIC is turned into JPEG), up to 4 MB; replacing or removing deletes the old file
@@ -3217,12 +3238,14 @@ export function canteen(d) {
         rows.filter(r => r.is_combo).map(r => r.id),
       );
       for (const r of rows) if (r.is_combo && cmb[r.id].sold_out) r.sold_out = 1; // a combo is sold out when a part is
+      for (const r of rows) if (r.is_combo && cmb[r.id].unavailable) r.available = 0; // and unavailable when a part is
       const tt = timedOf(tn);
       for (const l of lines) {
         const it = rows.find(r => r.id === String(l.id)),
           qty = Math.floor(Number(l.qty));
         if (!it || !it.active) throw bad('An item is no longer on the menu. Please refresh.');
         if (tt.off(it.id)) throw bad(offNow(it, tt));
+        if (it.available === 0) throw bad(`${it.name} is switched to unavailable. Remove it, or make it available again (Stock button on this screen).`);
         if (it.sold_out) throw bad(`${it.name} is marked sold out. Remove it, or mark it back in stock (Stock button on this screen).`);
         if (!(qty >= 1 && qty <= 99)) throw bad(`Quantity for ${it.name} must be 1 to 99`);
         const prev = out.find(x => x.id === it.id);

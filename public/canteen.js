@@ -5,6 +5,8 @@
 import { emojiFor, itemEmoji, EMOJI_GROUPS } from './shared.js';
 // an item shows its photo unless the canteen chose its emoji for it (show_photo 0)
 const pic = it => !!it?.img && it.show_photo !== 0;
+// switched to unavailable by the canteen: shown, but nobody can order it (online or at the counter) until it is switched back
+const na = it => it?.available === 0;
 // a combo's parts and saving, under its name (student menu, counter)
 const comboLine = (it, rupees) =>
   it?.is_combo
@@ -139,9 +141,21 @@ const hbars = (title, rows, empty) => {
 const stockDialog = async redraw => {
   const list = await H.api('/canteen/stock');
   const d = H.dlg(
-    `<h3>Stock</h3><p class="muted small">Tick what has run out. Students and the counter see it at once; it resets when the canteen opens on a new day.</p>
-    <div class="cn-stock">${list.map(i => `<label class="chk"><input type="checkbox" data-sid="${i.id}" ${i.sold_out ? 'checked' : ''}> ${H.esc(i.name)}${i.sold_out_by === 'stock' ? ' <span class="muted small">· store out</span>' : ''}</label>`).join('') || '<p class="muted small">No items on the menu.</p>'}</div>`,
+    `<h3>Stock</h3><p class="muted small"><b>Sold out</b>: run out for today; resets when the canteen opens on a new day (students can still book it). <b>Available</b> off: nobody can order it, online or here, until it is switched back on.</p>
+    <div class="cn-stock">${list.map(i => `<div class="cn-strow"><span class="cn-stn">${H.esc(i.name)}${i.sold_out_by === 'stock' ? ' <span class="muted small">· store out</span>' : ''}</span><label class="chk cn-sw"><input type="checkbox" data-aid="${i.id}" ${i.available === 0 ? '' : 'checked'}> Available</label><label class="chk cn-sw"><input type="checkbox" data-sid="${i.id}" ${i.sold_out ? 'checked' : ''}> Sold out</label></div>`).join('') || '<p class="muted small">No items on the menu.</p>'}</div>`,
     async () => {},
+  );
+  d.querySelectorAll('[data-aid]').forEach(
+    c =>
+      (c.onchange = async () => {
+        try {
+          await H.api(`/canteen/items/${c.dataset.aid}/stock`, { method: 'POST', body: { available: c.checked } });
+          H.toast(c.checked ? 'Available again' : 'Unavailable: nobody can order it until it is switched back');
+        } catch (e) {
+          c.checked = !c.checked;
+          H.toast(e.message);
+        }
+      }),
   );
   d.querySelectorAll('[data-sid]').forEach(
     c =>
@@ -495,7 +509,7 @@ export async function studentCanteen(slug, view, id, q) {
   }
   const items = new Map([...c.categories.flatMap(x => x.items.map(i => Object.assign(i, { cat: x.name }))), ...c.uncategorised].map(i => [i.id, i]));
   let cart = ls.get(cartKey, {});
-  for (const k of Object.keys(cart)) if (!items.has(k)) delete cart[k];
+  for (const k of Object.keys(cart)) if (!items.has(k) || na(items.get(k))) delete cart[k];
   const save = () => ls.set(cartKey, cart),
     count = () => Object.values(cart).reduce((s, n) => s + n, 0),
     total = () => Object.entries(cart).reduce((s, [k, n]) => s + items.get(k).price_now * n, 0);
@@ -503,17 +517,19 @@ export async function studentCanteen(slug, view, id, q) {
     pop = new Set(c.popular || []),
     fast = new Set(c.fast || []);
   const stepper = it =>
-    !c.open
-      ? it.sold_out
-        ? '<span class="cn-so">Out of stock</span>'
-        : ''
-      : !cart[it.id] && it.sold_out
-        ? `<button type="button" class="btn cn-add cn-book" data-inc="${it.id}" title="Out of stock: book it and the canteen confirms">Book</button>`
-        : cart[it.id]
-          ? `<span class="cn-step"><button type="button" data-dec="${it.id}" aria-label="One less ${esc(it.name)}">−</button><b>${cart[it.id]}</b><button type="button" data-inc="${it.id}" aria-label="One more ${esc(it.name)}">+</button></span>`
-          : `<button type="button" class="btn soft cn-add" data-inc="${it.id}">Add</button>`;
+    na(it)
+      ? '' // the "Unavailable" badge by its name says it
+      : !c.open
+        ? it.sold_out
+          ? '<span class="cn-so">Out of stock</span>'
+          : ''
+        : !cart[it.id] && it.sold_out
+          ? `<button type="button" class="btn cn-add cn-book" data-inc="${it.id}" title="Out of stock: book it and the canteen confirms">Book</button>`
+          : cart[it.id]
+            ? `<span class="cn-step"><button type="button" data-dec="${it.id}" aria-label="One less ${esc(it.name)}">−</button><b>${cart[it.id]}</b><button type="button" data-inc="${it.id}" aria-label="One more ${esc(it.name)}">+</button></span>`
+            : `<button type="button" class="btn soft cn-add" data-inc="${it.id}">Add</button>`;
   const row = it =>
-    `<div class="cn-item ${it.sold_out ? 'off' : ''}" data-name="${esc((it.name + ' ' + (it.description || '')).toLowerCase())}" data-veg="${it.is_veg ? 1 : 0}" data-price="${it.price_now}" data-deal="${it.deal ? 1 : 0}" data-i="${it.sort_order ?? 0}"><div class="cn-in">${pic(it) ? `<span class="cn-mic">${thumb(it.img, 'lg')}<span class="cn-emo" aria-hidden="true">${itemEmoji(it, it.cat)}</span></span>` : `<span class="cn-emo solo" aria-hidden="true">${itemEmoji(it, it.cat)}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.is_combo ? ' <span class="cn-combo">Combo</span>' : ''}${it.sold_out ? ' <span class="cn-oos">Out of stock</span>' : ''}${fast.has(it.id) ? ' <span class="cn-fast">🔥 Fast moving</span>' : pop.has(it.id) ? ' <span class="cn-pop">★ Popular</span>' : ''}${it.deal ? ' ' + dealBadge(it.deal) : ''}${it.is_combo ? `<div class="small">${comboLine(it, rupees)}</div>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}<div class="cn-price">${priceHtml(it)}</div></div></div><div id="st-${it.id}">${stepper(it)}</div></div>`;
+    `<div class="cn-item ${it.sold_out || na(it) ? 'off' : ''}" data-name="${esc((it.name + ' ' + (it.description || '')).toLowerCase())}" data-veg="${it.is_veg ? 1 : 0}" data-price="${it.price_now}" data-deal="${it.deal ? 1 : 0}" data-i="${it.sort_order ?? 0}"><div class="cn-in">${pic(it) ? `<span class="cn-mic">${thumb(it.img, 'lg')}<span class="cn-emo" aria-hidden="true">${itemEmoji(it, it.cat)}</span></span>` : `<span class="cn-emo solo" aria-hidden="true">${itemEmoji(it, it.cat)}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.is_combo ? ' <span class="cn-combo">Combo</span>' : ''}${na(it) ? ' <span class="cn-oos">Unavailable</span>' : it.sold_out ? ' <span class="cn-oos">Out of stock</span>' : ''}${fast.has(it.id) ? ' <span class="cn-fast">🔥 Fast moving</span>' : pop.has(it.id) ? ' <span class="cn-pop">★ Popular</span>' : ''}${it.deal ? ' ' + dealBadge(it.deal) : ''}${it.is_combo ? `<div class="small">${comboLine(it, rupees)}</div>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}<div class="cn-price">${priceHtml(it)}</div></div></div><div id="st-${it.id}">${stepper(it)}</div></div>`;
   const groups = [...c.categories, ...(c.uncategorised.length ? [{ id: 'x', name: c.categories.length ? 'More' : 'Menu', items: c.uncategorised }] : [])];
   const bar = () => {
     const n = count(),
@@ -534,7 +550,7 @@ export async function studentCanteen(slug, view, id, q) {
             .filter(Boolean)
             .map(
               it =>
-                `<button type="button" class="cn-pick" ${it.sold_out ? 'disabled' : `data-inc="${it.id}"`}><b>${esc(it.name)}</b><span>${it.sold_out ? 'Sold out' : rupees(it.price_now) + ' · Add'}</span></button>`,
+                `<button type="button" class="cn-pick" ${it.sold_out || na(it) ? 'disabled' : `data-inc="${it.id}"`}><b>${esc(it.name)}</b><span>${na(it) ? 'Unavailable' : it.sold_out ? 'Sold out' : rupees(it.price_now) + ' · Add'}</span></button>`,
             )
             .join('')}</div></div>`
         : ''
@@ -606,7 +622,7 @@ export async function studentCanteen(slug, view, id, q) {
     apply();
   };
   // a pop-up for a live flash or end-of-day sale, once per sale on this phone
-  const sale = [...items.values()].filter(i => i.deal && i.deal.kind !== 'discount' && !i.sold_out),
+  const sale = [...items.values()].filter(i => i.deal && i.deal.kind !== 'discount' && !i.sold_out && !na(i)),
     sk = sale.length ? 'canteen-sale:' + slug + ':' + sale[0].deal.kind + sale[0].deal.until : '';
   if (sale.length && c.open && !ls.get(sk, false)) {
     ls.set(sk, true);
@@ -683,7 +699,7 @@ export async function studentCanteen(slug, view, id, q) {
             let n = 0;
             for (const i of last.items) {
               const it = items.get(i.id);
-              if (it && !it.sold_out) {
+              if (it && !it.sold_out && !na(it)) {
                 cart[i.id] = Math.min(20, (cart[i.id] || 0) + i.qty);
                 n++;
               }
@@ -1662,7 +1678,7 @@ export async function canteenPage(main) {
     ];
     if (posCat !== 'all' && !cats.some(c => c.id === posCat)) posCat = 'all';
     const by = new Map(list.map(i => [i.id, i]));
-    for (const k of Object.keys(posCart)) if (!by.has(k) || by.get(k).sold_out) delete posCart[k];
+    for (const k of Object.keys(posCart)) if (!by.has(k) || by.get(k).sold_out || na(by.get(k))) delete posCart[k];
     const fee = () => (document.getElementById('posf')?.svc.value === 'delivery' ? p.delivery_fee_paise || 0 : 0);
     const tot = () => Object.entries(posCart).reduce((s, [k, n]) => s + by.get(k).price_now * n, 0) + (n() ? fee() : 0),
       n = () => Object.values(posCart).reduce((s, x) => s + x, 0);
@@ -1692,7 +1708,7 @@ export async function canteenPage(main) {
         <div id="posupi" hidden><p class="muted small">${p.upi_id ? "Charge shows a UPI QR for the exact bill. The customer scans and pays; you check the canteen's UPI app, then confirm." : "The customer pays to the canteen's UPI; you check the canteen's UPI app, then confirm. (Add the UPI ID under Set up → Payments to show a QR for the exact bill.)"} Nothing is billed until you confirm.</p></div>
         <details><summary class="muted small">Customer name / note</summary><label>Name</label><input name="name" maxlength="80" placeholder="Walk-in"><label>Note for the kitchen</label><input name="note" maxlength="200"></details>
         <div class="err" id="poserr"></div><button class="btn primary big" id="poscharge" disabled>Charge &amp; send to kitchen</button>
-        <button type="button" class="btn" id="posclear">Clear</button>${can.stock ? '<button type="button" class="btn" id="posstock">Stock (sold out)</button>' : ''}${posLast && can.print_bill ? `<button type="button" class="btn" id="posreb">${I('file', 15)} Reprint last bill ${posLast.token}</button>` : ''}</form></div>
+        <button type="button" class="btn" id="posclear">Clear</button>${can.stock ? '<button type="button" class="btn" id="posstock">Stock &amp; availability</button>' : ''}${posLast && can.print_bill ? `<button type="button" class="btn" id="posreb">${I('file', 15)} Reprint last bill ${posLast.token}</button>` : ''}</form></div>
       <a href="#posf" class="cn-posbar" id="posbar" hidden></a>
       <div class="card cn-shift"><b>My shift today</b><span>${sh.orders} paid order${sh.orders === 1 ? '' : 's'}</span><span>Cash <b>${rupees(sh.cash_paise)}</b></span><span>UPI <b>${rupees(sh.upi_paise)}</b></span>${sh.refunds_paise ? `<span>Refunds <b>${rupees(sh.refunds_paise)}</b></span>` : ''}</div>`;
     wire();
@@ -1754,9 +1770,9 @@ export async function canteenPage(main) {
     // the middle column: the chosen category (or a search across all), in two sections, Veg and Non-veg
     // an item tile: a picture area (the photo, or the item's first letter on a soft tint), the veg mark on its corner, name, price and +
     const tile =
-      i => `<button type="button" class="cn-pb ${i.sold_out ? 'off' : ''} ${i.is_veg ? 'v' : 'nv'}" data-add="${i.id}" ${i.sold_out ? 'disabled' : ''} aria-label="Add ${esc(i.name)}, ${rupees(i.price_now)}${i.sold_out ? ', sold out' : ''}">
-      <span class="cn-pbm">${pic(i) ? `<img src="${i.img}" alt="" loading="lazy" data-gone>` : ''}<span class="cn-pbl" aria-hidden="true">${itemEmoji(i, i.catName)}</span>${vegDot(i.is_veg)}<span class="cn-pbq"></span>${i.sold_out ? '<span class="cn-pbso">Sold out</span>' : ''}${i.deal ? `<span class="cn-pbdeal">${i.deal.kind === 'flash' ? '⚡' : i.deal.kind === 'eod' ? '🌙' : ''} −${i.deal.pct}%</span>` : ''}</span>
-      <span class="cn-pbt"><b>${esc(i.name)}</b>${i.is_combo ? `<span class="cn-pbparts">${comboLine(i, rupees)}</span>` : ''}<span class="cn-pbp"><span>${priceHtml(i)}</span>${i.sold_out ? '' : '<i aria-hidden="true">+</i>'}</span></span></button>`;
+      i => `<button type="button" class="cn-pb ${i.sold_out || na(i) ? 'off' : ''} ${i.is_veg ? 'v' : 'nv'}" data-add="${i.id}" ${i.sold_out || na(i) ? 'disabled' : ''} aria-label="Add ${esc(i.name)}, ${rupees(i.price_now)}${na(i) ? ', unavailable' : i.sold_out ? ', sold out' : ''}">
+      <span class="cn-pbm">${pic(i) ? `<img src="${i.img}" alt="" loading="lazy" data-gone>` : ''}<span class="cn-pbl" aria-hidden="true">${itemEmoji(i, i.catName)}</span>${vegDot(i.is_veg)}<span class="cn-pbq"></span>${na(i) ? '<span class="cn-pbso">Unavailable</span>' : i.sold_out ? '<span class="cn-pbso">Sold out</span>' : ''}${i.deal ? `<span class="cn-pbdeal">${i.deal.kind === 'flash' ? '⚡' : i.deal.kind === 'eod' ? '🌙' : ''} −${i.deal.pct}%</span>` : ''}</span>
+      <span class="cn-pbt"><b>${esc(i.name)}</b>${i.is_combo ? `<span class="cn-pbparts">${comboLine(i, rupees)}</span>` : ''}<span class="cn-pbp"><span>${priceHtml(i)}</span>${i.sold_out || na(i) ? '' : '<i aria-hidden="true">+</i>'}</span></span></button>`;
     const grid = () => {
       const v = (document.getElementById('posq')?.value || '').trim().toLowerCase(),
         g = document.getElementById('posgrid');
@@ -1946,7 +1962,7 @@ export async function canteenPage(main) {
       ${o.note ? `<div class="cn-note">${I('pencil', 13)} ${esc(o.note)}</div>` : ''}<div class="muted small">${esc(o.name)} · paid ${new Date(o.accepted_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}</div>
       <div class="fact">${o.kot_started_at ? `<button class="btn primary" data-k="ready" data-id="${o.id}">${I('bell', 16)} ${o.fulfil === 'delivery' ? 'Ready · packed' : 'Ready'}</button>` : `<button class="btn primary" data-k="start" data-id="${o.id}">${I('play', 16)} Start cooking</button>`}${k.sections_on ? `<button class="btn ${o.print?.some(p => p.status === 'failed') ? 'danger' : ''}" data-reslip="${o.id}" aria-label="Print KOT ${o.token} again on the section printers">${o.print?.some(p => p.status === 'failed') ? 'Reprint' : 'Print again'}</button>` : `<button class="btn" data-print="${o.id}" aria-label="Print KOT ${o.token}">Print</button>`}</div>
       ${k.sections_on && o.print?.length ? `<div class="cn-slips">${o.print.map(p => `<span class="cn-slip ${p.status}" title="${esc(p.error || '')}">${I(p.status === 'printed' ? 'check' : p.status === 'failed' ? 'alert' : 'clock', 12)} ${esc(p.section)}${p.status === 'failed' ? ' · printer failed' : p.status === 'printed' ? '' : ' · printing…'}</span>`).join('')}</div>` : ''}</div>`;
-    main.innerHTML = `${head()}<div class="cn-kh"><b>${esc(k.name)} · Kitchen</b><span class="muted small">${k.kots.length} KOT${k.kots.length === 1 ? '' : 's'} · refreshes by itself</span>${k.take ? '<button type="button" class="btn soft" id="ktake">Take from store</button>' : ''}${can.stock ? '<button type="button" class="btn soft" id="kstock">Stock (sold out)</button>' : ''}</div>
+    main.innerHTML = `${head()}<div class="cn-kh"><b>${esc(k.name)} · Kitchen</b><span class="muted small">${k.kots.length} KOT${k.kots.length === 1 ? '' : 's'} · refreshes by itself</span>${k.take ? '<button type="button" class="btn soft" id="ktake">Take from store</button>' : ''}${can.stock ? '<button type="button" class="btn soft" id="kstock">Stock &amp; availability</button>' : ''}</div>
       ${k.low?.length ? `<div class="cn-low" role="status">${I('alert', 15)} <b>Running low in the store:</b> ${k.low.map(i => `<span class="cn-lowi ${i.out ? 'out' : ''}">${esc(i.name)} · ${fq(i.qty)} ${esc(i.unit)}${i.out ? ' · out' : ''}</span>`).join('')}</div>` : ''}
       <div class="cn-kots">${k.kots.map(kot).join('') || '<div class="card empty" style="grid-column:1/-1"><span class="et">No KOTs right now</span><span>Paid orders appear here as soon as the counter confirms the payment.</span></div>'}</div>
       <details class="card cn-done" ${openDone ? 'open' : ''}><summary><b>Done in the last 2 hours</b> · ${k.done.length}</summary>${k.done.map(o => `<div class="cn-item"><span><span class="cn-tk sm s-${o.status}">${o.token}</span> ${o.items.map(i => `${i.qty}× ${esc(i.name)}`).join(', ')}</span><span class="muted small">${esc(o.status_text)}</span></div>`).join('') || '<p class="muted small">Nothing yet.</p>'}</details>`;
@@ -2033,10 +2049,10 @@ export async function canteenPage(main) {
     const m = await api('/canteen/menu'),
       cats = m.categories;
     const itemRow =
-      it => `<div class="cn-item ${it.active ? '' : 'gone'}"><div class="cn-in">${it.active && can.menu_photos ? `<button type="button" class="cn-phb" data-photo="${it.id}" title="${it.img ? 'Change photo' : 'Add photo'}" aria-label="Photo of ${esc(it.name)}">${it.img ? thumb(it.img) : I('camera', 18)}</button>` : it.active && it.img ? thumb(it.img) : ''}${pic(it) ? '' : `<span class="cn-emo menu" title="Emoji (Edit to change)" aria-hidden="true">${itemEmoji(it, cats.find(c => c.id === it.category_id)?.name || '')}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.menus?.length ? ` <span class="cn-tm ${it.off_now ? 'off' : ''}" title="${it.off_now ? 'Not on sale now: its time menu is not running' : 'On sale now'}">${I('clock', 11)} ${esc(it.menus.join(' · '))}${it.off_now ? ' · off now' : ''}</span>` : ''}${it.is_combo ? ` <span class="cn-combo">Combo</span> <span class="muted small">${comboLine(it, rupees)}</span>` : ''} ${it.active && can.menu_items ? `<label class="cn-qp">₹<input inputmode="decimal" data-price="${it.id}" value="${it.price_paise / 100}" aria-label="Price of ${esc(it.name)} in rupees"></label>` : `<span class="cn-price">${rupees(it.price_paise)}</span>`}${it.deal ? ' ' + dealBadge(it.deal) + ` <b class="cn-price">${rupees(it.price_now)}</b>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}${it.active && m.left?.[it.id] != null ? `<div class="small ${m.left[it.id] ? 'muted' : 'err'}">${it.sold_out_by === 'stock' || !m.left[it.id] ? 'Out in the store: sold out until stock comes in' : `Store has enough for ${m.left[it.id]} plate${m.left[it.id] === 1 ? '' : 's'}`}</div>` : ''}</div></div>
+      it => `<div class="cn-item ${it.active ? '' : 'gone'} ${it.active && na(it) ? 'na' : ''}"><div class="cn-in">${it.active && can.menu_photos ? `<button type="button" class="cn-phb" data-photo="${it.id}" title="${it.img ? 'Change photo' : 'Add photo'}" aria-label="Photo of ${esc(it.name)}">${it.img ? thumb(it.img) : I('camera', 18)}</button>` : it.active && it.img ? thumb(it.img) : ''}${pic(it) ? '' : `<span class="cn-emo menu" title="Emoji (Edit to change)" aria-hidden="true">${itemEmoji(it, cats.find(c => c.id === it.category_id)?.name || '')}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.menus?.length ? ` <span class="cn-tm ${it.off_now ? 'off' : ''}" title="${it.off_now ? 'Not on sale now: its time menu is not running' : 'On sale now'}">${I('clock', 11)} ${esc(it.menus.join(' · '))}${it.off_now ? ' · off now' : ''}</span>` : ''}${it.is_combo ? ` <span class="cn-combo">Combo</span> <span class="muted small">${comboLine(it, rupees)}</span>` : ''} ${it.active && can.menu_items ? `<label class="cn-qp">₹<input inputmode="decimal" data-price="${it.id}" value="${it.price_paise / 100}" aria-label="Price of ${esc(it.name)} in rupees"></label>` : `<span class="cn-price">${rupees(it.price_paise)}</span>`}${it.deal ? ' ' + dealBadge(it.deal) + ` <b class="cn-price">${rupees(it.price_now)}</b>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}${it.active && m.left?.[it.id] != null ? `<div class="small ${m.left[it.id] ? 'muted' : 'err'}">${it.sold_out_by === 'stock' || !m.left[it.id] ? 'Out in the store: sold out until stock comes in' : `Store has enough for ${m.left[it.id]} plate${m.left[it.id] === 1 ? '' : 's'}`}</div>` : ''}</div></div>
       <div class="cn-acts">${
         it.active
-          ? `${can.menu_deals ? `<button class="iconbtn" data-deal="${it.id}" aria-label="Deal on ${esc(it.name)}" title="Discount / flash sale">🏷️</button>` : ''}${can.stock || can.menu_items ? `<label class="chk cn-sw"><input type="checkbox" data-so="${it.id}" ${it.sold_out ? 'checked' : ''}> Sold out</label>` : ''}
+          ? `${can.menu_deals ? `<button class="iconbtn" data-deal="${it.id}" aria-label="Deal on ${esc(it.name)}" title="Discount / flash sale">🏷️</button>` : ''}${can.stock || can.menu_items ? `<label class="chk cn-sw" title="${it.unavailable_by === 'part' ? 'A part of this combo is unavailable: make that item available again' : 'Off: shown as unavailable; nobody can order it, online or at the counter, until you switch it back'}"><input type="checkbox" data-av="${it.id}" ${na(it) ? '' : 'checked'} ${it.unavailable_by === 'part' ? 'disabled' : ''}> Available</label><label class="chk cn-sw"><input type="checkbox" data-so="${it.id}" ${it.sold_out ? 'checked' : ''}> Sold out</label>` : ''}
         ${can.menu_items && m.stock_items?.length ? `<button class="iconbtn" data-rec="${it.id}" aria-label="Recipe of ${esc(it.name)} (stock per plate)" title="Recipe: stock one plate takes">🧾</button>` : ''}${can.menu_items ? `<button class="iconbtn" data-edit="${it.id}" aria-label="Edit ${esc(it.name)}">${I('pencil', 16)}</button><button class="iconbtn" data-del="${it.id}" aria-label="Remove ${esc(it.name)}">${I('x', 16)}</button>` : ''}`
           : can.menu_items
             ? `<button class="btn soft" data-back="${it.id}">Put back</button>`
@@ -2644,6 +2660,23 @@ export async function canteenPage(main) {
               draw();
             }),
           );
+        }),
+    );
+    main.querySelectorAll('[data-av]').forEach(
+      b =>
+        (b.onchange = async () => {
+          try {
+            await api('/canteen/items/' + b.dataset.av, { method: 'PATCH', body: { available: b.checked } });
+            toast(
+              b.checked
+                ? 'Available: students and the counter can order it again'
+                : 'Unavailable: shown greyed out; nobody can order it until you switch it back',
+            );
+            b.closest('.cn-item')?.classList.toggle('na', !b.checked);
+          } catch (e) {
+            toast(e.message);
+            b.checked = !b.checked;
+          }
         }),
     );
     main.querySelectorAll('[data-so]').forEach(

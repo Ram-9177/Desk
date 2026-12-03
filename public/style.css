@@ -7225,6 +7225,9 @@ dialog .msheet-x:hover {
 .cn-item.gone {
   opacity: 0.45;
 }
+.cn-item.na > .cn-in {
+  opacity: 0.55; /* switched to unavailable (staff menu): the item dims, its switches stay clear */
+}
 .cn-in {
   display: flex;
   gap: 10px;
@@ -7745,9 +7748,24 @@ dialog .msheet-x:hover {
   .cn-item > .cn-acts {
     flex: 1 1 100%;
     justify-content: flex-end;
+    flex-wrap: wrap; /* a narrow phone: the buttons go on a second line rather than past the card's edge */
+    row-gap: 6px;
   }
   .cn-item > .cn-acts .cn-sw {
     margin-right: auto;
+  }
+  /* Available and Sold out have a line of their own on the left; the buttons (deal, recipe, edit, remove) go under them on the right */
+  .cn-item > .cn-acts:has(.cn-sw) .cn-sw {
+    order: -2;
+    margin-right: 12px;
+  }
+  .cn-item > .cn-acts:has(.cn-sw) .cn-sw + .cn-sw {
+    margin-right: auto;
+  }
+  .cn-item > .cn-acts:has(.cn-sw)::before {
+    content: '';
+    order: -1;
+    flex-basis: 100%;
   }
   .cn-item .cn-in b {
     word-break: break-word;
@@ -8481,6 +8499,21 @@ dialog .msheet-x:hover {
   max-height: 55vh;
   overflow: auto;
   margin: 8px 0;
+}
+.cn-strow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--line);
+}
+.cn-strow:last-child {
+  border-bottom: 0;
+}
+.cn-stn {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .cn-posbar {
   display: none;
