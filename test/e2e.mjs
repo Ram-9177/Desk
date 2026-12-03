@@ -6965,6 +6965,24 @@ try {
     'the device stays verified (no code for the next order)',
     (await api('/public/alpha/canteen/device', { method: 'POST', body: { device: dev.device } })).data.ok === true,
   );
+  // cash is only for buying at the counter: an online order (pickup or delivery) is paid by UPI
+  await fails(
+    'no UPI ID yet: online orders are refused, the student is sent to the counter',
+    '/public/alpha/canteen/orders',
+    { method: 'POST', body: { device: dev.device, name: 'Stu', items: [{ id: dosa.id, qty: 1 }] } },
+    400,
+    'buy at the canteen counter',
+  );
+  check('…and the menu tells the page that online ordering needs UPI', (await api('/public/alpha/canteen')).data.pay.upi === false);
+  await ok('manager adds the canteen UPI ID', '/canteen/payments', { token: T.pavan, method: 'PUT', body: { upi_id: 'alpha@okhdfcbank' } });
+  check('the student page offers no cash for online orders', (await api('/public/alpha/canteen')).data.pay.cash === false);
+  await fails(
+    'an online order sent as cash is refused',
+    '/public/alpha/canteen/orders',
+    { method: 'POST', body: { device: dev.device, name: 'Stu', items: [{ id: dosa.id, qty: 1 }], pay_mode: 'cash' } },
+    400,
+    'buy at the canteen counter',
+  );
   const o1 = await ok('student places an order', '/public/alpha/canteen/orders', {
     method: 'POST',
     body: { device: dev.device, name: 'Stu', items: [{ id: dosa.id, qty: 2 }], note: 'less oil' },
@@ -7145,6 +7163,7 @@ try {
       method: 'POST',
       body: { device: dev.device, name: 'Stu', phone: '9000000001', items: [{ id: dosa.id, qty: 2 }], ...b },
     });
+  await api('/canteen/payments', { token: T.pavan, method: 'PUT', body: { upi_id: '' } }); // back to no UPI ID for these checks
   await fails(
     'UPI is refused until the canteen adds its UPI ID',
     '/public/alpha/canteen/orders',
@@ -7153,7 +7172,13 @@ try {
     'UPI',
   );
   await fails('a wrong UPI ID is refused', '/canteen/payments', { token: T.pavan, method: 'PUT', body: { cash: true, upi_id: 'not a upi id' } }, 400, 'UPI ID');
-  await fails('there must be some way to pay', '/canteen/payments', { token: T.pavan, method: 'PUT', body: { cash: false, upi_id: '' } }, 400);
+  await fails(
+    'delivery needs a UPI ID (delivery orders are paid by UPI)',
+    '/canteen/payments',
+    { token: T.pavan, method: 'PUT', body: { delivery: true, upi_id: '' } },
+    400,
+    'UPI',
+  );
   await fails('another provider cannot change payments', '/canteen/payments', { token: T.lata, method: 'PUT', body: { cash: true } }, 403);
   await ok('manager sets the canteen UPI ID, door delivery with a ₹10 charge', '/canteen/payments', {
     token: T.pavan,
@@ -7161,7 +7186,7 @@ try {
     body: { cash: true, upi_id: 'hilltop@okhdfcbank', upi_name: 'Hilltop Cafe', delivery: true, delivery_fee: 10, pay_window_min: 20 },
   });
   const pm = (await api('/public/alpha/canteen')).data.pay;
-  check('students see cash, UPI and delivery with its charge', pm.cash && pm.upi && pm.delivery && pm.delivery_fee_paise === 1000);
+  check('students see UPI (no cash online) and delivery with its charge', !pm.cash && pm.upi && pm.delivery && pm.delivery_fee_paise === 1000);
   await fails(
     'delivery needs a place',
     '/public/alpha/canteen/orders',
@@ -7214,7 +7239,7 @@ try {
     'room',
   );
   await fails(
-    'delivery is paid by UPI unless cash is allowed',
+    'a cash delivery order is refused (cash only at the counter)',
     '/public/alpha/canteen/orders',
     {
       method: 'POST',
@@ -7239,7 +7264,7 @@ try {
     da.deliver_to === 'Boys hostel A, 2nd floor, Room 214, near next to the lift' && da.deliver_addr.room === '214',
   );
   await api(`/public/alpha/canteen/orders/${da.id}/cancel`, { method: 'POST', body: { k: da.key } });
-  await ok('manager allows cash for delivery', '/canteen/payments', {
+  await ok('an old "cash for delivery" setting is ignored', '/canteen/payments', {
     token: T.pavan,
     method: 'PUT',
     body: {
@@ -7253,9 +7278,12 @@ try {
       delivery_blocks: 'Boys hostel A\nMain block',
     },
   });
-  const dc = (await ord({ fulfil: 'delivery', pay_mode: 'cash', addr: { block: 'Main block', room: '7' } })).data;
-  check('…then a cash delivery order is taken (pay at the counter first)', dc?.status_text === 'Pay at the counter');
-  await api(`/public/alpha/canteen/orders/${dc.id}/cancel`, { method: 'POST', body: { k: dc.key } });
+  const dc = await ord({ fulfil: 'delivery', pay_mode: 'cash', addr: { block: 'Main block', room: '7' } });
+  check(
+    '…a cash delivery order is still refused',
+    dc.status === 400 && /counter/.test(dc.error?.message || JSON.stringify(dc)),
+    JSON.stringify(dc).slice(0, 200),
+  );
   const du = (await ord({ fulfil: 'delivery', deliver_to: 'B-Block, Room 214', pay_mode: 'upi' })).data;
   check(
     'a UPI delivery order: total includes the delivery charge, waiting for payment',
@@ -7286,8 +7314,10 @@ try {
     400,
     'UPI',
   );
-  const cu = (await ord({ pay_mode: 'cash' })).data;
-  check('a cash pickup order waits for payment at the counter', cu.status_text === 'Pay at the counter' && cu.fulfil === 'pickup');
+  const cash = await ord({ pay_mode: 'cash' });
+  check('a cash pickup order is refused too: online orders are paid by UPI', cash.status === 400, JSON.stringify(cash).slice(0, 200));
+  const cu = (await ord({})).data;
+  check('a pickup order waits for its UPI payment', cu.status_text === 'Waiting for UPI payment' && cu.fulfil === 'pickup' && cu.pay_mode === 'upi');
   const du2 = (await ord({ pay_mode: 'upi' })).data;
   await fails(
     'the same UPI reference cannot be used twice',
@@ -7301,7 +7331,14 @@ try {
     'the board shows payment mode, reference and delivery place',
     bd.find(o => o.id === du.id).upi_ref === '412345678901' && bd.find(o => o.id === du.id).deliver_to === 'B-Block, Room 214',
   );
-  await ok('staff confirm the cash → it goes to the kitchen', `/canteen/orders/${cu.id}/accepted`, { token: T.pavan, method: 'POST' });
+  await fails(
+    'staff cannot take cash for an online order (cash is only for counter sales)',
+    `/canteen/orders/${cu.id}/accepted`,
+    { token: T.pavan, method: 'POST', body: { pay_mode: 'cash' } },
+    400,
+    'counter',
+  );
+  await ok('staff confirm the UPI payment → it goes to the kitchen', `/canteen/orders/${cu.id}/accepted`, { token: T.pavan, method: 'POST' });
   check('…and is marked paid', (await q('SELECT pay_status, paid_by FROM canteen_orders WHERE id=?', cu.id))[0].pay_status === 'paid');
   await ok('staff verify the UPI payment → kitchen', `/canteen/orders/${du.id}/accepted`, { token: T.pavan, method: 'POST' });
   await ok('packed', `/canteen/orders/${du.id}/ready`, { token: T.pavan, method: 'POST' });
@@ -7336,8 +7373,9 @@ try {
   await api(`/canteen/orders/${pr.id}/rejected`, { token: T.pavan, method: 'POST', body: { reason: 'Kitchen problem' } });
   const crep = (await api('/canteen/report', { token: T.pavan })).data;
   check(
-    'report: cash and UPI sales, deliveries, not paid, refunds to give',
-    crep.upi_paise >= 10000 && crep.cash_paise >= 9000 && crep.deliveries >= 1 && crep.not_paid >= 1 && crep.refunds.some(x => x.token === pr.token),
+    'report: UPI sales (online orders take no cash), deliveries, not paid, refunds to give',
+    crep.upi_paise >= 19000 && crep.cash_paise === 0 && crep.deliveries >= 1 && crep.not_paid >= 1 && crep.refunds.some(x => x.token === pr.token),
+    JSON.stringify({ upi: crep.upi_paise, cash: crep.cash_paise }),
   );
 
   sec('Canteen: kitchen (KOT) login, end to end');
@@ -7616,15 +7654,15 @@ try {
   check('no email is sent for a walk-in', !(await q("SELECT 1 FROM notifications WHERE recipient='' OR recipient IS NULL")).length);
   const xshf = (await api('/canteen/shift', { token: T.kavya })).data;
   check(
-    "Kavya's shift: cash and UPI she took, the refund apart",
-    xshf.cash_paise === 10250 + 4500 + 1250 && xshf.upi_paise === 4500 && xshf.refunds_paise === xpe.total_paise + xdi.total_paise && xshf.counter_orders === 3,
+    "Kavya's shift: cash and UPI she took, the refund apart (the online order she confirmed was paid by UPI)",
+    xshf.cash_paise === 10250 + 1250 && xshf.upi_paise === 4500 + 4500 && xshf.refunds_paise === xpe.total_paise + xdi.total_paise && xshf.counter_orders === 3,
     JSON.stringify(xshf),
   );
   const xrc = (await api('/canteen/report', { token: T.pavan })).data;
   check(
     'reports: counter vs online sales, cash drawer by staff, reprints',
     xrc.channels.find(c => c.channel === 'counter').orders >= 1 &&
-      xrc.staff.some(x => x.name === 'Kavya Cashier' && x.cash_paise === 16000 && x.upi_paise === 4500) &&
+      xrc.staff.some(x => x.name === 'Kavya Cashier' && x.cash_paise === 11500 && x.upi_paise === 9000) &&
       xrc.reprints >= 1,
     JSON.stringify(xrc.staff),
   );

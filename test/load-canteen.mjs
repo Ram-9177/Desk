@@ -200,14 +200,14 @@ const posSales = [];
 await Promise.all([
   pool([...Array(N).keys()], 80, async k => {
     if (!devs[k]) return;
-    const upi = k % 2 === 1,
+    const upi = true, // online orders are paid by UPI (cash is only for counter sales)
       its = [
         { id: items[k % 6].id, qty: 1 + (k % 3) },
         { id: items[(k + 3) % 6].id, qty: 1 },
       ];
     const r = await api('/public/hyd/canteen/orders', {
       method: 'POST',
-      body: { device: devs[k], name: 'Student ' + k, pay_mode: upi ? 'upi' : 'cash', items: its },
+      body: { device: devs[k], name: 'Student ' + k, pay_mode: 'upi', items: its },
     });
     if (!r.data?.id) {
       bad.push('order ' + r.status + ' ' + r.error?.message);

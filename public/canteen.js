@@ -702,6 +702,11 @@ export async function studentCanteen(slug, view, id, q) {
       location.replace(`#/d/${slug}/canteen`);
       return;
     }
+    if (!c.pay.upi) {
+      // online orders are paid by UPI and this canteen has no UPI yet: buying is at the counter only
+      app.innerHTML = `<div class="wrap">${back(`#/d/${slug}/canteen`, 'Your order')}<div class="card"><b>Order at the canteen counter</b><p class="muted">Online orders are paid by UPI, and ${esc(c.name)} hasn't set up UPI yet. Show this menu at the counter and pay there (cash or UPI).</p><a class="btn primary" href="#/d/${slug}/canteen">${I('back', 16)} Back to the menu</a></div></div>`;
+      return;
+    }
     const who = ls.get('canteen-who', {}),
       dev = localStorage.getItem(devKey),
       ad = who.addr || {};
@@ -728,9 +733,7 @@ export async function studentCanteen(slug, view, id, q) {
             <label>Landmark <span class="muted small">(optional)</span></label><input name="a_landmark" maxlength="80" value="${esc(ad.landmark || '')}" placeholder="e.g. next to the lift, Lab 3"></div>`
             : ''
         }
-        <b style="display:block;margin-top:12px">How will you pay?</b><div class="cn-opts">
-          ${c.pay.cash ? `<label class="cn-opt"><input type="radio" name="pay_mode" value="cash" ${who.pay_mode !== 'upi' || !c.pay.upi ? 'checked' : ''}><span>${I('cash', 18)}<b>Cash at the counter</b><small>Pay first, then it goes to the kitchen</small></span></label>` : ''}
-          ${c.pay.upi ? `<label class="cn-opt"><input type="radio" name="pay_mode" value="upi" ${who.pay_mode === 'upi' || !c.pay.cash ? 'checked' : ''}><span>${I('phone', 18)}<b>UPI</b><small>GPay, PhonePe, Paytm…</small></span></label>` : ''}</div>
+        <b style="display:block;margin-top:12px">How will you pay?</b><div class="cn-opts"><label class="cn-opt"><input type="radio" name="pay_mode" value="upi" checked><span>${I('phone', 18)}<b>UPI</b><small>GPay, PhonePe, Paytm…</small></span></label></div>
         <div class="muted small" id="paynote"></div>
         <label>Your name</label><input name="name" required maxlength="80" value="${esc(who.name || '')}" autocomplete="name">
         <label>Phone <span class="muted small" id="phopt">(optional)</span></label><input name="phone" type="tel" maxlength="20" value="${esc(who.phone || '')}" autocomplete="tel">
@@ -759,21 +762,9 @@ export async function studentCanteen(slug, view, id, q) {
       document.getElementById('phopt').textContent = del ? '(for the delivery person)' : '(optional)';
       document.getElementById('feerow').hidden = !del;
       document.getElementById('cntot').textContent = rupees(total() + (del ? c.pay.delivery_fee_paise : 0));
-      const cashR = f.querySelector('[name=pay_mode][value=cash]'),
-        upiR = f.querySelector('[name=pay_mode][value=upi]');
-      if (cashR) {
-        const no = del && !c.pay.delivery_cash;
-        cashR.disabled = no;
-        cashR.closest('.cn-opt').classList.toggle('dis', no);
-        if (no && cashR.checked && upiR) upiR.checked = true;
-      }
-      const pm = f.querySelector('[name=pay_mode]:checked')?.value;
+      // online orders are paid by UPI; cash is only for buying at the canteen counter
       document.getElementById('paynote').textContent =
-        del && !c.pay.delivery_cash
-          ? 'Delivery orders are paid by UPI. After placing the order you pay with your UPI app and enter the reference number; the canteen checks it, then starts cooking.'
-          : pm === 'upi'
-            ? 'After placing the order you pay with your UPI app and enter the reference number. The canteen checks it, then starts cooking.'
-            : `Go to the counter and pay with your token. The order goes to the kitchen once you have paid${c.pay.pay_window_min ? ` (within ${c.pay.pay_window_min} min)` : ''}.`;
+        `After placing the order you pay with your UPI app${c.pay.pay_window_min ? ` (within ${c.pay.pay_window_min} min)` : ''} and enter the reference number. The canteen checks it, then starts cooking. To pay cash, buy at the canteen counter.`;
     };
     f.onchange = sync;
     sync();
@@ -821,7 +812,7 @@ export async function studentCanteen(slug, view, id, q) {
           ls.set('canteen-who', { ...ls.get('canteen-who', {}), email: r.email });
         }
         const fulfil = f.fulfil?.value || 'pickup',
-          pay_mode = f.querySelector('[name=pay_mode]:checked')?.value || 'cash';
+          pay_mode = 'upi';
         const addr =
           fulfil === 'delivery'
             ? {
@@ -1470,7 +1461,8 @@ export async function canteenPage(main) {
       <div class="fact">${
         o.status === 'placed'
           ? (can.pay
-              ? ['cash', ...(d.upi || o.pay_mode === 'upi' ? ['upi'] : [])]
+              ? // an online order is paid by UPI (one placed as cash before that rule can still be closed as cash); the counter takes both
+                (o.channel === 'counter' || o.pay_mode === 'cash' ? ['cash', ...(d.upi || o.pay_mode === 'upi' ? ['upi'] : [])] : ['upi'])
                   .sort((x, y) => (y === o.pay_mode) - (x === o.pay_mode))
                   .map(
                     (pm, k) =>
@@ -2077,12 +2069,12 @@ export async function canteenPage(main) {
         ${
           can.settings_payments
             ? `<form class="card" id="cnpay"><b>Payments &amp; delivery</b><div class="muted small">No payment gateway: an order reaches the kitchen only after your staff confirm the payment (cash at the counter, or the UPI payment seen in the canteen's UPI app).</div>
-          <label class="chk" style="margin-top:10px"><input type="checkbox" name="cash" ${m.pay.cash ? 'checked' : ''}> Cash at the counter</label>
+          <div class="cn-note" style="margin-top:10px"><b>Cash is only for buying at the counter.</b> Orders placed online (pickup or delivery) are paid by UPI, so students can order online only once the canteen UPI ID is set below.</div>
           <div class="cn-hgrid"><label>Canteen UPI ID<input name="upi_id" value="${esc(m.pay.upi_id)}" placeholder="canteen@okhdfcbank" maxlength="100"></label><label>Name shown in UPI apps<input name="upi_name" value="${esc(m.pay.upi_name)}" placeholder="${esc(m.name)}" maxlength="60"></label>
           <label>Kitchen target (min, paid → ready)<input type="number" name="prep_sla_min" min="1" max="180" value="${m.pay.prep_sla_min ?? 15}"></label>
           <label>Delivery target (min, out → delivered)<input type="number" name="delivery_sla_min" min="1" max="180" value="${m.pay.delivery_sla_min ?? 20}"></label>
           <label>Minutes to pay before an order is cancelled<input type="number" name="pay_window_min" min="5" max="120" value="${m.pay.pay_window_min}"></label></div>
-          <label class="chk" style="margin-top:10px"><input type="checkbox" name="delivery" ${m.pay.delivery ? 'checked' : ''}> Door delivery on campus</label> <label class="chk"><input type="checkbox" name="delivery_cash" ${m.pay.delivery_cash ? 'checked' : ''}> Also allow cash for delivery (the student pays at the counter first)</label>
+          <label class="chk" style="margin-top:10px"><input type="checkbox" name="delivery" ${m.pay.delivery ? 'checked' : ''}> Door delivery on campus</label>
           <div class="cn-hgrid"><label>Delivery charge (₹)<input type="number" name="delivery_fee" min="0" max="500" step="0.5" value="${m.pay.delivery_fee}"></label><label style="grid-column:span 2">Note for students<input name="delivery_note" maxlength="120" value="${esc(m.pay.delivery_note)}" placeholder="e.g. Hostels and academic blocks only"></label></div>
           <label>Blocks you deliver to <span class="muted small">(one per line; leave empty to use the campus's blocks${m.campus_blocks.length ? ': ' + esc(m.campus_blocks.slice(0, 6).join(', ')) + (m.campus_blocks.length > 6 ? '…' : '') : ''})</span></label><textarea name="delivery_blocks" rows="4" placeholder="Boys hostel A&#10;Girls hostel&#10;Main block">${esc((m.pay.delivery_blocks || []).join('\n'))}</textarea>
           <b style="display:block;margin-top:14px">Printing</b><div class="muted small">Bills and KOTs print by themselves on the <b>printer stations</b>: on the counter and kitchen computers, press <b>🖨 Printer on this computer</b> (on the Counter, Orders or Kitchen screen) once. It has the start file that prints with no print window. Other screens send their prints there; with no station on, a screen prints on its own printer.</div>
@@ -2149,7 +2141,6 @@ export async function canteenPage(main) {
           await api('/canteen/payments', {
             method: 'PUT',
             body: {
-              cash: pf.cash.checked,
               upi_id: pf.upi_id.value.trim(),
               upi_name: pf.upi_name.value.trim(),
               pay_window_min: +pf.pay_window_min.value,
@@ -2159,7 +2150,6 @@ export async function canteenPage(main) {
               delivery_blocks: pf.delivery_blocks.value,
               paper: pf.paper.value,
               tagline: pf.tagline.value,
-              delivery_cash: pf.delivery_cash.checked,
               bill_footer: pf.bill_footer.value,
               auto_bill: pf.auto_bill.checked,
               auto_kot: pf.kot_where.value === 'kitchen',

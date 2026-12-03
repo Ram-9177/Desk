@@ -205,7 +205,7 @@ const PAY_DEFAULT = {
   kot_at_counter: true,
   prep_sla_min: 15,
   delivery_sla_min: 20,
-}; // the canteen's own SLA (minutes), separate from the ticket desk's // one printer at the counter: the KOT prints there right after the bill // delivery is paid by UPI unless the manager allows cash (the student pays at the counter first)
+}; // the canteen's own SLA (minutes), separate from the ticket desk's // one printer at the counter: the KOT prints there right after the bill // online orders (pickup or delivery) are paid by UPI; cash only at the counter
 const FLOORS = ['Ground floor', '1st floor', '2nd floor', '3rd floor', '4th floor', '5th floor', '6th floor'];
 export const payOf = tn => {
   try {
@@ -1415,10 +1415,11 @@ export function canteen(d) {
         state: st,
         busy,
         pay: {
-          cash: pay.cash,
+          // cash is only for buying at the counter: an order placed online (pickup or delivery) is paid by UPI
+          cash: false,
           upi: !!pay.upi_id,
-          delivery: pay.delivery && (!!pay.upi_id || (pay.delivery_cash && pay.cash)),
-          delivery_cash: !!pay.delivery_cash,
+          delivery: pay.delivery && !!pay.upi_id,
+          delivery_cash: false,
           blocks: pay.delivery ? await blocksOf(tn) : [],
           floors: FLOORS,
           delivery_fee_paise: Math.round(pay.delivery_fee * 100),
@@ -1534,10 +1535,10 @@ export function canteen(d) {
       if (!lines.length) throw bad('Your cart is empty');
       if (lines.length > MAX_LINES) throw bad('Too many different items in one order');
       const pay = payOf(tn),
-        mode = b.pay_mode === 'upi' ? 'upi' : 'cash',
+        mode = 'upi', // online orders are paid by UPI; cash only for buying at the counter
         fulfil = b.fulfil === 'delivery' ? 'delivery' : 'pickup';
-      if (mode === 'upi' && !pay.upi_id) throw bad('UPI payment is not set up here. Please choose cash.');
-      if (mode === 'cash' && !pay.cash) throw bad('This canteen takes UPI only.');
+      if (b.pay_mode === 'cash') throw bad('Online orders are paid by UPI. To pay cash, buy at the canteen counter.');
+      if (!pay.upi_id) throw bad("Online orders are paid by UPI, and this canteen hasn't set up UPI yet. Please buy at the canteen counter.");
       if (fulfil === 'delivery' && !pay.delivery) throw bad('Delivery is not available. Please choose pickup.');
       // delivery address: Block (from the campus list, or typed when the campus has none / "Other"), floor, room, landmark
       let deliverTo = null,
@@ -1551,8 +1552,6 @@ export function canteen(d) {
         }
       }
       if (fulfil === 'delivery' && !str(b.phone, 20)) throw bad('Please give a phone number so the delivery person can reach you');
-      if (fulfil === 'delivery' && mode === 'cash' && !pay.delivery_cash)
-        throw bad('Delivery orders are paid by UPI. Please choose UPI, or pick up at the counter to pay cash.');
       await expire(tn);
       await menuTick(tn);
       const open = await one(`SELECT count(*) n FROM canteen_orders WHERE device_hash=? AND status IN ${LIVE}`, dv.token_hash);
@@ -2095,7 +2094,7 @@ export function canteen(d) {
       await needCan(req, 'settings_payments');
       const b = req.body,
         p = {
-          cash: !!b.cash,
+          cash: true, // cash is always taken at the counter (and only there)
           upi_id: str(b.upi_id, 100),
           upi_name: str(b.upi_name, 60),
           delivery: !!b.delivery,
@@ -2108,7 +2107,7 @@ export function canteen(d) {
             ),
           ].slice(0, 100),
           tagline: str(b.tagline, 80),
-          delivery_cash: !!b.delivery_cash,
+          delivery_cash: false,
           kot_at_counter: b.kot_at_counter === undefined ? true : !!b.kot_at_counter,
           prep_sla_min: Math.floor(Number(b.prep_sla_min) || 15),
           delivery_sla_min: Math.floor(Number(b.delivery_sla_min) || 20),
@@ -2120,7 +2119,7 @@ export function canteen(d) {
       if (p.upi_id && !UPI_ID.test(p.upi_id)) throw bad('Enter a UPI ID like canteen@okhdfcbank');
       if (p.prep_sla_min < 1 || p.prep_sla_min > 180) throw bad('Kitchen target must be 1 to 180 minutes');
       if (p.delivery_sla_min < 1 || p.delivery_sla_min > 180) throw bad('Delivery target must be 1 to 180 minutes');
-      if (!p.cash && !p.upi_id) throw bad('Turn on cash or add a UPI ID: students need a way to pay');
+      if (p.delivery && !p.upi_id) throw bad('Delivery orders are paid by UPI: add the canteen UPI ID first');
       if (p.delivery_fee < 0 || p.delivery_fee > 500) throw bad('Delivery charge must be ₹0 to ₹500');
       if (p.pay_window_min < 5 || p.pay_window_min > 120) throw bad('Time to pay must be 5 to 120 minutes');
       await run('UPDATE tenants SET canteen_pay=? WHERE id=?', JSON.stringify(p), req.tenantId);
@@ -3045,6 +3044,9 @@ export function canteen(d) {
         // payment confirmed by staff: cash taken at the counter, or the UPI payment seen in the canteen's UPI app
         // how it was paid, as the counter saw it: cash, or UPI (the student's UTR, or one the cashier reads in the canteen's UPI app; it may be left empty)
         const pm = req.body.pay_mode === 'upi' || req.body.pay_mode === 'cash' ? req.body.pay_mode : o.pay_mode || 'cash';
+        // an online order is paid by UPI; only one placed as cash before that rule may still be closed as cash
+        if (pm === 'cash' && (o.channel || 'online') !== 'counter' && o.pay_mode !== 'cash')
+          throw bad('Online orders are paid by UPI. Cash is only for buying at the counter.');
         let ref = pm === 'upi' ? o.upi_ref || null : null;
         if (pm === 'upi') {
           if (!payOf(a.tenant).upi_id && o.pay_mode !== 'upi') throw bad('UPI is not set up for this canteen');
