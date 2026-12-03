@@ -2445,8 +2445,13 @@ body.console .botp {
 }
 .iosbar .btn {
   margin: 0;
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 12px;
+}
+.iosbar .iconbtn {
+  flex: none;
+  width: 40px;
+  height: 40px;
 }
 /* sticky Install button: on every screen until ONE Desk runs installed */
 .istick {
@@ -3749,7 +3754,7 @@ body.console .botp {
 }
 .mt-tools .search {
   margin: 0;
-  min-width: 240px;
+  min-width: 290px; /* room for the whole placeholder: Search by ID, subject or person */
   flex: 1;
   padding: 0 12px;
   gap: 8px;
@@ -4440,6 +4445,24 @@ body.on-ticket .cwrap > .head {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
+  flex: none; /* a long label wraps; the box keeps its size and its place */
+}
+/* a label that runs to two lines: the box stays beside the first line, not in the middle of both */
+.chk:has(> input) {
+  align-items: flex-start;
+  line-height: 20px;
+}
+.chk > input {
+  margin-top: 2px;
+}
+/* the QR card's two buttons: each on one line; side by side when they fit, else one under the other */
+.cn-qrb {
+  flex-wrap: wrap;
+}
+.cn-qrb > .btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  justify-content: center;
 }
 #earlyrow {
   margin-top: 12px;
@@ -7391,6 +7414,10 @@ dialog .msheet-x:hover {
   min-width: 0;
   flex: 1;
 }
+/* the search box and the Open/Close button sit side by side: same height at every width */
+.cn-openbar .btn {
+  min-height: 44px;
+}
 .cn-link {
   display: block;
   margin-top: 6px;
@@ -7548,7 +7575,7 @@ dialog .msheet-x:hover {
   margin: 10px 0;
 }
 .cn-find {
-  min-height: 40px;
+  min-height: 44px;
   max-width: 170px;
   margin: 0;
 }
@@ -7706,6 +7733,21 @@ dialog .msheet-x:hover {
   }
   .cn-acts .cn-sw {
     font-size: 12px;
+  }
+  /* a staff menu row on a phone: the item (photo, name, price) gets the full width, its buttons a row of their own under it */
+  .cn-item:has(> .cn-acts) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .cn-item:has(> .cn-acts) > .cn-in {
+    flex: 1 1 100%;
+  }
+  .cn-item > .cn-acts {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+  .cn-item > .cn-acts .cn-sw {
+    margin-right: auto;
   }
   .cn-item .cn-in b {
     word-break: break-word;
@@ -8035,11 +8077,14 @@ dialog .msheet-x:hover {
 }
 .cn-kh {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   margin: 8px 0;
   flex-wrap: wrap;
+}
+/* the kitchen name and its KOT count read as one group on the left, the buttons sit together on the right */
+.cn-kh > .muted {
+  margin-right: auto;
 }
 .cn-kots {
   display: grid;
@@ -8089,8 +8134,14 @@ dialog .msheet-x:hover {
   width: 44px;
   color: var(--brand);
 }
+.cn-kot .fact {
+  flex-wrap: wrap;
+}
+/* the KOT buttons share the row, but a label never breaks onto two lines (that made Start cooking taller than Print again) */
 .cn-kot .fact .btn {
-  flex: 1;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  justify-content: center;
 }
 .cn-deal {
   display: inline-block;
@@ -11315,10 +11366,15 @@ form[data-sending] button.danger {
   body.cn-page #main label.chk {
     min-height: 44px;
     display: inline-flex;
-    align-items: center;
+    align-items: flex-start;
+    padding-block: 11px;
+    line-height: 22px;
     gap: 8px;
-    padding: 0 6px;
+    padding-inline: 6px;
     cursor: pointer;
+  }
+  body.cn-page #main label.chk > input {
+    margin-top: 0;
   }
 }
 /* student menu: a wider page with two columns of dishes on desktops and kiosks */
@@ -12262,10 +12318,30 @@ dialog.cn-odlg .cn-oc {
   .tblbox:has(> .ttable) ~ .tcards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 10px;
+    gap: 12px;
+    padding: 14px 16px 16px; /* the cards keep a gutter inside the My tickets card, in line with the tabs above */
   }
   .att .tblbox:has(> .ttable) ~ .tcards {
     padding: 12px;
+  }
+  /* cards in one row share a height: the person and due time line up along the bottom */
+  .tcards .tc-r3 {
+    margin-top: auto;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  /* the person's name is never cut short: when the row is tight, the due time moves under it */
+  .tcards .tc-who {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
+  /* five status tiles share the width: tighter padding so a label such as In progress stays on one line and the numbers line up */
+  .stcard .stcell {
+    padding: 18px 14px;
+  }
+  .stcard .stl {
+    white-space: nowrap;
+    gap: 6px;
   }
 }
 /* tablets: the campuses table is too wide for the space beside the menus: show each campus as a card (as on phones) */
