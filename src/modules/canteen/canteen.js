@@ -18,6 +18,7 @@ import * as inventoryCategories from './inventory-categories.js';
 import * as inventorySheets from './inventory-sheets.js';
 import * as inventoryUpload from './inventory-upload.js';
 import * as reports from './reports.js';
+import * as tables from './tables.js';
 
 export function canteen(d) {
   setCtx(d);
@@ -37,4 +38,5 @@ export function canteen(d) {
   inventorySheets.register();
   inventoryUpload.register();
   reports.register();
+  tables.register();
 }

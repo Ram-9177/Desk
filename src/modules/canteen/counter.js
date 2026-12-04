@@ -26,6 +26,7 @@ import crypto from 'node:crypto';
 import { all, now, one, run, uid } from '../../db.js';
 import { HttpErr, S, bad, limit, notFound, wrap } from './ctx.js';
 import { needCan } from './access.js';
+import { seatTable, tablesOf, unseat } from './tables.js';
 import { addrOf, blocksOf, combosOf, giveBill, menuOf, menuTick, offNow, pub } from './kit.js';
 import { imgUrl } from './receipts.js';
 import { kotsSafe } from './printers.js';
@@ -149,6 +150,14 @@ export function register() {
             `The inventory shows too little stock: ${short.join('; ')}. Sell anyway if the stock is really there (then count it).`,
           );
       }
+      // dine-in at a table: the table must be free (or this party's own, when staff add to it)
+      const tableWanted = service === 'dine_in' && b.table_id;
+      if (tableWanted && b.dry) {
+        const tb = (await tablesOf(tn.id)).find(x => x.id === String(b.table_id));
+        if (!tb || tb.status === 'off') throw bad('Pick a table from the list');
+        if (tb.status === 'occupied' && !b.join_table)
+          throw new HttpErr(409, 'TABLE_TAKEN', `Table ${tb.name} is occupied. Pick a free table, or free it first if the guests have left.`);
+      }
       if (b.dry) return { ok: true, total_paise: total }; // checked before the customer pays by UPI: menu, prices and stock are fine
       let tendered = null,
         ref = null;
@@ -163,57 +172,65 @@ export function register() {
         if (ref && (await utrTaken(ref))) throw bad('That UPI reference is already used on another order');
       }
       const day = dayOf(tn.timezone),
+        seat = tableWanted ? await seatTable(tn.id, b.table_id, { join: !!b.join_table }) : null, // seated first: the order's time is then on or after the table's
         t = now();
-      for (let i = 0; i < 5; i++) {
-        const n = await nextToken(tn.id, day);
-        const o = {
-          id: uid(),
-          tenant_id: tn.id,
-          day,
-          token_no: n,
-          view_key: crypto.randomBytes(12).toString('base64url'),
-          device_hash: null,
-          email: '',
-          name: str(b.name, 80) || 'Walk-in',
-          phone: str(b.phone, 20) || null,
-          note: str(b.note, 200) || null,
-          items: JSON.stringify(out),
-          total_paise: total,
-          status: 'accepted',
-          created_at: t,
-          accepted_at: t,
-          pay_mode: mode,
-          pay_status: 'paid',
-          paid_at: t,
-          paid_by: req.user.id,
-          upi_ref: ref,
-          fulfil: del ? 'delivery' : 'pickup',
-          channel: 'counter',
-          cash_tendered_paise: tendered,
-          handled_by: req.user.id,
-          service,
-          table_no: service === 'dine_in' ? str(b.table_no, 10) || null : null,
-          deliver_to: deliverTo,
-          deliver_addr: addr ? JSON.stringify(addr) : null,
-          delivery_fee_paise: fee,
-        };
-        try {
-          await run(
-            `INSERT INTO canteen_orders (${Object.keys(o).join(',')}) VALUES (${Object.keys(o)
-              .map(() => '?')
-              .join(',')})`,
-            ...Object.values(o),
-          );
-        } catch (e) {
-          if (e.code !== '23505') throw e;
-          if (/upi/.test(e.constraint || '')) throw bad('That UPI reference is already used on another order');
-          continue;
+      try {
+        for (let i = 0; i < 5; i++) {
+          const n = await nextToken(tn.id, day);
+          const o = {
+            id: uid(),
+            tenant_id: tn.id,
+            day,
+            token_no: n,
+            view_key: crypto.randomBytes(12).toString('base64url'),
+            device_hash: null,
+            email: '',
+            name: str(b.name, 80) || 'Walk-in',
+            phone: str(b.phone, 20) || null,
+            note: str(b.note, 200) || null,
+            items: JSON.stringify(out),
+            total_paise: total,
+            status: 'accepted',
+            created_at: t,
+            accepted_at: t,
+            pay_mode: mode,
+            pay_status: 'paid',
+            paid_at: t,
+            paid_by: req.user.id,
+            upi_ref: ref,
+            fulfil: del ? 'delivery' : 'pickup',
+            channel: 'counter',
+            cash_tendered_paise: tendered,
+            handled_by: req.user.id,
+            service,
+            table_no: service === 'dine_in' ? (seat ? seat.table.name : str(b.table_no, 10) || null) : null,
+            table_id: seat ? seat.table.id : null,
+            deliver_to: deliverTo,
+            deliver_addr: addr ? JSON.stringify(addr) : null,
+            delivery_fee_paise: fee,
+          };
+          try {
+            await run(
+              `INSERT INTO canteen_orders (${Object.keys(o).join(',')}) VALUES (${Object.keys(o)
+                .map(() => '?')
+                .join(',')})`,
+              ...Object.values(o),
+            );
+          } catch (e) {
+            if (e.code !== '23505') throw e;
+            if (/upi/.test(e.constraint || '')) throw bad('That UPI reference is already used on another order');
+            continue;
+          }
+          o.bill_no = await giveBill(tn.id, o.id);
+          await stockOut(tn.id, o, req.user);
+          await kotsSafe(tn.id, o);
+          return { ...pub({ ...o, cashier_name: req.user.name }), change_paise: tendered != null ? tendered - total : 0 };
         }
-        o.bill_no = await giveBill(tn.id, o.id);
-        await stockOut(tn.id, o, req.user);
-        await kotsSafe(tn.id, o);
-        return { ...pub({ ...o, cashier_name: req.user.name }), change_paise: tendered != null ? tendered - total : 0 };
+      } catch (e) {
+        if (seat) await unseat(seat.table.id, seat.took);
+        throw e;
       }
+      if (seat) await unseat(seat.table.id, seat.took);
       throw new HttpErr(503, 'BUSY', 'Busy, please try again');
     }),
   );

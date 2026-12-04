@@ -150,6 +150,7 @@ export const pub = o => ({
   bill_no: o.bill_no,
   service: o.service || (o.fulfil === 'delivery' ? 'delivery' : o.channel === 'counter' ? 'takeaway' : 'pickup'),
   table_no: o.table_no,
+  table_id: o.table_id || null,
   cashier: o.cashier_name || null,
   pay_mode: o.pay_mode || 'cash',
   pay_status: o.pay_status || 'unpaid',

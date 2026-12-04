@@ -8,6 +8,7 @@ import { report } from './tabs/report.js';
 import { printers } from './tabs/printers.js';
 import { setup } from './tabs/setup.js';
 import { inventory } from './tabs/inventory.js';
+import { tables } from './tabs/tables.js';
 
 // ================= canteen desk =================
 // What the desk screens keep between visits (search, the counter's cart, the open inventory filters)
@@ -49,6 +50,7 @@ export async function canteenPage(main) {
     can.pos && ['counter', 'Counter (POS)'],
     can.orders && ['orders', 'Orders'],
     can.kitchen && ['kitchen', 'Kitchen (KOT)'],
+    (can.tables || can.settings_tables) && ['tables', 'Tables'],
     anyCan('inv_') && ['inventory', 'Inventory'],
     (anyCan('menu_') || anyCan('settings_')) && ['menu', 'Menu'],
     can.reports && ['report', 'Reports'],
@@ -57,11 +59,11 @@ export async function canteenPage(main) {
   ].filter(Boolean);
   // several roles (read from what the person can do): a switcher, and each role shows only its own tabs. Admins and managers keep every tab.
   const ROLE = {
-    counter: ['Counter', ['counter', 'orders']],
+    counter: ['Counter', ['counter', 'orders', 'tables']],
     kitchen: ['Kitchen', ['kitchen']],
     inventory: ['Inventory', ['inventory']],
     owner: ['Owner / reports', ['report']],
-    manager: ['Menu & settings', ['menu', 'printers']],
+    manager: ['Menu & settings', ['menu', 'printers', 'tables']],
   };
   const myRoles = acc.job && acc.job !== 'manager' && !(acc.also || []).includes('manager') ? (acc.roles || []).filter(r => ROLE[r]) : [];
   const roleTabs = Object.fromEntries(myRoles.map(r => [r, allTabs.filter(t => ROLE[r][1].includes(t[0]))]));
@@ -273,7 +275,7 @@ export async function canteenPage(main) {
   // a screen that fails: say why in plain words; after an update the usual cause is a server that was not restarted
   const draw = async () => {
     try {
-      await { counter, orders, kitchen, inventory, menu, report, printers, setup }[tab](pg);
+      await { counter, orders, kitchen, tables, inventory, menu, report, printers, setup }[tab](pg);
     } catch (e) {
       const v = await fetch('/api/version', { cache: 'no-store' })
           .then(r => r.json())

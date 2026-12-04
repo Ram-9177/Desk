@@ -155,6 +155,12 @@ CREATE INDEX IF NOT EXISTS cord_created ON canteen_orders (tenant_id, created_at
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_key_hash TEXT; -- sha256 of the print helper's key (the key itself is shown once)
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_print_seen TEXT; -- when the print helper last asked for jobs
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS canteen_kot_sections INT DEFAULT 0; -- 1 = KOTs print as section slips (not at the print stations)
+-- dine-in tables: occupied_since is set when a dine-in order takes the table and cleared when staff free it (see tables.js)
+CREATE TABLE IF NOT EXISTS canteen_tables (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), name TEXT NOT NULL, seats INT DEFAULT 4,
+  area TEXT, active INT DEFAULT 1, sort_order INT DEFAULT 0, occupied_since TEXT, created_at TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS ctab_name ON canteen_tables (tenant_id, lower(name));
+ALTER TABLE canteen_orders ADD COLUMN IF NOT EXISTS table_id TEXT;
+CREATE INDEX IF NOT EXISTS cord_table ON canteen_orders (table_id, created_at) WHERE table_id IS NOT NULL;
 `);
 // a UPI reference (UTR) pays for one order only, on any campus. Added on its own: a database that already has the same UTR on
 // two campuses still starts (and says so); the checks below refuse new duplicates either way
@@ -421,6 +427,7 @@ export const FEATURES = [
   ['kitchen', 'Kitchen KOT screen: start cooking, ready, print KOT', 'Kitchen'],
   ['kitchen_out', 'Take stock out of the store from the kitchen screen', 'Kitchen'],
   ['stock', 'Mark menu items sold out / back in stock', 'Stock'],
+  ['tables', 'Dine-in tables: see who sits where, free a table', 'Tables'],
   ['menu_items', 'Add, edit and remove items and prices', 'Menu'],
   ['menu_photos', 'Item photos & emoji', 'Menu'],
   ['menu_categories', 'Menu categories', 'Menu'],
@@ -430,6 +437,7 @@ export const FEATURES = [
   ['settings_hours', 'Canteen timings', 'Settings'],
   ['settings_payments', 'Payments, delivery and printing', 'Settings'],
   ['settings_print', 'Kitchen sections and printers', 'Settings'],
+  ['settings_tables', 'Set up dine-in tables (add, rename, seats, switch off)', 'Settings'],
   ['reports', 'Canteen reports screen', 'Reports'],
   ['reports_csv', 'Download orders (CSV)', 'Reports'],
   ['inv_view', 'See the inventory: stock levels and history', 'Inventory'],
@@ -444,14 +452,14 @@ export const FKEYS = FEATURES.map(f => f[0]),
   FWITH = p => FKEYS.filter(f => f.startsWith(p));
 export const JOBS = {
   manager: FKEYS,
-  counter: ['pos', 'print_bill', 'orders', 'pay', 'reject', 'ready', 'handover', 'openclose', 'stock'],
+  counter: ['pos', 'print_bill', 'orders', 'pay', 'reject', 'ready', 'handover', 'openclose', 'stock', 'tables'],
   kitchen: ['kitchen', 'kitchen_out', 'stock', 'ready'],
   owner: ['reports', 'reports_csv', 'inv_reports'],
   inventory: FWITH('inv_'),
 };
 // settings saved before the fine features (a plain list of the 9 old keys) open up to the actions each old key covered
 const OLD = {
-  pos: ['pos', 'print_bill'],
+  pos: ['pos', 'print_bill', 'tables'],
   orders: ['orders', 'pay', 'reject', 'ready', 'handover', 'print_bill'],
   openclose: ['openclose'],
   stock: ['stock'],

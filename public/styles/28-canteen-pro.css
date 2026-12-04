@@ -304,3 +304,121 @@
 .cn-rtab td.n {
   text-align: right;
 }
+
+/* ---- tables: counter picker, floor, set up ---- */
+.cn-tpick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.cn-tchip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.cn-tchip span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  background: var(--card, #fff);
+}
+.cn-tchip small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.cn-tchip.occupied span {
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  border-color: color-mix(in srgb, #f59e0b 45%, transparent);
+}
+.cn-tchip input:checked + span {
+  border-color: var(--brand, #2563eb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand, #2563eb) 30%, transparent);
+}
+.cn-tchip input:focus-visible + span {
+  outline: 2px solid var(--brand, #2563eb);
+  outline-offset: 2px;
+}
+.cn-tsum {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.cn-tsum b {
+  font-size: 20px;
+}
+.cn-floor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.cn-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 4px solid #16a34a;
+}
+.cn-table.occupied {
+  border-left-color: #f59e0b;
+}
+.cn-thead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cn-tst {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: color-mix(in srgb, #16a34a 14%, transparent);
+  color: #15803d;
+}
+.cn-table.occupied .cn-tst {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: #b45309;
+}
+.cn-tbill > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  padding: 2px 0;
+}
+.cn-tset {
+  margin-top: 14px;
+}
+.cn-tset summary {
+  cursor: pointer;
+}
+.cn-tlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.cn-trow {
+  display: grid;
+  grid-template-columns: 1fr 70px 1.3fr auto auto auto;
+  gap: 6px;
+  align-items: center;
+}
+.cn-trow input {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .cn-trow {
+    grid-template-columns: 1fr 64px;
+  }
+  .cn-trow [name='area'] {
+    grid-column: 1 / -1;
+  }
+}
+.cn-floor > .card {
+  margin: 0;
+}

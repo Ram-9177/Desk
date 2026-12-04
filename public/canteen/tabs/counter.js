@@ -11,6 +11,7 @@ export async function counter(pg) {
   const { I, acc, api, can, draw, esc, head, main, toast, upiCheck, wire } = pg;
   const p = await api('/canteen/pos'),
     sh = await api('/canteen/shift'),
+    tbl = (await api('/canteen/tables').catch(() => ({ tables: [] }))).tables.filter(t => t.active),
     list = [...p.categories.flatMap(c => c.items.map(i => ({ ...i, cat: c.id, catName: c.name }))), ...p.uncategorised.map(i => ({ ...i, cat: 'none' }))];
   const cats = [
     ...p.categories.map(c => ({ id: c.id, name: c.name, n: c.items.length })),
@@ -35,7 +36,11 @@ export async function counter(pg) {
     ]
       .map(([v, l], k) => `<label class="cn-opt"><input type="radio" name="svc" value="${v}" ${k ? '' : 'checked'}><span><b>${l}</b></span></label>`)
       .join('')}</div>
-      <div id="postab" hidden><label>Table no. <span class="muted small">(optional)</span></label><input name="table_no" maxlength="10" inputmode="numeric" autocomplete="off"></div>
+      <div id="postab" hidden>${
+        tbl.length
+          ? `<label>Table</label><div class="cn-tpick" role="radiogroup" aria-label="Table">${tbl.map(t => `<label class="cn-tchip ${t.status}"><input type="radio" name="table_id" value="${esc(t.id)}" data-busy="${t.status === 'occupied' ? 1 : ''}"><span><b>${esc(t.name)}</b><small>${t.status === 'occupied' ? 'Occupied' : t.seats + ' seats'}</small></span></label>`).join('')}</div><input type="hidden" name="table_no" value="">`
+          : '<label>Table no. <span class="muted small">(optional)</span></label><input name="table_no" maxlength="10" inputmode="numeric" autocomplete="off">'
+      }</div>
       <div id="posdel" class="cn-addr" hidden><b>Deliver to</b><span class="muted small" style="display:block">Walk-in orders need no address; deliveries do.</span>
         <div class="cn-hgrid2"><div><label>Customer name</label><input name="d_name" maxlength="80" autocomplete="off"></div><div><label>Phone</label><input name="d_phone" type="tel" maxlength="20" autocomplete="off"></div></div>
         <label>Block / building</label>${p.blocks?.length ? `<select name="a_block"><option value="">Pick the block</option>${p.blocks.map(x => `<option>${esc(x)}</option>`).join('')}</select>` : '<input name="a_block" maxlength="60" placeholder="e.g. Boys hostel B, Main block">'}
@@ -194,6 +199,18 @@ export async function counter(pg) {
   f.onsubmit = async e => {
     e.preventDefault();
     if (posBusy) return;
+    delete f.dataset.join;
+    if (tbl.length && f.svc.value === 'dine_in') {
+      const pick = f.querySelector('[name=table_id]:checked');
+      if (!pick) {
+        document.getElementById('poserr').textContent = 'Pick a table for this dine-in order';
+        return;
+      }
+      if (pick.dataset.busy) {
+        if (!confirm(`Table ${pick.closest('label').querySelector('b').textContent} is occupied. Add this order to the same party's bill?`)) return;
+        f.dataset.join = '1';
+      }
+    }
     posBusy = true;
     const err = document.getElementById('poserr'),
       btn = document.getElementById('poscharge');
@@ -214,6 +231,7 @@ export async function counter(pg) {
           note: f.note.value,
           service: f.svc.value,
           table_no: f.table_no.value,
+          ...(tbl.length && f.svc.value === 'dine_in' ? { table_id: f.table_id?.value || '', join_table: !!f.dataset.join } : {}),
           addr:
             f.svc.value === 'delivery'
               ? {

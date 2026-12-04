@@ -334,7 +334,7 @@ export async function steps() {
       !oldP.stock &&
       !oldP.reports &&
       (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data.perms['u-cashier'].slice().sort().join() ===
-        'handover,orders,pay,pos,print_bill,ready,reject',
+        'handover,orders,pay,pos,print_bill,ready,reject,tables',
   );
   await run(`UPDATE canteen_managers SET perms=NULL WHERE user_id='u-cashier'`);
   // ---- several roles per person: a main job, plus the jobs they also work ----

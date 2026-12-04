@@ -2,6 +2,7 @@ import { one, run } from '../../db.js';
 import { LIVE, dayOf, syncSoldOut } from './core.js';
 import { S, wrap } from './ctx.js';
 import { needCan } from './access.js';
+import { freeAll } from './tables.js';
 
 // Runs once at start, in order with the other canteen files (see canteen.js).
 export function register() {
@@ -24,6 +25,7 @@ export function register() {
     wrap(async req => {
       await needCan(req, 'openclose');
       await run('UPDATE tenants SET canteen_open_day=NULL WHERE id=?', req.tenantId);
+      await freeAll(req.tenantId); // closing for the day frees every table
       const p = await one(`SELECT count(*) n FROM canteen_orders WHERE tenant_id=? AND status IN ${LIVE}`, req.tenantId);
       return { open: false, pending: p.n };
     }),

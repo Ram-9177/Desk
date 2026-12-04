@@ -266,6 +266,12 @@ export async function studentCanteen(slug, view, id, q) {
             <label>Landmark <span class="muted small">(optional)</span></label><input name="a_landmark" maxlength="80" value="${esc(ad.landmark || '')}" placeholder="e.g. next to the lift, Lab 3"></div>`
             : ''
         }
+        ${
+          c.tables?.length
+            ? `<div id="tbox"><label for="cntable">Eating here? Pick your table</label><select name="table_id" id="cntable"><option value="">No table · I'll take it with me</option>${c.tables.map(t => `<option value="${esc(t.id)}" ${t.free ? '' : 'disabled'}>Table ${esc(t.name)}${t.area ? ' · ' + esc(t.area) : ''} · ${t.free ? t.seats + ' seats' : 'occupied'}</option>`).join('')}</select>
+          <div class="muted small">${c.tables.filter(t => t.free).length} of ${c.tables.length} tables free now</div></div>`
+            : ''
+        }
         <b style="display:block;margin-top:12px">How will you pay?</b><div class="cn-opts"><label class="cn-opt"><input type="radio" name="pay_mode" value="upi" checked><span>${I('phone', 18)}<b>UPI</b><small>GPay, PhonePe, Paytm…</small></span></label></div>
         <div class="muted small" id="paynote"></div>
         <label>Your name</label><input name="name" required maxlength="80" value="${esc(who.name || '')}" autocomplete="name">
@@ -294,6 +300,8 @@ export async function studentCanteen(slug, view, id, q) {
       f.phone.required = del;
       document.getElementById('phopt').textContent = del ? '(for the delivery person)' : '(optional)';
       document.getElementById('feerow').hidden = !del;
+      const tb = document.getElementById('tbox');
+      if (tb) tb.hidden = del;
       document.getElementById('cntot').textContent = rupees(total() + (del ? c.pay.delivery_fee_paise : 0));
       // online orders are paid by UPI; cash is only for buying at the canteen counter
       document.getElementById('paynote').textContent =
@@ -374,6 +382,7 @@ export async function studentCanteen(slug, view, id, q) {
             fulfil,
             pay_mode,
             addr,
+            ...(fulfil === 'pickup' && f.table_id?.value ? { service: 'dine_in', table_id: f.table_id.value } : {}),
             expect_paise: total() + (fulfil === 'delivery' ? c.pay.delivery_fee_paise : 0),
             items: Object.entries(cart).map(([id, qty]) => ({ id, qty })),
           },

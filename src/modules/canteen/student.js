@@ -30,6 +30,7 @@ import crypto from 'node:crypto';
 import { HttpErr, P, app, bad, limit, notFound, tenantBySlug, wrap } from './ctx.js';
 import { RATE_DAYS, addrOf, blocksOf, canRate, combosOf, deviceOf, expire, mail, menuOf, menuTick, offNow, prepMin, pub, shortLink } from './kit.js';
 import { checkCode, dayCheck, imgUrl, otpHash } from './receipts.js';
+import { seatTable, tablesOf, unseat } from './tables.js';
 
 const orderByKey = async req => {
   const tn = await tenantBySlug(req.params.slug);
@@ -119,6 +120,8 @@ export function register() {
         name: canteenName(tn),
         day: dayOf(tn.timezone),
         time_menus: (({ now, next }) => ({ now, next }))(timedOf(tn)),
+        // dine-in: the tables, and which are free right now (an occupied one cannot be picked)
+        tables: (await tablesOf(tn.id, { activeOnly: true })).map(t => ({ id: t.id, name: t.name, seats: t.seats, area: t.area, free: t.status === 'free' })),
         ...(await menuOf(tn.id, false, tn)),
       };
     }),
@@ -234,6 +237,8 @@ export function register() {
         }
       }
       if (fulfil === 'delivery' && !str(b.phone, 20)) throw bad('Please give a phone number so the delivery person can reach you');
+      const dineIn = fulfil === 'pickup' && b.service === 'dine_in';
+      if (dineIn && !b.table_id) throw bad('Pick a table to eat here, or choose pickup');
       await expire(tn);
       await menuTick(tn);
       const open = await one(`SELECT count(*) n FROM canteen_orders WHERE device_hash=? AND status IN ${LIVE}`, dv.token_hash);
@@ -287,6 +292,7 @@ export function register() {
           `Prices changed while you were ordering. The total is now ${rupees(total)}. Please check your cart and order again.`,
         );
       await run('UPDATE canteen_devices SET last_used_at=? WHERE token_hash=?', now(), dv.token_hash);
+      const seat = dineIn ? await seatTable(tn.id, b.table_id) : null; // students never join a taken table
       for (let i = 0; i < 5; i++) {
         // the next token of the day; a race on the unique index just takes the next one
         const n = await nextToken(tn.id, day);
@@ -312,6 +318,7 @@ export function register() {
           deliver_to: deliverTo,
           deliver_addr: addr ? JSON.stringify(addr) : null,
           delivery_fee_paise: fee,
+          ...(seat ? { service: 'dine_in', table_id: seat.table.id, table_no: seat.table.name } : {}),
         };
         try {
           await run(
@@ -322,9 +329,13 @@ export function register() {
           );
           return { ...pub(o), key: o.view_key };
         } catch (e) {
-          if (e.code !== '23505') throw e;
+          if (e.code !== '23505') {
+            if (seat) await unseat(seat.table.id, seat.took);
+            throw e;
+          }
         }
       }
+      if (seat) await unseat(seat.table.id, seat.took);
       throw new HttpErr(503, 'BUSY', 'The canteen is busy, please try again');
     }),
   );

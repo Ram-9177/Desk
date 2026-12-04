@@ -91,6 +91,131 @@ export async function steps() {
     xdi.bill_no === xps.bill_no + 1 && xdi.service === 'dine_in' && xdi.table_no === '4',
   );
   await api(`/canteen/orders/${xdi.id}/rejected`, { token: T.kavya, method: 'POST', body: { reason: 'Test clean-up' } });
+  // ---- dine-in tables: set up, seat, never two parties on one table, the bill per table, free ----
+  {
+    await fails('counter staff cannot set up tables', '/canteen/tables', { token: T.kavya, method: 'POST', body: { name: '1' } }, 403);
+    const made = await ok('the manager adds 4 tables in one go', '/canteen/tables', { token: T.pavan, method: 'POST', body: { count: 4, seats: 4 } });
+    check('…named 1 to 4', JSON.stringify(made.added) === '["1","2","3","4"]', JSON.stringify(made));
+    await ok('…and a window table for two', '/canteen/tables', { token: T.pavan, method: 'POST', body: { name: 'W1', seats: 2, area: 'Window' } });
+    await fails('…a second table with the same name is refused', '/canteen/tables', { token: T.pavan, method: 'POST', body: { name: 'w1' } }, 400, 'already');
+    const tabs = async (t = T.kavya) => (await api('/canteen/tables', { token: t })).data.tables,
+      byName = async n => (await tabs()).find(x => x.name === n);
+    const t1 = await byName('1'),
+      t2 = await byName('2');
+    check('counter staff see the floor: all free', (await tabs()).length === 5 && (await tabs()).every(x => x.status === 'free'));
+    const d1 = await ok('dine-in at table 1', '/canteen/pos', {
+      token: T.kavya,
+      method: 'POST',
+      body: { items: [{ id: tea.id, qty: 2 }], service: 'dine_in', table_id: t1.id },
+    });
+    check('…the order carries the table', d1.table_id === t1.id && d1.table_no === '1');
+    const t1b = await byName('1');
+    check(
+      '…table 1 is occupied, with its bill',
+      t1b.status === 'occupied' && t1b.orders.length === 1 && t1b.total_paise === d1.total_paise,
+      JSON.stringify(t1b),
+    );
+    await fails(
+      'another party cannot be seated at table 1',
+      '/canteen/pos',
+      { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t1.id } },
+      409,
+      'occupied',
+    );
+    await fails(
+      '…the check before a UPI payment says so too',
+      '/canteen/pos',
+      { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t1.id, dry: true, pay_mode: 'upi' } },
+      409,
+      'occupied',
+    );
+    const more = await ok('the same party orders more at table 1 (staff say so)', '/canteen/pos', {
+      token: T.kavya,
+      method: 'POST',
+      body: { items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t1.id, join_table: true },
+    });
+    const t1c = await byName('1');
+    check('…both orders are on the table’s bill', t1c.orders.length === 2 && t1c.total_paise === d1.total_paise + more.total_paise);
+    // two orders for one free table at the same moment: exactly one gets it
+    const race = await Promise.all(
+      [0, 1, 2].map(() =>
+        api('/canteen/pos', { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t2.id } }),
+      ),
+    );
+    check(
+      'three orders for table 2 at once: one is seated, the others are told it is occupied',
+      race.filter(r => r.status === 200).length === 1 && race.filter(r => r.status === 409).length === 2,
+      JSON.stringify(race.map(r => r.status)),
+    );
+    // students: free tables only
+    const pm = (await api('/public/alpha/canteen')).data;
+    check(
+      'students see the tables and which are free',
+      pm.tables.length === 5 && pm.tables.find(x => x.name === '1').free === false && pm.tables.find(x => x.name === '3').free === true,
+    );
+    await fails(
+      'a student cannot pick an occupied table',
+      '/public/alpha/canteen/orders',
+      { method: 'POST', body: { device: dev.device, name: 'Stu', items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t1.id } },
+      409,
+      'occupied',
+    );
+    await fails(
+      '…and must pick one to eat here',
+      '/public/alpha/canteen/orders',
+      { method: 'POST', body: { device: dev.device, name: 'Stu', items: [{ id: tea.id, qty: 1 }], service: 'dine_in' } },
+      400,
+      'Pick a table',
+    );
+    const t3 = await byName('3');
+    const so = await ok('a student orders to eat at table 3', '/public/alpha/canteen/orders', {
+      method: 'POST',
+      body: { device: dev.device, name: 'Stu', items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t3.id },
+    });
+    check(
+      '…the order is dine-in at table 3, and the table is taken',
+      so.service === 'dine_in' && so.table_no === '3' && (await byName('3')).status === 'occupied',
+    );
+    await api(`/canteen/orders/${so.id}/rejected`, { token: T.kavya, method: 'POST', body: { reason: 'Test clean-up' } });
+    await q('UPDATE canteen_tables SET occupied_since=? WHERE id=?', new Date(Date.now() - 5 * 60e3).toISOString(), t3.id); // past the short hold
+    check('a table whose only order was rejected is free again by itself', (await byName('3')).status === 'free');
+    // free a table
+    await fails('kitchen staff cannot free tables', `/canteen/tables/${t1.id}/free`, { token: T.lata, method: 'POST' }, 403);
+    await ok('the guests left: counter staff free table 1', `/canteen/tables/${t1.id}/free`, { token: T.kavya, method: 'POST' });
+    check(
+      '…table 1 is free, its orders stay as they were',
+      (await byName('1')).status === 'free' && (await q('SELECT count(*)::int n FROM canteen_orders WHERE table_id=?', t1.id))[0].n === 2,
+    );
+    await ok('…and the next party is seated there', '/canteen/pos', {
+      token: T.kavya,
+      method: 'POST',
+      body: { items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t1.id },
+    });
+    check('…a new bill starts for them', (await byName('1')).orders.length === 1);
+    // manage
+    const w1 = await byName('W1');
+    await ok('the manager switches the window table off', `/canteen/tables/${w1.id}`, { token: T.pavan, method: 'PATCH', body: { active: false } });
+    await fails(
+      '…nobody can be seated there',
+      '/canteen/pos',
+      { token: T.kavya, method: 'POST', body: { items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: w1.id } },
+      400,
+      'not in use',
+    );
+    check('…and students no longer see it', !(await api('/public/alpha/canteen')).data.tables.some(x => x.name === 'W1'));
+    await fails('an occupied table cannot be removed', `/canteen/tables/${t1.id}`, { token: T.pavan, method: 'DELETE' }, 400, 'occupied');
+    await ok('a free one can', `/canteen/tables/${w1.id}`, { token: T.pavan, method: 'DELETE' });
+    await ok('closing for the day…', '/canteen/close', { token: T.pavan, method: 'POST' });
+    check(
+      '…frees every table',
+      (await tabs(T.pavan)).every(x => x.status === 'free'),
+    );
+    await ok('…open again', '/canteen/open', { token: T.pavan, method: 'POST' });
+    // the table orders were only for this test: take them out so the shift and report checks below count as before
+    const ids = (await q('SELECT id FROM canteen_orders WHERE table_id IS NOT NULL')).map(r => r.id);
+    for (const t of ['canteen_print_jobs', 'canteen_bills']) await q(`DELETE FROM ${t} WHERE order_id = ANY(?::text[])`, ids).catch(() => {});
+    await q('DELETE FROM canteen_orders WHERE id = ANY(?::text[])', ids);
+  }
   const xpe = await ok('exact cash when nothing is typed', '/canteen/pos', {
     token: T.kavya,
     method: 'POST',
@@ -413,9 +538,9 @@ export async function steps() {
   const st0 = (await api('/canteen/setup', { token: T.sa, tenant: A2 })).data;
   check(
     "set up lists the features and each job's defaults",
-    st0.features.length === 29 &&
+    st0.features.length === 31 &&
       st0.features.every(f => f[2]) &&
-      st0.jobs.counter.join() === 'pos,print_bill,orders,pay,reject,ready,handover,openclose,stock' &&
+      st0.jobs.counter.join() === 'pos,print_bill,orders,pay,reject,ready,handover,openclose,stock,tables' &&
       st0.jobs.owner.join() === 'reports,reports_csv,inv_reports' &&
       st0.jobs.kitchen.join() === 'kitchen,kitchen_out,stock,ready',
   );

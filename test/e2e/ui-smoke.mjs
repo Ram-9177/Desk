@@ -734,7 +734,7 @@ export async function uiSmoke(tok, id) {
       return !!document.querySelector('#cnset select[name=job]') && !document.querySelector('#main .err:not(:empty), #main .cn-warn')`),
       await js(`return document.querySelector('#main').innerHTML.slice(0, 700)`),
     );
-    for (const t of ['orders', 'counter', 'kitchen', 'menu', 'report'])
+    for (const t of ['orders', 'counter', 'kitchen', 'tables', 'menu', 'report'])
       check(
         `…super admin's ${t} tab opens without an error`,
         await js(
@@ -864,7 +864,7 @@ export async function uiSmoke(tok, id) {
       "…searching people and opening a person's features",
       await js(`document.querySelector('[data-t=setup]').click(); for (let i = 0; i < 30 && !document.querySelector('#stq'); i++) await new Promise(r => setTimeout(r, 200));
       const q = document.querySelector('#stq'); q.value = 'kavya'; q.dispatchEvent(new Event('input')); const shown = [...document.querySelectorAll('[data-row]')].filter(r => !r.hidden);
-      return shown.length === 1 && shown[0].querySelectorAll('.cn-feat [data-f]').length === 29`),
+      return shown.length === 1 && shown[0].querySelectorAll('.cn-feat [data-f]').length === 31`),
     );
     check(
       "…the Features are in groups with headings, and a group's All tick ticks its boxes",
@@ -874,7 +874,7 @@ export async function uiSmoke(tok, id) {
       all.checked = true; all.dispatchEvent(new Event('change')); const on = [...g.querySelectorAll('[data-f]')].every(c => c.checked), sum = row.querySelector('[data-fsum]').textContent;
       all.checked = false; all.dispatchEvent(new Event('change')); const off = [...g.querySelectorAll('[data-f]')].every(c => !c.checked);
       row.querySelector('[data-reset]').click(); const back = row.querySelector('[data-fsum]').textContent;
-      return ['Counter', 'Orders', 'Kitchen', 'Menu', 'Settings', 'Reports', 'Inventory'].every(h => heads.includes(h)) && on && off && /custom · \\d+ of 29/.test(sum) && back === "the job's defaults"`)),
+      return ['Counter', 'Orders', 'Kitchen', 'Menu', 'Settings', 'Reports', 'Inventory'].every(h => heads.includes(h)) && on && off && /custom · \\d+ of 31/.test(sum) && back === "the job's defaults"`)),
     );
     await visit('kitchen staff land straight on the KOT screen', '/c/canteen', tok.lata, '.cn-kh');
     check('…with no other canteen tabs', await js(`return !document.querySelector('[data-t=orders]') && !document.querySelector('[data-t=menu]')`));
