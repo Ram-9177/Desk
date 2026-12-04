@@ -2,6 +2,7 @@ import { ACTIVE } from '../shared.js';
 import { $, esc, mailJs, toast } from '../ui/base.js';
 import { I, S, api, avatar, dlg, emptyState, pill, priorityTag, rtBadge, shortDate, statusIcon, tile, toLocalInput } from '../ui/components.js';
 import { bellDot, tenantObj } from '../ui/nav.js';
+import { fillStrip, quickStrip } from '../ui/today.js';
 
 // One ticket as a card: state strip, number + labels, subject, service, requestor, location, due / resume time.
 // ---------- tickets as a table (desktop) and as cards (phones) ----------
@@ -136,6 +137,7 @@ export async function queue(main) {
       <div class="ovr"><div class="card wk"><span class="d-only">${ringSvg(pct, 88, 8)}</span><span class="m-only">${ringSvg(pct, 64, 7)}</span><div><div class="eyebrow up">This week</div><div class="wk-l">${done} of ${total} tickets closed</div><div class="wk-s d-only">${total - done} still open this week</div></div></div>
         <div class="card stcard">${cell('open', 'Open', c.open, 'Awaiting action')}${cell('in_progress', 'In progress', c.in_progress, 'Being worked on')}${cell('hold', 'On hold', c.hold, 'Paused, clock stopped')}${cell('closed', 'Closed', c.closed_period, 'Last 7 days')}${cell('overdue', 'Overdue', c.overdue, 'Past SLA due time')}
           <a class="stcell viewrep m-only" href="#/c/reports">View reports ${I('chev', 16)}</a></div></div>
+      ${quickStrip()}
       ${
         rem.due.length
           ? `<section class="card rembox" aria-labelledby="remT"><div class="chead" id="remT">${tile('alarm')}<span>Reminders due</span><span class="cnt">${rem.due.length}</span><span class="sp"></span>${rem.upcoming.length ? `<span class="muted small">${rem.upcoming.length} later</span>` : ''}</div>
@@ -206,6 +208,7 @@ export async function queue(main) {
       toast('CSV downloaded: the tickets in this view, with all their details');
       if (f.q !== (st.q || '')) set('q', f.q);
     };
+    fillStrip(main);
     if (keep) {
       $('#fq').focus();
       $('#fq').setSelectionRange(keep[0], keep[0]);

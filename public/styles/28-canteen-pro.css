@@ -535,3 +535,100 @@
 .cn-om .cn-omb .cn-b svg {
   display: none;
 }
+
+/* ---- at a glance: Home quick tiles and the canteen Today row ---- */
+.qk {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.qk-t {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  margin: 0;
+  color: var(--text);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.qk-t:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.07);
+}
+.qk-t span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.qk-t small {
+  color: var(--text-meta);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qk-t small.hot {
+  color: var(--warning);
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .qk {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .qk-t {
+    padding: 12px;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .qk-t:nth-child(n + 5) {
+    display: none;
+  }
+  .qk-t small {
+    white-space: normal;
+  }
+}
+.tdy {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 10px;
+  margin: 4px 0 6px;
+  scrollbar-width: none;
+}
+.tdy-c {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 96px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.tdy-c b {
+  font-size: 18px;
+  line-height: 1.1;
+}
+.tdy-c span {
+  font-size: 12px;
+  color: var(--text-meta);
+  white-space: nowrap;
+}
+.tdy-c.hot {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+}
+.tdy-c.hot b {
+  color: var(--warning);
+}
+.tdy-c:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}

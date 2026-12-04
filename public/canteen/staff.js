@@ -9,6 +9,7 @@ import { printers } from './tabs/printers.js';
 import { setup } from './tabs/setup.js';
 import { inventory } from './tabs/inventory.js';
 import { tables } from './tabs/tables.js';
+import { canteenToday } from '../ui/today.js';
 
 // ================= canteen desk =================
 // What the desk screens keep between visits (search, the counter's cart, the open inventory filters)
@@ -183,7 +184,8 @@ export async function canteenPage(main) {
     stRow() +
     (tabs.length < 2
       ? ''
-      : `<div class="tabs" data-subnav>${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`);
+      : `<div class="tabs" data-subnav>${tabs.map(([k, l]) => `<button class="tab ${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>`) +
+    '<div class="tdy" id="cntoday" hidden aria-label="Today at a glance"></div>';
   let prNow = null,
     nameNow = ''; // the open tab's print settings, for the printer dialog
   // what the tabs (tabs/*.js) read from this page; the values that change are read and set through pg, so they stay live
@@ -276,6 +278,16 @@ export async function canteenPage(main) {
   const draw = async () => {
     try {
       await { counter, orders, kitchen, tables, inventory, menu, report, printers, setup }[tab](pg);
+      const box = main.querySelector('#cntoday');
+      if (box)
+        canteenToday(box, t => {
+          const to = tabs.find(x => x[0] === t);
+          if (!to || t === tab) return;
+          tab = t;
+          ls.set(role ? 'canteen-tab-role-' + role : tabKey, tab);
+          clearInterval(timer);
+          draw();
+        });
     } catch (e) {
       const v = await fetch('/api/version', { cache: 'no-store' })
           .then(r => r.json())

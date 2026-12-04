@@ -19,6 +19,7 @@ import * as inventorySheets from './inventory-sheets.js';
 import * as inventoryUpload from './inventory-upload.js';
 import * as reports from './reports.js';
 import * as tables from './tables.js';
+import * as today from './today.js';
 
 export function canteen(d) {
   setCtx(d);
@@ -39,4 +40,5 @@ export function canteen(d) {
   inventoryUpload.register();
   reports.register();
   tables.register();
+  today.register();
 }

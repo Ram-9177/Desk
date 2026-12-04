@@ -93,6 +93,15 @@ export async function steps() {
   await api(`/canteen/orders/${xdi.id}/rejected`, { token: T.kavya, method: 'POST', body: { reason: 'Test clean-up' } });
   // ---- dine-in tables: set up, seat, never two parties on one table, the bill per table, free ----
   {
+    {
+      // today at a glance: each job sees only its own numbers
+      const tk = (await api('/canteen/today', { token: T.kavya })).data,
+        tm = (await api('/canteen/today', { token: T.pavan })).data,
+        tl = (await api('/canteen/today', { token: T.lata })).data;
+      check('Today: the cashier sees the queue but not the money', tk.on && tk.queue && tk.sales === undefined);
+      check('…the kitchen sees the queue only', tl.queue && tl.sales === undefined && tl.tables === undefined && tl.low_stock === undefined);
+      check("…the manager sees today's sales", tm.sales && typeof tm.sales.paise === 'number' && tm.queue);
+    }
     await fails('counter staff cannot set up tables', '/canteen/tables', { token: T.kavya, method: 'POST', body: { name: '1' } }, 403);
     const made = await ok('the manager adds 4 tables in one go', '/canteen/tables', { token: T.pavan, method: 'POST', body: { count: 4, seats: 4 } });
     check('…named 1 to 4', JSON.stringify(made.added) === '["1","2","3","4"]', JSON.stringify(made));
