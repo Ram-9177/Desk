@@ -4,7 +4,10 @@
 
 See **Code layout** in the README. In short: a feature lives in `src/modules/<name>/` (its tables and routes) and
 `public/<name>.js` (its screens); shared helpers without routes go in `src/lib/`; the database schema is in `src/db.js`
-(or the feature's own file for its own tables).
+(or the feature's own file for its own tables). Service-desk routes go in the matching file of `src/desk/` or
+`src/admin/`; a helper several of those files use goes in `src/desk/ticket-kit.js` or `src/core/`. A file may import only
+from files that `src/server.js` loads before it (the load order is the route order), so a new file is added to that list
+in the right place.
 
 ## How a change reaches live
 

@@ -16,7 +16,16 @@ Stack: Node.js 24, Express, PostgreSQL (`pg`), plain JavaScript front end. The d
 ```
 server.js                 start here: a one-line entry (pm2, npm start, deploy.sh and the tests all run it)
 src/
-  server.js               the app: settings, sign-in, campuses, people, tickets, services, SLA, notices, reports, bot
+  server.js               loads the parts below in order, mounts the API, runs start-up and shutdown
+  core/                   what every route needs
+    app.js                  settings, the Express app, security headers, uploads
+    http.js, auth.js        errors and the every-minute job runner; sessions, roles, tenant scope, rate limits
+    notify.js, sign-in.js   the email/notification outbox; sign-in and the staff router (S)
+    version.js              the running and checked-out commit
+  desk/                   the service desk: ticket-kit.js (shared ticket helpers), create-ticket, duplicates,
+                          tickets, ticket-actions, reminders, reply-phrases, public (portal), notices, reports,
+                          fair (Fair Score), brief (morning brief), escalation, intake, bot-public, bot-staff
+  admin/                  tenants, users, services (teams), sla, email page, group report, provision (campus files)
   db.js                   the PostgreSQL connection and the whole schema (created and updated on start)
   lib/                    shared helpers, no routes of their own
     netguard.js             outbound requests only to the internet (never this server or the cloud metadata)
