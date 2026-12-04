@@ -312,8 +312,8 @@ export const MAIL_EVENTS = [
     vars: STAFF_PW,
     subject: '[ONE Desk] Your password was changed',
     body:
-      'Hi {{staff_name}},\nYour ONE Desk password was changed just now. Here are your sign-in details for your records.\nEmail: {{staff_email}}\nPassword: {{password}}\n[[Sign in to ONE Desk|{{login_link}}]]\n' +
-      'If you did not make this change, tell your admin straight away so they can reset it. Keep this email private, or delete it once your password is saved somewhere safe.',
+      'Hi {{staff_name}},\nYour ONE Desk password was changed just now.\nEmail: {{staff_email}}\n[[Sign in to ONE Desk|{{login_link}}]]\n' +
+      'If you did not make this change, tell your admin straight away so they can reset it.',
   },
   {
     key: 'email_changed',

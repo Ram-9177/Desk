@@ -168,9 +168,13 @@ export function register() {
             `Hi ${esc(o.name)},`,
             `Sorry, the canteen could not take your order <b>${tk}</b>.`,
             `Reason: ${esc(reason)}`,
-            ...(o.pay_status === 'paid' || o.pay_status === 'claimed'
-              ? [`If you already paid ${rupees(o.total_paise)}, please collect your refund at the counter with this token.`]
-              : []),
+            ...(o.pay_status === 'paid'
+              ? [`You paid ${rupees(o.total_paise)}: please collect your refund at the counter with this token.`]
+              : o.pay_status === 'claimed'
+                ? [
+                    `The canteen could not confirm your UPI payment. If money did leave your account, bring this token and your UPI app's payment screen to the counter.`,
+                  ]
+                : []),
           ],
           orderLink(a.tenant, o),
         );

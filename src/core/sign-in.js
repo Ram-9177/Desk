@@ -28,11 +28,12 @@ app.post(
     const tries = `login-bad:${req.ip}:${email}`,
       acct = `login-acct:${email}`; // the same account guessed from many addresses at once
     if (tooMany(tries, 10)) throw new HttpErr(429, 'RATE_LIMIT', 'Too many wrong tries for this account. Wait 15 minutes, or tap “Forgot password?”.');
-    if (tooMany(acct, LOGIN_ACCOUNT_TRIES, 3600e3))
-      throw new HttpErr(429, 'RATE_LIMIT', 'Too many wrong tries for this account. Wait an hour, or tap “Forgot password?”.');
+    // many addresses guessing one account: only the emailed temporary password still works, so "Forgot password?" is a real way out
+    const locked = tooMany(acct, LOGIN_ACCOUNT_TRIES, 3600e3);
     const u = email ? await one('SELECT * FROM users WHERE lower(email)=? AND is_active=1', email) : null;
-    const own = checkPw(pw, u ? u.password_hash : NO_ACCOUNT) && !!u; // the same work whether or not the account exists
+    const own = !locked && checkPw(pw, u ? u.password_hash : NO_ACCOUNT) && !!u; // the same work whether or not the account exists
     const temp = !!u && !own && !!u.temp_pw_hash && u.temp_pw_expires > now() && checkPw(pw, u.temp_pw_hash);
+    if (!own && !temp && locked) throw new HttpErr(429, 'RATE_LIMIT', 'Too many wrong tries for this account. Wait an hour, or tap “Forgot password?”.');
     if (!own && !temp) {
       strike(tries);
       strike(acct);
@@ -130,7 +131,7 @@ S.post(
       hashPw(pw),
       req.user.id,
     );
-    await notify({ tenant_id: req.user.tenant_id }, [req.user.email], 'password_changed', { ...(await staffVars(req.user, pw)), password: pw });
+    await notify({ tenant_id: req.user.tenant_id }, [req.user.email], 'password_changed', await staffVars(req.user));
     await audit(req, 'user.password_changed', 'user', req.user.id, {});
     return { ok: true, token: tokenFor(await one('SELECT * FROM users WHERE id=?', req.user.id)) }; // every other session of this account is signed out; this one goes on
   }),

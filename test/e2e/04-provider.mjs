@@ -18,8 +18,8 @@ export async function steps() {
   await ok('sets own password', '/me/password', { token: tok, method: 'POST', body: { current: pavan.temp, password: 'Pavan2026ok' } });
   const pwMail = (await q("SELECT subject, body FROM notifications WHERE template_key='password_changed' AND recipient='pavan@example.com'"))[0];
   check(
-    'new sign-in details are emailed after the change',
-    !!pwMail && pwMail.body.includes('Pavan2026ok') && pwMail.body.includes('pavan@example.com') && pwMail.body.includes('/#/login'),
+    'a "password changed" email is sent, without the password in it',
+    !!pwMail && !pwMail.body.includes('Pavan2026ok') && pwMail.body.includes('pavan@example.com') && pwMail.body.includes('/#/login'),
   );
   T.pavan = await login(pavan.email, 'Pavan2026ok');
   check('new password works', !!T.pavan);

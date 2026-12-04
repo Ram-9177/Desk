@@ -10,16 +10,22 @@ import { needCan } from './access.js';
 // all rejected or cancelled is free again by itself (after a short hold, so an order being placed right now keeps it).
 export const MAX_TABLES = 200;
 const HOLD_MS = 2 * 60e3; // a table just taken stays taken while its first order is being saved
-const LIVE_SINCE = `EXISTS (SELECT 1 FROM canteen_orders o WHERE o.table_id=t.id AND o.created_at>=t.occupied_since AND o.status NOT IN ('rejected','cancelled'))`;
+// an order holds its table when the canteen stands behind it (paid, or accepted by staff, or from the counter), or while it
+// is new (UNCONFIRMED_MS): a student's order with an unchecked or made-up UPI reference cannot keep a table for ever
+const UNCONFIRMED_MS = 15 * 60e3;
+const LIVE_SINCE = `EXISTS (SELECT 1 FROM canteen_orders o WHERE o.table_id=t.id AND o.created_at>=t.occupied_since AND o.status NOT IN ('rejected','cancelled')
+  AND (o.pay_status='paid' OR o.channel='counter' OR o.status<>'placed' OR o.created_at > ?))`;
 // occupied: taken a moment ago, or there is an order on it since it was taken
 const OCCUPIED = `(t.occupied_since IS NOT NULL AND (t.occupied_since > ? OR ${LIVE_SINCE}))`;
 const holdEdge = () => new Date(Date.now() - HOLD_MS).toISOString();
+const newEdge = () => new Date(Date.now() - UNCONFIRMED_MS).toISOString();
 
 // every table of a campus with whether it is free; with orders = the open bill of each occupied table
 export async function tablesOf(tenantId, { orders = false, activeOnly = false } = {}) {
   const rows = await all(
     `SELECT t.*, ${OCCUPIED} AS busy FROM canteen_tables t WHERE t.tenant_id=? ${activeOnly ? 'AND t.active=1' : ''} ORDER BY t.sort_order, t.area NULLS FIRST, t.name`,
     holdEdge(),
+    newEdge(),
     tenantId,
   );
   const bills = {};
@@ -63,6 +69,7 @@ export async function seatTable(tenantId, tableId, { join = false } = {}) {
     t.id,
     tenantId,
     holdEdge(),
+    newEdge(),
   );
   if (took) return { table: took, took: at };
   if (join) return { table: t, took: null }; // occupied, and staff say it is the same party

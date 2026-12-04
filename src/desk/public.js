@@ -186,7 +186,13 @@ P.post(
       b = req.body;
     if (b.website) throw bad('Rejected'); // honeypot
     limit('ip:' + req.ip, 300);
-    limit('c:' + (b.email || b.phone || ''), 12); // a hostel on one campus Wi-Fi shares one address
+    limit(
+      'c:' +
+        String(b.email || b.phone || '')
+          .trim()
+          .toLowerCase(),
+      12,
+    ); // a hostel on one campus Wi-Fi shares one address
     const t = await createTicket(tn, b, { channel: 'portal', actor: { type: 'requestor', name: b.name } });
     const type = (await one('SELECT requestor_type FROM requestors WHERE id=?', t.requestor_id))?.requestor_type;
     return {

@@ -134,8 +134,11 @@ export function register() {
       if (!canteenLive(tn)) throw notFound();
       const email = str(req.body.email, 120).toLowerCase();
       if (!EMAIL.test(email)) throw bad('Please enter a valid email address');
-      limit('cotp-ip:' + req.ip, 1500);
-      limit('cotp:' + tn.id + email, 5); // a hostel or campus Wi-Fi shares one address: per address generous, per email strict
+      // a hostel or campus Wi-Fi shares one address: per address generous, per email strict (on every campus together),
+      // and a ceiling for the whole server so nobody can use the canteen to flood inboxes
+      limit('cotp-ip:' + req.ip, 300);
+      limit('cotp:' + email, 5);
+      limit('cotp-all', 3000);
       const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
       await run('UPDATE canteen_otps SET used_at=? WHERE tenant_id=? AND email=? AND used_at IS NULL', now(), tn.id, email);
       await run(
@@ -239,6 +242,8 @@ export function register() {
       if (fulfil === 'delivery' && !str(b.phone, 20)) throw bad('Please give a phone number so the delivery person can reach you');
       const dineIn = fulfil === 'pickup' && b.service === 'dine_in';
       if (dineIn && !b.table_id) throw bad('Pick a table to eat here, or choose pickup');
+      if (dineIn && (await one(`SELECT 1 FROM canteen_orders WHERE device_hash=? AND table_id IS NOT NULL AND status IN ${LIVE} LIMIT 1`, dv.token_hash)))
+        throw bad('You already have a table. Finish that order first, or choose pickup for this one.');
       await expire(tn);
       await menuTick(tn);
       const open = await one(`SELECT count(*) n FROM canteen_orders WHERE device_hash=? AND status IN ${LIVE}`, dv.token_hash);

@@ -185,6 +185,20 @@ export async function steps() {
       '…the order is dine-in at table 3, and the table is taken',
       so.service === 'dine_in' && so.table_no === '3' && (await byName('3')).status === 'occupied',
     );
+    const t4 = await byName('4');
+    await fails(
+      'one phone cannot hold two tables at once',
+      '/public/alpha/canteen/orders',
+      { method: 'POST', body: { device: dev.device, name: 'Stu', items: [{ id: tea.id, qty: 1 }], service: 'dine_in', table_id: t4.id } },
+      400,
+      'already have a table',
+    );
+    // a student order that only claims a UPI payment stops holding the table after 15 minutes
+    const old = new Date(Date.now() - 20 * 60e3).toISOString();
+    await q(`UPDATE canteen_orders SET pay_status='claimed', created_at=? WHERE id=?`, old, so.id);
+    await q('UPDATE canteen_tables SET occupied_since=? WHERE id=?', old, t3.id);
+    check('an unconfirmed UPI claim does not hold a table for ever', (await byName('3')).status === 'free');
+    await q(`UPDATE canteen_orders SET pay_status='unpaid' WHERE id=?`, so.id);
     await api(`/canteen/orders/${so.id}/rejected`, { token: T.kavya, method: 'POST', body: { reason: 'Test clean-up' } });
     await q('UPDATE canteen_tables SET occupied_since=? WHERE id=?', new Date(Date.now() - 5 * 60e3).toISOString(), t3.id); // past the short hold
     check('a table whose only order was rejected is free again by itself', (await byName('3')).status === 'free');
