@@ -1,7 +1,7 @@
 // Same-day duplicate reports. When many people report the same problem at the same place on the same day, the first report
 // is the ticket and every later one joins it as another requestor, raising its priority. A report joins a ticket only when
 // campus, service, place and problem match, the ticket was raised the same calendar day (campus time) and is not yet closed.
-import { isOtherAnswer, fieldsOf } from './public/shared.js';
+import { isOtherAnswer, fieldsOf } from '../../public/shared.js';
 
 export const SIMILARITY = 0.6; // the old, looser bar for typed "Other" problems; no longer used for matching
 export const SIMILARITY_STRICT = 0.85; // how alike two typed "Other" problems must be to count as the same (pg_trgm similarity, 0–1): near-identical only, so "fan not working" never joins "fan making noise"

@@ -1,7 +1,7 @@
 // Mail desk: the pure rules (no database, no network), so they are easy to test.
 // The SLA clock is the desk's own (sla.js): a mailbox counts working time with its own office hours, or its campus's.
 import crypto from 'node:crypto';
-import { calendar, addWorking, workingBetween } from './sla.js';
+import { calendar, addWorking, workingBetween } from '../../lib/sla.js';
 
 // Same status words as desk tickets, plus 'forwarded' (the mail is now a desk ticket and leaves the mail lists)
 export const THREAD_STATUSES = ['open', 'in_progress', 'hold', 'closed', 'rejected', 'forwarded'];

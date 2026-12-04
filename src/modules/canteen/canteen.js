@@ -7,8 +7,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { kindOf, heicToJpeg, SHOWN, jpegClean } from './images.js';
-import { campusOn, ITEM_EMOJIS } from './public/shared.js';
+import { kindOf, heicToJpeg, SHOWN, jpegClean } from '../../lib/images.js';
+import { campusOn, ITEM_EMOJIS } from '../../../public/shared.js';
 // qrcode is loaded only when a QR code is asked for: if the package is missing (npm ci not run after a deploy),
 // only the QR image fails, with a clear message, and the rest of ONE Desk keeps running
 let qrLib = null;
@@ -26,7 +26,7 @@ const qrSvg = async text => {
   }
   return qrLib.toString(text, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0F172A', light: '#FFFFFF' } });
 };
-import { pool, one, all, run, uid, now, tx, SAME_ORG } from './db.js';
+import { pool, one, all, run, uid, now, tx, SAME_ORG } from '../../db.js';
 import fsp from 'node:fs/promises'; // the menu upload reads files with promises; photos use the plain fs above
 import { Worker } from 'node:worker_threads';
 
@@ -2585,7 +2585,7 @@ export function canteen(d) {
   S.get('/canteen/menu-sample.csv', async (req, res, next) => {
     try {
       await needCan(req, 'menu_upload');
-      csvOut(res, 'canteen-menu-sample.csv', await fsp.readFile(new URL('./samples/canteen-menu-sample.csv', import.meta.url)));
+      csvOut(res, 'canteen-menu-sample.csv', await fsp.readFile(new URL('../../../samples/canteen-menu-sample.csv', import.meta.url)));
     } catch (e) {
       next(e);
     }
@@ -2595,7 +2595,7 @@ export function canteen(d) {
   S.get('/canteen/menu-template.xlsx', async (req, res, next) => {
     try {
       await needCan(req, 'menu_upload');
-      const [, ...body] = parseCsv((await fsp.readFile(new URL('./samples/canteen-menu-sample.csv', import.meta.url), 'utf8')).replace(/^﻿/, ''));
+      const [, ...body] = parseCsv((await fsp.readFile(new URL('../../../samples/canteen-menu-sample.csv', import.meta.url), 'utf8')).replace(/^﻿/, ''));
       const NUMS = new Set(['price', 'sort_order', 'deal_pct', 'deal_minutes']),
         F = k => MENU_FIELDS.indexOf(k);
       const rows = body.map(r =>
@@ -2760,7 +2760,7 @@ export function canteen(d) {
   // the worker gets the raw file and answers with menu-sized records or a reason; memory, time, a crash or an early exit are all "too large"
   const readInWorker = data =>
     new Promise(resolve => {
-      const w = new Worker(new URL('./xlsx-worker.js', import.meta.url), {
+      const w = new Worker(new URL('../../lib/xlsx-worker.js', import.meta.url), {
         workerData: data,
         resourceLimits: { maxOldGenerationSizeMb: XLSX_WORKER_MB, maxYoungGenerationSizeMb: 16 },
       });

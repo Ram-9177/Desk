@@ -2,7 +2,7 @@
 // must never reach this server, its private network or the cloud metadata service, however the address is written.
 // No database needed. Run with: npm run test:net
 import http from 'node:http';
-import { isPublicIp, urlAllowed, guardedFetch } from '../netguard.js';
+import { isPublicIp, urlAllowed, guardedFetch } from '../src/lib/netguard.js';
 
 delete process.env.ALLOW_PRIVATE_URLS;
 let pass = 0,

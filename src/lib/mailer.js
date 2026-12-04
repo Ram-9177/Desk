@@ -1,5 +1,5 @@
 // Outbound email through a Power Automate HTTP-triggered flow, configured from the Email page.
-import { all, run } from './db.js';
+import { all, run } from '../db.js';
 import { guardedFetch } from './netguard.js';
 
 // Settings are read on every email, so they live in memory: loaded once at start, updated on every save (one app process).

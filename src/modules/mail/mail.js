@@ -17,16 +17,16 @@ import crypto from 'node:crypto';
 // missing or cannot load still starts (only Claude calls then fail, and the next AI provider is tried)
 let anthropicSdk;
 const Anthropic = async () => (anthropicSdk ??= (await import('@anthropic-ai/sdk')).default);
-import { pool, one, all, run, uid, now, tx, insert, SAME_ORG } from './db.js';
-import { polish } from './polish.js'; // the desk's own spelling check (on this server, no AI, no cost)
-import { kindOf } from './images.js'; // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
-import { guardedFetch, urlAllowed } from './netguard.js'; // addresses typed into settings never reach this server or its network
+import { pool, one, all, run, uid, now, tx, insert, SAME_ORG } from '../../db.js';
+import { polish } from '../../lib/polish.js'; // the desk's own spelling check (on this server, no AI, no cost)
+import { kindOf } from '../../lib/images.js'; // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
+import { guardedFetch, urlAllowed } from '../../lib/netguard.js'; // addresses typed into settings never reach this server or its network
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import * as L from './mail-logic.js';
-import { campusOn, canUse } from './public/shared.js'; // the desk's own switches: Tenants → Features (per campus) and People → Features (per campus admin)
+import { campusOn, canUse } from '../../../public/shared.js'; // the desk's own switches: Tenants → Features (per campus) and People → Features (per campus admin)
 
 // a campus has the Mail desk on (Tenants → Features), for queries joining that campus as "n"
 const MAIL_ON = `coalesce(n.features_on, '[]')::jsonb @> '["mail"]'::jsonb AND NOT coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb`;

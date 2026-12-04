@@ -12,8 +12,8 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import pg from 'pg';
 import jpeg from 'jpeg-js';
-import { polish, SHORT } from '../polish.js';
-import { jpegClean } from '../images.js';
+import { polish, SHORT } from '../src/lib/polish.js';
+import { jpegClean } from '../src/lib/images.js';
 import { zipSync, strToU8, Zip, ZipDeflate } from 'fflate'; // builds .xlsx files for the menu upload limits
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1807,7 +1807,7 @@ try {
     // its own block, so its names don't clash with the rest
     await stop();
     await start(); // fresh rate limits
-    const { dayIn, normRoom } = await import('../merge.js');
+    const { dayIn, normRoom } = await import('../src/lib/merge.js');
     const dup = (n, room = '203', extra = {}) =>
       raise('alpha', {
         ...elecBody(n, `${n.toLowerCase()}@dup.example.com`),
@@ -1987,7 +1987,7 @@ try {
   {
     await stop();
     await start(); // fresh rate limits
-    const { stripFiller, SIMILARITY_STRICT, similarity } = await import('../merge.js');
+    const { stripFiller, SIMILARITY_STRICT, similarity } = await import('../src/lib/merge.js');
     const oth = (await q("SELECT id FROM services WHERE code='HELP'"))[0],
       qHelp = (await api('/services', { token: T.asha })).data.find(x => x.code === 'HELP').form_schema.fields[0].key;
     const base = n => ({ service_id: oth.id, name: n, email: n.toLowerCase() + '@example.com', subject: 'Need help', location: 'Library' });
@@ -3074,7 +3074,7 @@ try {
       },
     });
     const pr_ = (await q('SELECT created_at, due_at FROM tickets WHERE ticket_no=? AND tenant_id=?', pt.data.ticket_no, A.tenant))[0];
-    const { calendar, workingBetween } = await import('../sla.js'),
+    const { calendar, workingBetween } = await import('../src/lib/sla.js'),
       tnr = (await q('SELECT * FROM tenants WHERE id=?', A.tenant))[0];
     check(
       'a sub-team ticket uses its main team’s target (6 working hours, not the campus 8)',
@@ -3134,7 +3134,7 @@ try {
     await ok('busy members', `/services/${busy.id}/members`, { ...A, method: 'PUT', body: { user_ids: [p1, p2] } });
     await ok('new team member', `/services/${third.id}/members`, { ...A, method: 'PUT', body: { user_ids: [p5] } });
     await ok('quiet members', `/services/${quiet.id}/members`, { ...A, method: 'PUT', body: { user_ids: [p3, p4] } });
-    const { calendar, addWorking, dateStart } = await import('../sla.js'),
+    const { calendar, addWorking, dateStart } = await import('../src/lib/sla.js'),
       tnr = (await q('SELECT * FROM tenants WHERE id=?', tid))[0],
       cal = calendar(tnr);
     let day = null;
@@ -3689,7 +3689,7 @@ try {
       never.length > 2500 && !hurt.length,
       hurt.slice(0, 12).join(', '),
     );
-    const typos = JSON.parse(fs.readFileSync(path.join(ROOT, 'typos.json'), 'utf8'));
+    const typos = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'lib', 'typos.json'), 'utf8'));
     check(
       'the two correction lists hold no name or term, and no slip shorter than 6 letters',
       !never.some(w => Object.hasOwn(SHORT, w) || Object.hasOwn(typos, w)) && Object.keys(typos).every(k => k.length >= 6) && Object.keys(typos).length > 5000,

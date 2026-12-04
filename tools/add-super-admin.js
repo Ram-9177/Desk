@@ -10,8 +10,8 @@
 //   4. lists the last emails ONE Desk tried to send to that address, with their status.
 // Also the way back in after a forgotten super admin password.
 import crypto from 'node:crypto';
-import { pool, uid, one, all, run, insert, hashPw, now } from './db.js';
-import { loadSettings, mailConfig, renderTemplate, renderEmail, toText, postToFlow } from './mailer.js';
+import { pool, uid, one, all, run, insert, hashPw, now } from '../src/db.js';
+import { loadSettings, mailConfig, renderTemplate, renderEmail, toText, postToFlow } from '../src/lib/mailer.js';
 
 // the built-in owner is used only when OWNER_EMAIL is not set at all: OWNER_EMAIL= (empty) switches it off, here too
 const email = String(

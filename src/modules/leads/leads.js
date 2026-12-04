@@ -7,8 +7,8 @@
 // Self-contained: own tables, own routes; wired from server.js with one call.
 import crypto from 'node:crypto';
 import express from 'express';
-import { pool, one, all, run, uid, now, tx, SAME_ORG } from './db.js';
-import { calendar, addWorking, localDay, dateStart } from './sla.js';
+import { pool, one, all, run, uid, now, tx, SAME_ORG } from '../../db.js';
+import { calendar, addWorking, localDay, dateStart } from '../../lib/sla.js';
 
 await pool.query(`
 ALTER TABLE tenants ADD COLUMN IF NOT EXISTS leads_on INT DEFAULT 0;

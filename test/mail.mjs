@@ -11,8 +11,8 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import crypto from 'node:crypto';
-import * as L from '../mail-logic.js';
-import { calendar } from '../sla.js';
+import * as L from '../src/modules/mail/mail-logic.js';
+import { calendar } from '../src/lib/sla.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = 4398,

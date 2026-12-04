@@ -2,11 +2,11 @@
 // report a serious problem (a complaint: a normal ONE Desk ticket for the food service, with the usual duplicate merge).
 // Wired from server.js, which passes in its routers and helpers.
 import crypto from 'node:crypto';
-import { one, all, run, insert, uid, now, tx } from './db.js';
-import { dayIn } from './merge.js';
-import { kindOf } from './images.js';
-import { chartPng } from './chart.js';
-import { emailHead } from './mailer.js';
+import { one, all, run, insert, uid, now, tx } from '../../db.js';
+import { dayIn } from '../../lib/merge.js';
+import { kindOf } from '../../lib/images.js';
+import { chartPng } from '../../lib/chart.js';
+import { emailHead } from '../../lib/mailer.js';
 import {
   MEALS,
   DEFAULT_MEALS,
@@ -19,7 +19,7 @@ import {
   DEFAULT_MEAL_WINDOWS,
   mealAt,
   foodCategory,
-} from './public/shared.js';
+} from '../../../public/shared.js';
 
 const BACK_DAYS = 6; // ratings for meals up to 6 days back (a week including today)
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/,

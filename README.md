@@ -11,6 +11,35 @@ Service desk for the St. Mary's Group campuses. Requestors raise and track ticke
 
 Stack: Node.js 24, Express, PostgreSQL (`pg`), plain JavaScript front end. The database holds everything except uploaded photos, which live in `data/uploads/`. Photos are kept as JPEG, PNG, GIF or WebP so every browser and email app shows them: the app shrinks photos to JPEG (at most 1920 px) on the phone before upload, and the server turns HEIC photos (iPhone and many Android cameras) into JPEG with `heic-decode`, which needs nothing installed on the server. The schema is created automatically on start.
 
+## Code layout
+
+```
+server.js                 start here: a one-line entry (pm2, npm start, deploy.sh and the tests all run it)
+src/
+  server.js               the app: settings, sign-in, campuses, people, tickets, services, SLA, notices, reports, bot
+  db.js                   the PostgreSQL connection and the whole schema (created and updated on start)
+  lib/                    shared helpers, no routes of their own
+    netguard.js             outbound requests only to the internet (never this server or the cloud metadata)
+    images.js               photo checks and shrinking; heic-worker.js turns iPhone HEIC into JPEG in a worker
+    xlsx-worker.js          reads uploaded spreadsheets in a small, time-limited worker
+    mailer.js               email out through the Power Automate flow; templates; delivery log
+    polish.js, typos.json   tidies public replies (prepared corrections only, nothing leaves the server)
+    merge.js                same-day duplicate reports;  sla.js  working hours and due times;  chart.js  report charts
+  modules/                each feature: its own tables and routes, wired from src/server.js with one call
+    canteen/                menu, student orders, counter (POS), kitchen (KOT), stock, printers, reports
+    mail/                   the shared-mailbox desk (mail.js) and its pure rules (mail-logic.js)
+    leads/                  WhatsApp-bot enquiries for tele-callers
+    food/                   mess feedback and complaints
+public/                   the browser app: plain JavaScript modules, no build step (app.js, canteen.js, mail.js, leads.js, shared.js, style.css)
+test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
+tools/                    add-super-admin.js, print-agent.mjs (canteen printers), demo-seed.mjs (staging), build-typos.mjs, formatting
+deploy/                   server set-up, nginx (live and staging), backups, staging refresh
+provision/, samples/      campus data applied on start; the sample canteen menu
+docs/                     longer write-ups (mail desk)
+```
+
+A new feature goes in `src/modules/<name>/` with its own tables and routes, and its screens in `public/<name>.js`. Shared code that has no routes goes in `src/lib/`.
+
 ## Run locally
 
 Needs Node 24 and a local Postgres (e.g. `brew install postgresql@17 && brew services start postgresql@17`).
@@ -174,7 +203,7 @@ When several students report the same problem on the same day (same campus, serv
 
 ## Leads from the WhatsApp bot (tele-callers)
 
-Enquiries that come in on the campus WhatsApp bot land in **Leads** (staff menu). Tele-callers call each one back, write down how the call went and when to call next. Campus admins see the whole team. It is kept apart from the ticket desk, with its own tables (`leads.js`, `public/leads.js`).
+Enquiries that come in on the campus WhatsApp bot land in **Leads** (staff menu). Tele-callers call each one back, write down how the call went and when to call next. Campus admins see the whole team. It is kept apart from the ticket desk, with its own tables (`src/modules/leads/leads.js`, `public/leads.js`).
 
 **Turn it on** (campus admin or super admin): Leads → **Set up**. Tick the tele-callers (desk service providers), tick **Leads on** and save. The defaults are a first call within 60 minutes and, after no answer, another try 2 hours later. Both count working time only (the campus working hours), so a lead that comes in at night is due the next morning. A new lead goes to the tele-caller with the fewest open leads. Tele-callers who are in no ticket team open straight on Leads and are left out of the desk's points and Fair Score.
 
@@ -252,7 +281,7 @@ A tele-caller sees only their own numbers. **Download leads (CSV)** gives one ro
 
 ## Replies to requesters
 
-Every public reply (a note, work started, on hold, resumed, closed, rejected, moved, reopened) is tidied on this server before the requester sees it (`polish.js`: only prepared corrections, a hand-written list of short forms and misspellings plus `typos.json`, everyday typing slips built by `npm run build-typos` from `tools/never-touch.txt` and the dev-only dictionary; no API, nothing leaves the machine; names, places, brands, anything in capitals, codes, passwords, emails and links stay as typed), shown to the provider in **Check before sending** with the exact email and how many people get it, and sent inside a Hi / note / Thank you template signed with the provider's name and team. Ready-made sentences per step are edited on the Desk emails page (whole campus or one team). Brand lines (logo, Learn · Live · Grow, the ONE strip, the welcome message) are edited there too. (`npm run build-typos` needs the dev dependencies; the server does not.)
+Every public reply (a note, work started, on hold, resumed, closed, rejected, moved, reopened) is tidied on this server before the requester sees it (`src/lib/polish.js`: only prepared corrections, a hand-written list of short forms and misspellings plus `src/lib/typos.json`, everyday typing slips built by `npm run build-typos` from `tools/never-touch.txt` and the dev-only dictionary; no API, nothing leaves the machine; names, places, brands, anything in capitals, codes, passwords, emails and links stay as typed), shown to the provider in **Check before sending** with the exact email and how many people get it, and sent inside a Hi / note / Thank you template signed with the provider's name and team. Ready-made sentences per step are edited on the Desk emails page (whole campus or one team). Brand lines (logo, Learn · Live · Grow, the ONE strip, the welcome message) are edited there too. (`npm run build-typos` needs the dev dependencies; the server does not.)
 
 ## Morning brief and Fair Score
 
@@ -271,7 +300,7 @@ Every public reply (a note, work started, on hold, resumed, closed, rejected, mo
 
 ## Mail desk (shared mailboxes: reach@, apply@, hr@ …)
 
-Switched on per campus from the app: super admin → **Tenants → Features → Mail desk**. It is off for every campus (old and new) until a super admin turns it on, and turning it on or off takes effect at once, with no restart. While a campus has it off, that campus has no Mail tab, its `/maildesk` routes answer 404, and the background rounds skip its mailboxes. `MAIL_ENABLED=false` in `.env` is the emergency off for the whole server: `mail.js` is not even loaded and ONE Desk is exactly as before. Turned on, it adds:
+Switched on per campus from the app: super admin → **Tenants → Features → Mail desk**. It is off for every campus (old and new) until a super admin turns it on, and turning it on or off takes effect at once, with no restart. While a campus has it off, that campus has no Mail tab, its `/maildesk` routes answer 404, and the background rounds skip its mailboxes. `MAIL_ENABLED=false` in `.env` is the emergency off for the whole server: `src/modules/mail/mail.js` is not even loaded and ONE Desk is exactly as before. Turned on, it adds:
 
 - **Mail** in the header (`#/c/mail`) for nodal officers, mail managers and admins. Each mail gets a number per campus, like `SMRU-0001`. Every mail the sender gets carries it in the subject (`RE: [SMRU-0001] …`), so both sides quote the same number, and a mail quoting it joins the same thread. Mail is sorted into a lane (Important, Needs reply, Review, Auto-handled, Noise) by your rules first, then the AI. It has a reply target, and replies are sent from the mailbox itself, with 10 seconds to undo.
 - **The same Home**: a nodal officer's open mail sits in the same table and counts as their tickets, marked **Mail**.

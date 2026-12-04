@@ -114,7 +114,10 @@ for (const w of [...new Set(VOCAB)])
     map[v] = w;
   }
 const keys = Object.keys(map).sort();
-fs.writeFileSync(path.join(here, '..', 'typos.json'), '{\n' + keys.map(k => `${JSON.stringify(k)}:${JSON.stringify(map[k])}`).join(',\n') + '\n}\n');
+fs.writeFileSync(
+  path.join(here, '..', 'src', 'lib', 'typos.json'),
+  '{\n' + keys.map(k => `${JSON.stringify(k)}:${JSON.stringify(map[k])}`).join(',\n') + '\n}\n',
+);
 console.log(
   `typos.json: ${keys.length} slips of ${new Set(VOCAB).size} words (left out: ${dropped.word} real words, ${dropped.never} names or terms, ${dropped.unclear} that could be more than one word)`,
 );

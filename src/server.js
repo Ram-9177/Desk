@@ -5,12 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { pool, uid, now, one, all, run, tx, insert, hashPw, checkPw, trgm, afterCommit, SAME_ORG, sameOrg } from './db.js';
-import { SIMILARITY_STRICT, MERGE_MODES, MERGEABLE, RANK, locationKey, problemOf, dayIn, priorityFor, similarity } from './merge.js';
-import { polish } from './polish.js';
-import { food, foodService, feedbackIn, summarize, mealsFor, goodChipsOf } from './food.js';
-import { canteen } from './canteen.js';
-import { leads, dropCaller } from './leads.js';
-import { kindOf, heicToJpeg, SHOWN, MIME, docKindOf, DOC_MIME, safeName, jpegClean } from './images.js';
+import { SIMILARITY_STRICT, MERGE_MODES, MERGEABLE, RANK, locationKey, problemOf, dayIn, priorityFor, similarity } from './lib/merge.js';
+import { polish } from './lib/polish.js';
+import { food, foodService, feedbackIn, summarize, mealsFor, goodChipsOf } from './modules/food/food.js';
+import { canteen } from './modules/canteen/canteen.js';
+import { leads, dropCaller } from './modules/leads/leads.js';
+import { kindOf, heicToJpeg, SHOWN, MIME, docKindOf, DOC_MIME, safeName, jpegClean } from './lib/images.js';
 import {
   BRAND_DEFAULTS,
   brandOf,
@@ -35,9 +35,9 @@ import {
   maskSecret,
   HOW_IT_WORKS,
   cleanBase,
-} from './mailer.js';
-import { urlAllowed, allowPrivateUrls } from './netguard.js';
-import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './sla.js';
+} from './lib/mailer.js';
+import { urlAllowed, allowPrivateUrls } from './lib/netguard.js';
+import { calendar, addWorking, workingBetween, closePoints, POINTS, POINT_RULES, DEFAULT_HOLD_REASONS, localDay, dateStart } from './lib/sla.js';
 import {
   CAMPUS_FEATURES,
   CAMPUS_OPT_IN,
@@ -63,7 +63,7 @@ import {
   hasStudent,
   isGeneral,
   isEmail,
-} from './public/shared.js';
+} from '../public/shared.js';
 
 const PORT = process.env.PORT || 4300;
 if (process.env.NODE_ENV === 'production' && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
@@ -79,7 +79,7 @@ const BASE = `http://localhost:${PORT}`;
 const base = () => mailConfig(BASE).base; // public address used in email links (Email page → Connection)
 const UPLOAD_DIR = process.env.UPLOAD_DIR || 'data/uploads';
 await loadSettings(); // mailConfig() reads these from memory
-const ROOT = path.dirname(fileURLToPath(import.meta.url)); // the app's own folder, whatever the working directory
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // the app's own folder (this file is in src/), whatever the working directory
 
 const app = express();
 // Behind nginx on the same host: take the client IP from X-Forwarded-For so per-IP rate limits work.
@@ -6084,7 +6084,7 @@ if (/^(0|false|no|off)$/i.test(String(process.env.MAIL_ENABLED || '').trim())) c
 else
   try {
     await (
-      await import('./mail.js')
+      await import('./modules/mail/mail.js')
     ).mail({
       app,
       S,
