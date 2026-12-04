@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0 # the format check compares with the previous commit (push) or the pull request's base
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: npm
