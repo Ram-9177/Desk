@@ -55,6 +55,7 @@ import path from 'node:path';
 import { getSettings, setSetting, HOW_IT_WORKS } from './lib/mailer.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { execFile } from 'node:child_process';
 import { kindOf, heicToJpeg, MIME } from './lib/images.js';
 import { PORT, ROOT, SECRET, UPLOAD_DIR, app, base } from './core/app.js';
 import { HttpErr, bad, closing, jobsRunning, notFound, startClosing, tzOk, wrap } from './core/http.js';
@@ -393,11 +394,34 @@ server.keepAliveTimeout = 30e3;
     }
   }
 })().catch(e => console.error('photo conversion', e.message));
+// Crash alert (under pm2 on the server only): a clean stop leaves a mark; starting again without one means the last run
+// ended by a crash, running out of memory or the server losing power, and deploy/alert.sh emails it.
+const RUN_MARK = path.join(ROOT, 'data', '.running');
+if (process.env.pm_id !== undefined) {
+  try {
+    if (fs.existsSync(RUN_MARK)) {
+      const app = process.env.name || 'one-desk';
+      execFile(path.join(ROOT, 'deploy', 'alert.sh'), [
+        `${app} crashed and was restarted`,
+        `${app} stopped without shutting down cleanly (a crash, out of memory, or the server restarting) and pm2 started it again. It is running now. If this repeats, look at: pm2 logs ${app} --err`,
+      ]).on('error', () => {});
+    }
+    fs.mkdirSync(path.dirname(RUN_MARK), { recursive: true });
+    fs.writeFileSync(RUN_MARK, String(process.pid));
+  } catch (e) {
+    console.error('crash mark', e.message);
+  }
+}
 // pm2 stop / restart send SIGTERM: finish in-flight requests, then close the Postgres pool
 for (const sig of ['SIGTERM', 'SIGINT'])
   process.on(sig, () => {
     if (closing) return;
     startClosing();
+    try {
+      fs.rmSync(RUN_MARK, { force: true });
+    } catch {
+      /* the next start may then send one needless alert */
+    }
     console.log(`${sig}: shutting down`);
     const idle = async () => {
       for (let i = 0; i < 60 && jobsRunning > 0; i++) await new Promise(r => setTimeout(r, 100));
