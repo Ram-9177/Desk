@@ -28,7 +28,7 @@
     "jpeg-js": "^0.4.4",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
-    "read-excel-file": "9.3.14"
+    "read-excel-file": "9.3.20"
   },
   "devDependencies": {
     "dictionary-en-gb": "^3.0.0",
