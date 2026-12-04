@@ -580,19 +580,26 @@ const inWin = (min, from, to) => {
 export function timedOf(tn) {
   const menus = menusOf(tn),
     { min } = localNow(tn?.timezone),
-    now = menus.filter(m => inWin(min, m.from, m.to)),
+    // each menu: 'auto' (by its times), 'on' (switched on by hand) or 'off' (switched off by hand: its items wait)
+    now = menus.filter(m => m.mode === 'on' || (m.mode !== 'off' && inWin(min, m.from, m.to))),
     timed = new Set(menus.flatMap(m => m.items)),
     on = new Set(now.flatMap(m => m.items)),
-    later = menus.filter(m => !now.includes(m)).sort((x, y) => ((toMin(x.from) - min + 1440) % 1440) - ((toMin(y.from) - min + 1440) % 1440));
+    later = menus
+      .filter(m => !now.includes(m) && m.mode !== 'off')
+      .sort((x, y) => ((toMin(x.from) - min + 1440) % 1440) - ((toMin(y.from) - min + 1440) % 1440));
   return {
     menus,
-    now: now.map(m => ({ id: m.id, name: m.name, from: m.from, to: m.to })),
+    now: now.map(m => ({ id: m.id, name: m.name, from: m.from, to: m.to, mode: m.mode || 'auto' })),
     next: later[0] ? { id: later[0].id, name: later[0].name, from: later[0].from, to: later[0].to } : null,
     off: id => timed.has(id) && !on.has(id), // on a time menu, and none of its menus is running now
     of: id => menus.filter(m => m.items.includes(id)).map(m => m.name),
     min,
   };
 }
+// the key of a menu's current run, so its start puts items back in stock once: by its times (a run after midnight began
+// yesterday), or one run per day while it is switched on by hand
+export const runKey = (m, t, today) => (m.mode === 'on' ? `${today}:${m.id}:on` : `${toMin(m.from) > t.min ? addDays(today, -1) : today}:${m.id}`);
+export const MENU_MODES = ['auto', 'on', 'off'];
 export const addDays = (ymd, n) => {
   const d = new Date(ymd + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);

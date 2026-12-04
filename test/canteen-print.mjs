@@ -873,6 +873,29 @@ try {
     ['Night meals', 'Idli'].every(n => [...pm2.categories.flatMap(c => c.items), ...pm2.uncategorised].some(i => i.name === n)),
     JSON.stringify(pm2.time_menus),
   );
+  // switches by hand: Night off stops its items now, On runs it whatever the time, Auto goes back to its times
+  const nightId = saved.menus[1].id,
+    sold = async () =>
+      [...(await api('/public/tmn/canteen')).data.categories.flatMap(c => c.items), ...(await api('/public/tmn/canteen')).data.uncategorised].map(i => i.name);
+  const off = await ok('Night switched off by hand', `/canteen/time-menus/${nightId}`, { ...TM, method: 'PATCH', body: { mode: 'off' } });
+  check('…no menu is on now', off.now.length === 0, JSON.stringify(off.now));
+  check('…students no longer see Night meals', !(await sold()).includes('Night meals'));
+  await q("UPDATE canteen_items SET sold_out=1, sold_out_by='hand' WHERE id=?", meals.id);
+  const on = await ok('Night switched on by hand', `/canteen/time-menus/${nightId}`, { ...TM, method: 'PATCH', body: { mode: 'on' } });
+  check('…it is on now, marked as on by hand', on.now.length === 1 && on.now[0].mode === 'on', JSON.stringify(on.now));
+  check('…and switching it on puts Night meals back in stock', (await q('SELECT sold_out FROM canteen_items WHERE id=?', meals.id))[0].sold_out === 0);
+  check('…students see Night meals', (await sold()).includes('Night meals'));
+  check('the mode is kept with the menu', (await ok("the managers' menu", '/canteen/menu', TM)).time_menus[0].mode === 'on');
+  await fails('a made-up mode is refused', `/canteen/time-menus/${nightId}`, { ...TM, method: 'PATCH', body: { mode: 'later' } }, 400, 'auto, on or off');
+  await fails('an unknown menu is refused', '/canteen/time-menus/nope', { ...TM, method: 'PATCH', body: { mode: 'on' } }, 404);
+  await ok('Night back to auto', `/canteen/time-menus/${nightId}`, { ...TM, method: 'PATCH', body: { mode: 'auto' } });
+  check('…and the mode is gone from the saved menu', !(await ok("the managers' menu", '/canteen/menu', TM)).time_menus[0].mode);
+  const kept = await ok('a full save keeps a mode sent with the menu', '/canteen/time-menus', {
+    ...TM,
+    method: 'PUT',
+    body: { menus: [{ id: nightId, name: 'Night', from: at(120), to: at(180), items: [meals.id], mode: 'on' }] },
+  });
+  check('…Night is on though its time is later', kept.now.length === 1 && kept.menus[0].mode === 'on', JSON.stringify(kept));
   await ok('no time menus: back to the whole menu', '/canteen/time-menus', { ...TM, method: 'PUT', body: { menus: [] } });
   const pm3 = (await api('/public/tmn/canteen')).data;
   check('…every item shows again', [...pm3.categories.flatMap(c => c.items), ...pm3.uncategorised].length === 4);

@@ -1,6 +1,7 @@
 import { itemEmoji } from '../shared.js';
 import { H, chime, comboLine, dealBadge, every, hoursText, left, ls, na, pic, priceHtml, rupees, stateLine, timer } from './core.js';
 import { timeMenuLine } from './time-menus.js';
+import { filterBar, wireFilters } from './filters.js';
 import { pesc } from './print.js';
 
 export const thumb = (src, cls = '') => (src ? `<img class="cn-th ${cls}" src="${src}" alt="" loading="lazy" data-gone>` : '');
@@ -58,7 +59,9 @@ export async function studentCanteen(slug, view, id, q) {
     app.innerHTML = `<div class="wrap">${back(`#/d/${slug}`, esc(c.name))}<div class="card empty"><span class="et">No canteen ordering here yet</span><span>${esc(c.campus)} has not started canteen orders on ONE Desk.</span></div></div>`;
     return;
   }
-  const items = new Map([...c.categories.flatMap(x => x.items.map(i => Object.assign(i, { cat: x.name }))), ...c.uncategorised].map(i => [i.id, i]));
+  const items = new Map(
+    [...c.categories.flatMap(x => x.items.map(i => Object.assign(i, { cat: x.name, cat_id: x.id }))), ...c.uncategorised].map(i => [i.id, i]),
+  );
   let cart = ls.get(cartKey, {});
   for (const k of Object.keys(cart)) if (!items.has(k) || na(items.get(k))) delete cart[k];
   const save = () => ls.set(cartKey, cart),
@@ -80,7 +83,7 @@ export async function studentCanteen(slug, view, id, q) {
             ? `<span class="cn-step"><button type="button" data-dec="${it.id}" aria-label="One less ${esc(it.name)}">−</button><b>${cart[it.id]}</b><button type="button" data-inc="${it.id}" aria-label="One more ${esc(it.name)}">+</button></span>`
             : `<button type="button" class="btn soft cn-add" data-inc="${it.id}">Add</button>`;
   const row = it =>
-    `<div class="cn-item ${it.sold_out || na(it) ? 'off' : ''}" data-name="${esc((it.name + ' ' + (it.description || '')).toLowerCase())}" data-veg="${it.is_veg ? 1 : 0}" data-price="${it.price_now}" data-deal="${it.deal ? 1 : 0}" data-i="${it.sort_order ?? 0}"><div class="cn-in">${pic(it) ? `<span class="cn-mic">${thumb(it.img, 'lg')}<span class="cn-emo" aria-hidden="true">${itemEmoji(it, it.cat)}</span></span>` : `<span class="cn-emo solo" aria-hidden="true">${itemEmoji(it, it.cat)}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.is_combo ? ' <span class="cn-combo">Combo</span>' : ''}${na(it) ? ' <span class="cn-oos">Unavailable</span>' : it.sold_out ? ' <span class="cn-oos">Out of stock</span>' : ''}${fast.has(it.id) ? ' <span class="cn-fast">🔥 Fast moving</span>' : pop.has(it.id) ? ' <span class="cn-pop">★ Popular</span>' : ''}${it.deal ? ' ' + dealBadge(it.deal) : ''}${it.is_combo ? `<div class="small">${comboLine(it, rupees)}</div>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}<div class="cn-price">${priceHtml(it)}</div></div></div><div id="st-${it.id}">${stepper(it)}</div></div>`;
+    `<div class="cn-item ${it.sold_out || na(it) ? 'off' : ''}" data-name="${esc((it.name + ' ' + (it.description || '')).toLowerCase())}" data-cat="${esc(it.cat_id || 'x')}" data-veg="${it.is_veg ? 1 : 0}" data-price="${it.price_now}" data-deal="${it.deal ? 1 : 0}" data-avail="${na(it) ? 'na' : it.sold_out ? 'so' : 'ok'}"><div class="cn-in">${pic(it) ? `<span class="cn-mic">${thumb(it.img, 'lg')}<span class="cn-emo" aria-hidden="true">${itemEmoji(it, it.cat)}</span></span>` : `<span class="cn-emo solo" aria-hidden="true">${itemEmoji(it, it.cat)}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.is_combo ? ' <span class="cn-combo">Combo</span>' : ''}${na(it) ? ' <span class="cn-oos">Unavailable</span>' : it.sold_out ? ' <span class="cn-oos">Out of stock</span>' : ''}${fast.has(it.id) ? ' <span class="cn-fast">🔥 Fast moving</span>' : pop.has(it.id) ? ' <span class="cn-pop">★ Popular</span>' : ''}${it.deal ? ' ' + dealBadge(it.deal) : ''}${it.is_combo ? `<div class="small">${comboLine(it, rupees)}</div>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}<div class="cn-price">${priceHtml(it)}</div></div></div><div id="st-${it.id}">${stepper(it)}</div></div>`;
   const groups = [...c.categories, ...(c.uncategorised.length ? [{ id: 'x', name: c.categories.length ? 'More' : 'Menu', items: c.uncategorised }] : [])];
   const bar = () => {
     const n = count(),
@@ -106,11 +109,10 @@ export async function studentCanteen(slug, view, id, q) {
             .join('')}</div></div>`
         : ''
     }
-    <div class="cn-search">${I('search', 18)}<input id="cnq" type="search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off"></div>
-    <div class="cn-filters" role="group" aria-label="Filters"><button type="button" class="tab cn-fclear" id="cnfclear" hidden>✕ Clear filters</button>${[...items.values()].some(i => i.deal) ? '<button type="button" class="tab cn-offf" data-f="deal">🏷️ Offers</button>' : ''}<button type="button" class="tab" data-f="veg"><i class="cn-veg v" aria-hidden="true"></i> Veg only</button><button type="button" class="tab" data-f="cheap">Under ₹50</button><button type="button" class="tab" data-f="avail">Available now</button><button type="button" class="tab" data-f="sort">Price: low to high</button></div>
+    ${filterBar({ id: 'cnf', cats: groups.map(g => ({ id: g.id, name: g.name })), offers: [...items.values()].some(i => i.deal) })}
     ${mine ? `<a class="svc" href="#/d/${slug}/canteen/mine"><span class="chip c2">${I('ticket', 22)}</span><span class="t"><b>My orders</b><span class="muted small">Tokens and live status</span></span><span class="chev">${I('chev')}</span></a>` : ''}
     ${groups.length > 1 ? `<div class="tabs cn-cats">${groups.map(g => `<a class="tab" href="#" data-go="${g.id}">${esc(g.name)}</a>`).join('')}</div>` : ''}
-    <p class="muted" id="cnnone" hidden ${groups.length ? '' : 'data-empty="1"'}>Nothing on the menu matches. <button type="button" class="linkbtn" id="cnfclear2">Clear filters</button></p>
+    <p class="muted" id="cnnone" hidden>Nothing on the menu matches. <button type="button" class="linkbtn" id="cnfclear2">Clear filters</button></p>
     ${groups.map(g => `<section class="cn-cat" id="cat-${g.id}"><h2>${esc(g.name)} <span class="muted small">${g.items.length} item${g.items.length === 1 ? '' : 's'}</span></h2><div class="card cn-list">${g.items.map(row).join('')}</div></section>`).join('') || '<div class="card empty"><span class="et">The menu is being prepared</span><span>Please check back soon.</span></div>'}
     </div><div class="cn-bar" id="cnbar" hidden></div>`;
   app.querySelectorAll('[data-go]').forEach(
@@ -138,40 +140,17 @@ export async function studentCanteen(slug, view, id, q) {
       );
   };
   bar();
-  // search (name and description) + filters (veg, under ₹50, available) + sort by price, all together; the choices are remembered
-  const F = new Set(ls.get('canteen-filters', [])),
-    qi = document.getElementById('cnq');
-  const apply = () => {
-    const v = qi.value.trim().toLowerCase();
-    app.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', F.has(b.dataset.f)));
-    app.querySelectorAll('.cn-cat').forEach(sec => {
-      let any = false;
-      const list = sec.querySelector('.cn-list');
-      [...list.children]
-        .sort((a, b) => (F.has('sort') ? a.dataset.price - b.dataset.price : a.dataset.i - b.dataset.i || a.dataset.name.localeCompare(b.dataset.name)))
-        .forEach(r => list.append(r));
-      list.querySelectorAll('.cn-item').forEach(r => {
-        const hit =
-          (!v || r.dataset.name.includes(v)) &&
-          (!F.has('veg') || r.dataset.veg === '1') &&
-          (!F.has('cheap') || +r.dataset.price < 5000) &&
-          (!F.has('avail') || !r.classList.contains('off')) &&
-          (!F.has('deal') || r.dataset.deal === '1');
-        r.hidden = !hit;
-        any ||= hit;
-      });
-      sec.hidden = !any;
-    });
-    const nm = document.getElementById('cnnone');
-    if (nm) nm.hidden = !!nm.dataset.empty || !!app.querySelector('.cn-cat:not([hidden])');
-    document.getElementById('cnfclear').hidden = !F.size && !v;
-  };
-  const clearF = () => {
-    F.clear();
-    ls.set('canteen-filters', []);
-    qi.value = '';
-    apply();
-  };
+  // search + dropdown filters (category, veg, availability, price range, sort, offers), all together; the choices are remembered
+  const fc = wireFilters(app, {
+    id: 'cnf',
+    key: 'canteen-filters2',
+    onApply: ({ n, active }) => {
+      document.getElementById('cnnone').hidden = !groups.length || !!n;
+      const cats = app.querySelector('.cn-cats');
+      if (cats) cats.hidden = active;
+    },
+  });
+  const clearF = () => fc?.clear();
   // a pop-up for a live flash or end-of-day sale, once per sale on this phone
   const sale = [...items.values()].filter(i => i.deal && i.deal.kind !== 'discount' && !i.sold_out && !na(i)),
     sk = sale.length ? 'canteen-sale:' + slug + ':' + sale[0].deal.kind + sale[0].deal.until : '';
@@ -198,30 +177,17 @@ export async function studentCanteen(slug, view, id, q) {
     setTimeout(shut, 15000);
     pop_.querySelector('#cnseeoff').onclick = () => {
       shut();
-      F.add('deal');
-      ls.set('canteen-filters', [...F]);
-      apply();
-      document.querySelector('.cn-filters')?.scrollIntoView({ behavior: 'smooth' });
+      fc?.set('deal', true);
+      document.getElementById('cnf')?.scrollIntoView({ behavior: 'smooth' });
     };
   }
   if (sale.length)
     every(
       60000,
-      () => !count() && !document.getElementById('cnq')?.value && document.activeElement?.id !== 'cnq' && studentCanteen(slug, view, id, q),
+      () => !count() && !document.querySelector('#cnf [data-k=q]')?.value && !document.activeElement?.closest?.('#cnf') && studentCanteen(slug, view, id, q),
       location.hash.split('?')[0],
     ); // keep countdowns fresh (not while a cart is being built)
-  qi.oninput = apply;
-  document.getElementById('cnfclear').onclick = clearF;
   document.getElementById('cnfclear2').onclick = clearF;
-  app.querySelectorAll('[data-f]').forEach(
-    b =>
-      (b.onclick = () => {
-        F.has(b.dataset.f) ? F.delete(b.dataset.f) : F.add(b.dataset.f);
-        ls.set('canteen-filters', [...F]);
-        apply();
-      }),
-  );
-  apply();
   // a live order on this phone sits on top; the last collected one can be ordered again in one tap
   const dev0 = localStorage.getItem(devKey);
   if (dev0)

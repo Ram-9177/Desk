@@ -1,22 +1,4 @@
-import {
-  DEVICE_DAYS,
-  FWITH,
-  STATUS,
-  addDays,
-  canteenName,
-  dayOf,
-  dealOf,
-  esc,
-  nextNo,
-  payOf,
-  priceNow,
-  rupees,
-  sha,
-  str,
-  timedOf,
-  toMin,
-  tokenLabel,
-} from './core.js';
+import { DEVICE_DAYS, FWITH, STATUS, canteenName, dayOf, dealOf, esc, nextNo, payOf, priceNow, rupees, sha, str, runKey, timedOf, tokenLabel } from './core.js';
 import { all, now, one, run } from '../../db.js';
 import { HttpErr, bad, base, sendMail } from './ctx.js';
 import { needCan } from './access.js';
@@ -64,7 +46,7 @@ export const menuTick = async tn => {
   const t = timedOf(tn);
   if (!t.now.length) return;
   const today = dayOf(tn.timezone),
-    keys = t.now.map(m => `${toMin(m.from) > t.min ? addDays(today, -1) : today}:${m.id}`), // after midnight, a menu that began last night
+    keys = t.now.map(m => runKey(m, t, today)),
     prevRaw = (await one('SELECT canteen_menu_marks m FROM tenants WHERE id=?', tn.id))?.m || '', // fresh, not the cached campus
     prev = (() => {
       try {

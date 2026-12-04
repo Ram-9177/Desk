@@ -664,10 +664,26 @@ export async function uiSmoke(tok, id) {
     }
     await visit('student: menu shows category, price and description', '/d/alpha/canteen', null, '.cn-cat h2');
     check(
-      '…with filters; "Veg only" and price sorting work',
-      await js(`const d = document.querySelector('.cn-item .cn-price'); document.querySelector('[data-f=sort]').click(); await new Promise(r => setTimeout(r, 100));
-      const p = [...document.querySelector('.cn-list').querySelectorAll('.cn-item')].map(r => +r.dataset.price); document.querySelector('[data-f=sort]').click();
-      return !!d && /₹/.test(d.textContent) && p.every((x, i) => !i || p[i - 1] <= x)`),
+      '…with dropdown filters: price low→high and high→low list every item in one sorted list',
+      await js(`const d = document.querySelector('.cn-item .cn-price'), set = (k, v) => { const f = document.querySelector('#cnf [data-k=' + k + ']'); f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })); };
+      const all = document.querySelectorAll('.cn-item').length; set('sort', 'lh');
+      const lh = [...document.querySelectorAll('.cn-flat > .cn-item:not([hidden])')].map(r => +r.dataset.price); set('sort', 'hl');
+      const hl = [...document.querySelectorAll('.cn-flat > .cn-item:not([hidden])')].map(r => +r.dataset.price); set('sort', '');
+      const back = document.querySelectorAll('.cn-cat .cn-item').length === all && document.querySelector('.cn-flat').hidden;
+      return !!d && /₹/.test(d.textContent) && lh.length === all && lh.every((x, i) => !i || lh[i - 1] <= x) && hl.every((x, i) => !i || hl[i - 1] >= x) && back`),
+    );
+    const fcv = JSON.parse(
+      await js(`const set = (k, v) => { const f = document.querySelector('#cnf [data-k=' + k + ']'); f.value = v; f.dispatchEvent(new Event('input', { bubbles: true })); };
+      const rows = () => [...document.querySelectorAll('.cn-item:not([hidden])')], all = rows().length;
+      set('type', 'veg'); const veg = rows(); set('price', 'custom'); const custom = !document.querySelector('.cn-frange').hidden;
+      set('max', '60'); const cheapVeg = rows(); set('q', 'zzzz-nothing'); const none = rows().length === 0 && !document.getElementById('cnnone').hidden;
+      const chips = document.querySelectorAll('#cnf .cn-chip').length; document.querySelector('#cnf [data-x="*"]').click();
+      return JSON.stringify([veg.every(r => r.dataset.veg === '1'), custom, cheapVeg.every(r => r.dataset.veg === '1' && +r.dataset.price <= 6000), cheapVeg.length <= veg.length, none, chips, rows().length, all])`),
+    );
+    check(
+      '…filters combine: veg + a price range + search narrow together, chips show them, Clear all brings every item back',
+      fcv.slice(0, 5).every(Boolean) && fcv[5] === 3 && fcv[6] === fcv[7],
+      JSON.stringify(fcv),
     );
     await visit('canteen desk: order board', '/c/canteen', tok.pavan, '.cn-board');
     await api('/canteen/items/' + (await q("SELECT id FROM canteen_items WHERE name='Masala dosa'"))[0].id, {

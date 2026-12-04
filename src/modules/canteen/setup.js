@@ -9,9 +9,9 @@ import {
   MAX_KITCHEN,
   MAX_MANAGERS,
   MAX_MENUS,
+  MENU_MODES,
   PAY_DEFAULT,
   UPI_ID,
-  addDays,
   alsoOf,
   canteenLive,
   canteenName,
@@ -24,12 +24,13 @@ import {
   sameSet,
   str,
   timedOf,
+  runKey,
   toMin,
 } from './core.js';
-import { S, bad, tenantRow, wrap } from './ctx.js';
+import { HttpErr, S, bad, tenantRow, wrap } from './ctx.js';
 import { access, needCan } from './access.js';
 import { forbid } from './receipts.js';
-import { INV, MENU_ANY } from './kit.js';
+import { INV, MENU_ANY, menuTick } from './kit.js';
 
 // Runs once at start, in order with the other canteen files (see canteen.js).
 export function register() {
@@ -303,7 +304,8 @@ export function register() {
         if (m.from === m.to) throw bad(`The ${name} menu starts and ends at the same time`);
         const items = [...new Set((Array.isArray(m.items) ? m.items : []).map(String))].filter(id => known.has(id));
         if (!items.length) throw bad(`Pick at least one item for the ${name} menu`);
-        out.push({ id: old.some(o => o.id === m.id) ? String(m.id) : uid(), name, from: m.from, to: m.to, items });
+        const mode = MENU_MODES.includes(m.mode) ? m.mode : 'auto';
+        out.push({ id: old.some(o => o.id === m.id) ? String(m.id) : uid(), name, from: m.from, to: m.to, items, ...(mode === 'auto' ? {} : { mode }) });
       }
       const tn = { ...a.tenant, canteen_menus: JSON.stringify(out) },
         t = timedOf(tn),
@@ -315,7 +317,7 @@ export function register() {
       } catch {
         marks = [];
       }
-      for (const m of t.now) marks.push(`${toMin(m.from) > t.min ? addDays(today, -1) : today}:${m.id}`);
+      for (const m of t.now) marks.push(runKey(m, t, today));
       await run(
         'UPDATE tenants SET canteen_menus=?, canteen_menu_marks=? WHERE id=?',
         out.length ? JSON.stringify(out) : null,
@@ -323,6 +325,25 @@ export function register() {
         req.tenantId,
       );
       return { menus: out, now: t.now };
+    }),
+  );
+  // switch one time menu on or off by hand, or back to its times ('auto'). A menu switched on puts its items back in stock
+  // as a start by its times does (once a day); switched off, its items wait until it is switched on or set back to auto.
+  S.patch(
+    '/canteen/time-menus/:id',
+    wrap(async req => {
+      const a = await needCan(req, 'settings_hours', 'menu_items'),
+        mode = req.body?.mode;
+      if (!MENU_MODES.includes(mode)) throw bad('Choose auto, on or off');
+      const list = menusOf(a.tenant),
+        m = list.find(x => x.id === req.params.id);
+      if (!m) throw new HttpErr(404, 'No such time menu');
+      if (mode === 'auto') delete m.mode;
+      else m.mode = mode;
+      await run('UPDATE tenants SET canteen_menus=? WHERE id=?', JSON.stringify(list), req.tenantId);
+      const tn = { ...a.tenant, canteen_menus: JSON.stringify(list) };
+      await menuTick(tn);
+      return { menu: { ...m, mode }, now: timedOf(tn).now };
     }),
   );
   // payments and delivery (same people as the name and timings)

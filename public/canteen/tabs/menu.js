@@ -2,6 +2,7 @@ import { EMOJI_GROUPS, emojiFor, itemEmoji } from '../../shared.js';
 import { DAYS, comboLine, dealBadge, hoursText, ls, na, pic, rupees } from '../core.js';
 import { billHtml, kotHtml, printHtml } from '../print.js';
 import { shrinkImg, thumb, vegDot } from '../student.js';
+import { filterBar, wireFilters } from '../filters.js';
 import { timeMenusCard, wireTimeMenus } from '../time-menus.js';
 
 export async function menu(pg) {
@@ -9,7 +10,7 @@ export async function menu(pg) {
   const m = await api('/canteen/menu'),
     cats = m.categories;
   const itemRow =
-    it => `<div class="cn-item ${it.active ? '' : 'gone'} ${it.active && na(it) ? 'na' : ''}"><div class="cn-in">${it.active && can.menu_photos ? `<button type="button" class="cn-phb" data-photo="${it.id}" title="${it.img ? 'Change photo' : 'Add photo'}" aria-label="Photo of ${esc(it.name)}">${it.img ? thumb(it.img) : I('camera', 18)}</button>` : it.active && it.img ? thumb(it.img) : ''}${pic(it) ? '' : `<span class="cn-emo menu" title="Emoji (Edit to change)" aria-hidden="true">${itemEmoji(it, cats.find(c => c.id === it.category_id)?.name || '')}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.menus?.length ? ` <span class="cn-tm ${it.off_now ? 'off' : ''}" title="${it.off_now ? 'Not on sale now: its time menu is not running' : 'On sale now'}">${I('clock', 11)} ${esc(it.menus.join(' · '))}${it.off_now ? ' · off now' : ''}</span>` : ''}${it.is_combo ? ` <span class="cn-combo">Combo</span> <span class="muted small">${comboLine(it, rupees)}</span>` : ''} ${it.active && can.menu_items ? `<label class="cn-qp">₹<input inputmode="decimal" data-price="${it.id}" value="${it.price_paise / 100}" aria-label="Price of ${esc(it.name)} in rupees"></label>` : `<span class="cn-price">${rupees(it.price_paise)}</span>`}${it.deal ? ' ' + dealBadge(it.deal) + ` <b class="cn-price">${rupees(it.price_now)}</b>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}${it.active && m.left?.[it.id] != null ? `<div class="small ${m.left[it.id] ? 'muted' : 'err'}">${it.sold_out_by === 'stock' || !m.left[it.id] ? 'Out in the store: sold out until stock comes in' : `Store has enough for ${m.left[it.id]} plate${m.left[it.id] === 1 ? '' : 's'}`}</div>` : ''}</div></div>
+    it => `<div class="cn-item ${it.active ? '' : 'gone'} ${it.active && na(it) ? 'na' : ''}" data-name="${esc((it.name + ' ' + (it.description || '')).toLowerCase())}" data-cat="${esc(it.category_id || 'none')}" data-veg="${it.is_veg ? 1 : 0}" data-price="${it.price_now ?? it.price_paise}" data-deal="${it.deal ? 1 : 0}" data-avail="${!it.active ? 'gone' : na(it) ? 'na' : it.sold_out ? 'so' : 'ok'}"><div class="cn-in">${it.active && can.menu_photos ? `<button type="button" class="cn-phb" data-photo="${it.id}" title="${it.img ? 'Change photo' : 'Add photo'}" aria-label="Photo of ${esc(it.name)}">${it.img ? thumb(it.img) : I('camera', 18)}</button>` : it.active && it.img ? thumb(it.img) : ''}${pic(it) ? '' : `<span class="cn-emo menu" title="Emoji (Edit to change)" aria-hidden="true">${itemEmoji(it, cats.find(c => c.id === it.category_id)?.name || '')}</span>`}${vegDot(it.is_veg)}<div><b>${esc(it.name)}</b>${it.menus?.length ? ` <span class="cn-tm ${it.off_now ? 'off' : ''}" title="${it.off_now ? 'Not on sale now: its time menu is not running' : 'On sale now'}">${I('clock', 11)} ${esc(it.menus.join(' · '))}${it.off_now ? ' · off now' : ''}</span>` : ''}${it.is_combo ? ` <span class="cn-combo">Combo</span> <span class="muted small">${comboLine(it, rupees)}</span>` : ''} ${it.active && can.menu_items ? `<label class="cn-qp">₹<input inputmode="decimal" data-price="${it.id}" value="${it.price_paise / 100}" aria-label="Price of ${esc(it.name)} in rupees"></label>` : `<span class="cn-price">${rupees(it.price_paise)}</span>`}${it.deal ? ' ' + dealBadge(it.deal) + ` <b class="cn-price">${rupees(it.price_now)}</b>` : ''}${it.description ? `<div class="muted small">${esc(it.description)}</div>` : ''}${it.active && m.left?.[it.id] != null ? `<div class="small ${m.left[it.id] ? 'muted' : 'err'}">${it.sold_out_by === 'stock' || !m.left[it.id] ? 'Out in the store: sold out until stock comes in' : `Store has enough for ${m.left[it.id]} plate${m.left[it.id] === 1 ? '' : 's'}`}</div>` : ''}</div></div>
     <div class="cn-acts">${
       it.active
         ? `${can.menu_deals ? `<button class="iconbtn" data-deal="${it.id}" aria-label="Deal on ${esc(it.name)}" title="Discount / flash sale">🏷️</button>` : ''}${can.stock || can.menu_items ? `<label class="chk cn-sw" title="${it.unavailable_by === 'part' ? 'A part of this combo is unavailable: make that item available again' : 'Off: shown as unavailable; nobody can order it, online or at the counter, until you switch it back'}"><input type="checkbox" data-av="${it.id}" ${na(it) ? '' : 'checked'} ${it.unavailable_by === 'part' ? 'disabled' : ''}> Available</label><label class="chk cn-sw"><input type="checkbox" data-so="${it.id}" ${it.sold_out ? 'checked' : ''}> Sold out</label>` : ''}
@@ -66,6 +67,7 @@ export async function menu(pg) {
       }${acc.rename ? '</details>' : ''}
     ${can.settings_hours || can.menu_items ? timeMenusCard(m, all_) : ''}
     <p class="row cn-mbtns">${can.menu_items ? `<button class="btn primary" id="additem">${I('plus', 16)} Add item</button><button class="btn soft" id="addcombo">${I('plus', 16)} Add combo</button>` : ''}${can.menu_categories ? `<button class="btn soft" id="addcat">${I('plus', 16)} Add category</button>` : ''}${can.menu_upload ? `<button class="btn soft" id="upmenu">${I('file', 16)} Upload menu</button>` : ''}${can.menu_deals ? '<button class="btn soft" id="eodall">🌙 Sale on everything</button>' : ''}${can.menu_deals && all_.some(i => i.deal) ? '<button class="btn" id="enddeals">End all deals</button>' : ''}</p>
+    ${all_.length > 3 ? filterBar({ id: 'cnmf', cats: groups.map(g => ({ id: g.id || 'none', name: g.name })), offers: all_.some(i => i.deal), staff: true }) : ''}
     ${
       groups
         .map(
@@ -77,6 +79,7 @@ export async function menu(pg) {
     }`;
   wire();
   wireTimeMenus(m, all_, draw);
+  wireFilters(main, { id: 'cnmf', key: 'canteen-menu-filters' });
   const hf = document.getElementById('cnhrs');
   if (hf) {
     hf.onsubmit = async e => {

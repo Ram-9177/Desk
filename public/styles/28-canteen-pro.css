@@ -1,0 +1,102 @@
+/* ---- canteen: time menu switches, filters, reports, tables, insights ---- */
+.cn-tmmode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.cn-tmmode .tab {
+  min-width: 56px;
+  justify-content: center;
+}
+.cn-live {
+  color: var(--st-closed-icon);
+  font-weight: 600;
+}
+.cn-tmslots {
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* menu filters (student menu and the staff Master Menu) */
+.cn-fbar {
+  margin: 10px 0 14px;
+}
+.cn-fbar .cn-search {
+  margin: 0 0 8px;
+}
+.cn-fsel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.cn-fsel label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-meta);
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.cn-fsel label > span {
+  font-weight: 600;
+}
+.cn-fsel select,
+.cn-fsel input[type='number'] {
+  margin: 0;
+  min-height: 40px;
+  width: 100%;
+}
+.cn-frange {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 200px;
+}
+.cn-frange[hidden] {
+  display: none;
+}
+.cn-fsel .cn-foff {
+  flex-direction: row;
+  align-items: center;
+  flex: 0 0 auto;
+  min-height: 40px;
+  font-size: 14px;
+  color: var(--text);
+}
+.cn-fchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+.cn-fchips:empty {
+  display: none;
+}
+.cn-chip {
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 32px;
+}
+.cn-flat {
+  margin-bottom: 14px;
+}
+@media (max-width: 560px) {
+  .cn-fsel label {
+    flex: 1 1 calc(50% - 8px);
+  }
+  .cn-frange {
+    flex: 1 1 100%;
+  }
+}
