@@ -379,10 +379,12 @@
   border-radius: 99px;
   background: color-mix(in srgb, #16a34a 14%, transparent);
   color: #15803d;
+  color: light-dark(#15803d, color-mix(in srgb, #15803d 18%, #e6e9ef));
 }
 .cn-table.occupied .cn-tst {
   background: color-mix(in srgb, #f59e0b 16%, transparent);
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
 }
 .cn-tbill > div {
   display: flex;
@@ -421,4 +423,115 @@
 }
 .cn-floor > .card {
   margin: 0;
+}
+
+/* ---- order cards on the Orders board: calm and even; status shows in the token, lateness as one quiet line ---- */
+.cn-om {
+  --st: var(--brand);
+  position: relative;
+  border: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px 12px 18px;
+  gap: 4px 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+.cn-om::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--st);
+}
+.cn-om.s-placed {
+  --st: #f59e0b;
+  border-left-color: var(--border);
+}
+.cn-om.s-accepted {
+  --st: var(--brand);
+  border-left-color: var(--border);
+}
+.cn-om.s-ready {
+  --st: #16a34a;
+  border-left-color: var(--border);
+}
+.cn-om.s-out {
+  --st: #7c3aed;
+  border-left-color: var(--border);
+}
+.cn-om.late {
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+.cn-om:hover {
+  border-color: color-mix(in srgb, var(--st) 40%, var(--border));
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.08);
+}
+.cn-om .cn-tk {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--st) 12%, transparent);
+  color: var(--st);
+}
+.cn-om .cn-omn b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cn-om .cn-omn small {
+  color: var(--text-meta);
+}
+.cn-om .cn-amt {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+.cn-om .cn-omb {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--divider);
+}
+.cn-om .cn-omb .cn-b {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cn-om .cn-omb .cn-b::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--chevron);
+}
+.cn-om .cn-omb .cn-b.paid::before {
+  background: #16a34a;
+}
+.cn-om .cn-omb .cn-b.claimed::before {
+  background: #f59e0b;
+}
+.cn-om .cn-omb .cn-b.unpaid {
+  color: var(--danger);
+  font-weight: 600;
+}
+.cn-om .cn-omb .cn-b.unpaid::before {
+  background: var(--danger);
+}
+.cn-om .cn-omb .cn-b svg {
+  display: none;
 }

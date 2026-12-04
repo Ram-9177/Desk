@@ -27,6 +27,7 @@
   font-size: 12px;
   font-weight: 600;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-3);
 }
 .tab-cnt.hot {
@@ -154,6 +155,7 @@ a.att-row:hover {
   text-transform: none;
   letter-spacing: 0;
   background: #f9fafb;
+  background: light-dark(#f9fafb, color-mix(in srgb, #f9fafb 12%, #161b26));
   font-size: 12px;
   font-weight: 600;
   color: var(--text-3);
@@ -179,6 +181,7 @@ a.att-row:hover {
 }
 .hbar > div {
   background: #eef0f3;
+  background: light-dark(#eef0f3, color-mix(in srgb, #eef0f3 12%, #161b26));
 }
 /* working-day chips (on / off), not tabs */
 .daypick {
@@ -267,35 +270,47 @@ a.att-row:hover {
   place-items: center;
   flex: none;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-2);
 }
 .tile.t-blue {
   background: #eff8ff;
+  background: light-dark(#eff8ff, color-mix(in srgb, #eff8ff 12%, #161b26));
   color: #1570ef;
+  color: light-dark(#1570ef, color-mix(in srgb, #1570ef 18%, #e6e9ef));
 }
 .tile.t-green {
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   color: #079455;
 }
 .tile.t-amber {
   background: #fffaeb;
+  background: light-dark(#fffaeb, color-mix(in srgb, #fffaeb 12%, #161b26));
   color: #dc6803;
 }
 .tile.t-violet {
   background: #f4f3ff;
+  background: light-dark(#f4f3ff, color-mix(in srgb, #f4f3ff 12%, #161b26));
   color: #6938ef;
+  color: light-dark(#6938ef, color-mix(in srgb, #6938ef 18%, #e6e9ef));
 }
 .tile.t-rose {
   background: #fef3f2;
+  background: light-dark(#fef3f2, color-mix(in srgb, #fef3f2 12%, #161b26));
   color: #d92d20;
+  color: light-dark(#d92d20, color-mix(in srgb, #d92d20 18%, #e6e9ef));
 }
 .tile.t-teal {
   background: #f0fdf9;
+  background: light-dark(#f0fdf9, color-mix(in srgb, #f0fdf9 12%, #161b26));
   color: #0e9384;
 }
 .tile.t-slate {
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: #475467;
+  color: light-dark(#475467, color-mix(in srgb, #475467 18%, #e6e9ef));
 }
 .mrow .tile {
   width: 36px;
@@ -347,6 +362,7 @@ a.att-row:hover {
   height: 26px;
   border-radius: 8px;
   background: #f9fafb;
+  background: light-dark(#f9fafb, color-mix(in srgb, #f9fafb 12%, #161b26));
 }
 .menu a .tile svg,
 .mrow .tile svg,

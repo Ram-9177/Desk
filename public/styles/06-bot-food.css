@@ -181,6 +181,7 @@ body.console .botp {
   border-radius: 12px;
   background: var(--blue-2);
   color: #1e3a6e;
+  color: light-dark(#1e3a6e, color-mix(in srgb, #1e3a6e 18%, #e6e9ef));
   border-left: 4px solid var(--blue);
   font-size: 14px;
   line-height: 1.5;
@@ -207,6 +208,7 @@ body.console .botp {
   border-radius: 14px;
   background: var(--blue-2);
   color: #1e3a6e;
+  color: light-dark(#1e3a6e, color-mix(in srgb, #1e3a6e 18%, #e6e9ef));
   border: 1px solid #cfdcf0;
   cursor: pointer;
 }
@@ -356,6 +358,7 @@ body.console .botp {
   border-radius: 99px;
   background: var(--amber);
   color: #1f1406;
+  color: light-dark(#1f1406, color-mix(in srgb, #1f1406 18%, #e6e9ef));
   font: 700 14px var(--sans, inherit);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
   cursor: pointer;
@@ -590,6 +593,7 @@ body:not(.console) .wrap {
   background: var(--warn-2);
   border-color: var(--warn);
   color: #9f1d22;
+  color: light-dark(#9f1d22, color-mix(in srgb, #9f1d22 18%, #e6e9ef));
 }
 .fchips input:focus-visible + span,
 .fcats input:focus-visible + span {

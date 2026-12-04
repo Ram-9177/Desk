@@ -1,3 +1,4 @@
+import { themeSwitch, wireTheme } from '../ui/theme.js';
 import { itemEmoji } from '../shared.js';
 import { H, chime, comboLine, dealBadge, every, hoursText, left, ls, na, pic, priceHtml, rupees, stateLine, timer } from './core.js';
 import { timeMenuLine } from './time-menus.js';
@@ -114,7 +115,9 @@ export async function studentCanteen(slug, view, id, q) {
     ${groups.length > 1 ? `<div class="tabs cn-cats">${groups.map(g => `<a class="tab" href="#" data-go="${g.id}">${esc(g.name)}</a>`).join('')}</div>` : ''}
     <p class="muted" id="cnnone" hidden>Nothing on the menu matches. <button type="button" class="linkbtn" id="cnfclear2">Clear filters</button></p>
     ${groups.map(g => `<section class="cn-cat" id="cat-${g.id}"><h2>${esc(g.name)} <span class="muted small">${g.items.length} item${g.items.length === 1 ? '' : 's'}</span></h2><div class="card cn-list">${g.items.map(row).join('')}</div></section>`).join('') || '<div class="card empty"><span class="et">The menu is being prepared</span><span>Please check back soon.</span></div>'}
+    <div class="th-row cn-thfoot"><span class="muted small">Theme</span>${themeSwitch()}</div>
     </div><div class="cn-bar" id="cnbar" hidden></div>`;
+  wireTheme(app);
   app.querySelectorAll('[data-go]').forEach(
     a =>
       (a.onclick = e => {

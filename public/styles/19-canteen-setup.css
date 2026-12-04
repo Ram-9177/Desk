@@ -28,6 +28,7 @@
   margin: 8px 0;
   padding: 10px;
   background: #f8fafc;
+  background: light-dark(#f8fafc, color-mix(in srgb, #f8fafc 12%, #161b26));
   border-radius: 10px;
 }
 .cn-fgrid .chk {
@@ -92,9 +93,11 @@
 }
 .cn-inv.low .cn-invq b {
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
 }
 .cn-inv.out .cn-invq b {
   color: #b91c1c;
+  color: light-dark(#b91c1c, color-mix(in srgb, #b91c1c 18%, #e6e9ef));
 }
 .cn-inva {
   display: flex;
@@ -129,6 +132,7 @@
   padding: 12px 14px;
   cursor: pointer;
   background: #f8fafc;
+  background: light-dark(#f8fafc, color-mix(in srgb, #f8fafc 12%, #161b26));
   border-bottom: 1px solid var(--line);
   list-style: none;
 }
@@ -143,6 +147,7 @@
 }
 .cn-lowt {
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
   font-weight: 600;
 }
 .cn-icl {

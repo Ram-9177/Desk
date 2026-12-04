@@ -23,6 +23,7 @@
   --warning: #b54708;
   --warning-soft: #fffaeb;
   --ink: #101828;
+  --ink-fill: var(--ink); /* dark fills with white text (avatars, the chat button); stays dark in the dark theme */
   --st-open: #2e90fa;
   --st-progress: #7a5af8;
   --st-hold: #f79009;
@@ -161,7 +162,7 @@ svg {
   background: var(--brand-d);
 }
 .btn.dark {
-  background: var(--navy);
+  background: var(--ink-fill);
   color: #fff;
   border-color: var(--navy);
 }
@@ -320,7 +321,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--brand);
-  background: #fff;
+  background: var(--surface);
 }
 textarea {
   min-height: 100px;

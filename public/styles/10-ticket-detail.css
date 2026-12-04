@@ -111,6 +111,7 @@ body.on-ticket .cwrap > .head {
   height: 24px;
   border-radius: 7px;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-2);
   display: grid;
   place-items: center;
@@ -219,6 +220,7 @@ body.on-ticket .cwrap > .head {
 .bubble {
   margin-top: 4px;
   background: #f9fafb;
+  background: light-dark(#f9fafb, color-mix(in srgb, #f9fafb 12%, #161b26));
   border: 1px solid #eef0f3;
   border-radius: 10px;
   padding: 10px 12px;
@@ -233,6 +235,7 @@ body.on-ticket .cwrap > .head {
   font-weight: 600;
   color: var(--text-3);
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   border-radius: 6px;
   padding: 2px 7px;
   white-space: nowrap;
@@ -249,6 +252,7 @@ body.on-ticket .cwrap > .head {
   padding: 20px 24px 24px;
   border-top: 1px solid var(--divider);
   background: #fcfcfd;
+  background: light-dark(#fcfcfd, color-mix(in srgb, #fcfcfd 12%, #161b26));
   display: flex;
   flex-direction: column;
 }
@@ -355,6 +359,7 @@ body.on-ticket .cwrap > .head {
   height: 6px;
   border-radius: 3px;
   background: #eef0f3;
+  background: light-dark(#eef0f3, color-mix(in srgb, #eef0f3 12%, #161b26));
   overflow: hidden;
 }
 .pbar i {
@@ -580,6 +585,7 @@ body.on-ticket .cwrap > .head {
     display: grid !important;
     grid-template-columns: repeat(3, 1fr);
     background: #eaecf0;
+    background: light-dark(#eaecf0, color-mix(in srgb, #eaecf0 12%, #161b26));
     border-radius: 14px;
     padding: 4px;
   }
@@ -606,6 +612,7 @@ body.on-ticket .cwrap > .head {
     font-size: 12px;
     font-weight: 600;
     background: #f2f4f7;
+    background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
     color: var(--text-3);
     border-radius: 999px;
     padding: 1px 7px;
@@ -753,6 +760,7 @@ body.on-ticket .cwrap > .head {
     height: 4px;
     border-radius: 2px;
     background: #d0d5dd;
+    background: light-dark(#d0d5dd, color-mix(in srgb, #d0d5dd 12%, #161b26));
     margin: -6px auto 8px;
   }
   .upd-back[hidden] {
@@ -820,6 +828,7 @@ body.on-ticket .cwrap > .head {
 }
 .rank {
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-2);
 }
 #to option:disabled {

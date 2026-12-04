@@ -135,9 +135,11 @@
 }
 .kpi2:has(.t-slate) {
   background: #f6f7f9;
+  background: light-dark(#f6f7f9, color-mix(in srgb, #f6f7f9 12%, #161b26));
 }
 .kpi2 {
   border-color: #fff;
+  border-color: light-dark(#fff, color-mix(in srgb, #fff 18%, #2a3140));
 }
 /* Attention: a soft header strip per list */
 .att-h:has(.t-rose) {
@@ -227,7 +229,7 @@ body:not(.console) {
 .kpi2 .tile,
 .att-h .tile,
 .rembox .tile {
-  background: #fff;
+  background: var(--surface);
 }
 @media (min-width: 768px) {
   .top nav {
@@ -364,6 +366,7 @@ h2 {
   border-radius: 10px;
   background: var(--pa-rose);
   color: #d92d20;
+  color: light-dark(#d92d20, color-mix(in srgb, #d92d20 18%, #e6e9ef));
   flex: none;
 }
 .kindsw label:nth-child(2) .ks-ic {

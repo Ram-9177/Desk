@@ -28,6 +28,7 @@ th {
   text-transform: uppercase;
   letter-spacing: 0.4px;
   background: #fafbfe;
+  background: light-dark(#fafbfe, color-mix(in srgb, #fafbfe 12%, #161b26));
 }
 .card table th {
   background: transparent;
@@ -37,6 +38,7 @@ tr.click {
 }
 tr.click:hover {
   background: #fafbfe;
+  background: light-dark(#fafbfe, color-mix(in srgb, #fafbfe 12%, #161b26));
 }
 tr.over td {
   color: var(--warn);
@@ -71,7 +73,7 @@ tr.dim {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
   border: 3px solid var(--brand);
 }
 .ev.int::before {
@@ -273,6 +275,7 @@ div.svc:hover {
   padding: 12px;
   margin: 10px 0;
   background: #fbfbfe;
+  background: light-dark(#fbfbfe, color-mix(in srgb, #fbfbfe 12%, #161b26));
 }
 .fhead {
   display: flex;
@@ -354,6 +357,7 @@ div.svc:hover {
   gap: 8px;
   align-items: flex-start;
   background: #f8f9fd;
+  background: light-dark(#f8f9fd, color-mix(in srgb, #f8f9fd 12%, #161b26));
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 8px 8px 8px 12px;
@@ -440,6 +444,7 @@ code {
 .act-hold {
   background: var(--hold-2);
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
   border-color: #f6d9a6 !important;
   --sh: rgba(245, 158, 11, 0.4);
 }
@@ -470,7 +475,9 @@ code {
 }
 .chip-btn.blk {
   background: #e3f6ec;
+  background: light-dark(#e3f6ec, color-mix(in srgb, #e3f6ec 12%, #161b26));
   color: #15803d;
+  color: light-dark(#15803d, color-mix(in srgb, #15803d 18%, #e6e9ef));
   font-family: var(--sans);
   font-weight: 600;
 }
@@ -480,6 +487,7 @@ code {
   border: 1px solid var(--line);
   border-radius: 16px;
   background: #f7f9fc;
+  background: light-dark(#f7f9fc, color-mix(in srgb, #f7f9fc 12%, #161b26));
 }
 .fsec > b {
   display: block;
@@ -507,7 +515,7 @@ code {
   padding: 10px 12px;
   border: 1.5px solid var(--line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--surface);
 }
 .ftype span b {
   display: block;
@@ -642,6 +650,7 @@ code {
 }
 .tcard.st-hold .tc-foot b {
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
 }
 .stub::after {
   display: none;
@@ -649,6 +658,7 @@ code {
 .p-esc {
   background: var(--warn-2);
   color: #b91c1c;
+  color: light-dark(#b91c1c, color-mix(in srgb, #b91c1c 18%, #e6e9ef));
 }
 .tc-row.esc {
   color: var(--warn);
@@ -834,6 +844,7 @@ code {
 .tk-empty {
   background: var(--hold-2);
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
   border-radius: 10px;
   padding: 10px 12px;
   font-weight: 600;

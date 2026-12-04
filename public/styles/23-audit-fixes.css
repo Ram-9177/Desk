@@ -122,6 +122,7 @@ form[data-sending] button.danger {
 }
 .cn-role:hover {
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
 }
 .cn-role.on {
   background: var(--brand);

@@ -14,37 +14,55 @@
 }
 .mchip.mail {
   color: #175cd3;
+  color: light-dark(#175cd3, color-mix(in srgb, #175cd3 18%, #e6e9ef));
   background: #eff8ff;
+  background: light-dark(#eff8ff, color-mix(in srgb, #eff8ff 12%, #161b26));
   border-color: #b2ddff;
+  border-color: light-dark(#b2ddff, color-mix(in srgb, #b2ddff 18%, #2a3140));
 }
 .mchip.sla-open {
   color: #175cd3;
+  color: light-dark(#175cd3, color-mix(in srgb, #175cd3 18%, #e6e9ef));
 }
 .mchip.sla-hold {
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
   background: #fffaeb;
+  background: light-dark(#fffaeb, color-mix(in srgb, #fffaeb 12%, #161b26));
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
 }
 .mchip.sla-overdue {
   color: #b42318;
+  color: light-dark(#b42318, color-mix(in srgb, #b42318 18%, #e6e9ef));
   background: #fef3f2;
+  background: light-dark(#fef3f2, color-mix(in srgb, #fef3f2 12%, #161b26));
   border-color: #fecdca;
+  border-color: light-dark(#fecdca, color-mix(in srgb, #fecdca 18%, #2a3140));
 }
 .mchip.sla-closed {
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   border-color: #abefc6;
+  border-color: light-dark(#abefc6, color-mix(in srgb, #abefc6 18%, #2a3140));
 }
 .mchip.sla-rejected {
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
 }
 .mchip.lane-important {
   color: #b42318;
+  color: light-dark(#b42318, color-mix(in srgb, #b42318 18%, #e6e9ef));
   border-color: #fecdca;
+  border-color: light-dark(#fecdca, color-mix(in srgb, #fecdca 18%, #2a3140));
 }
 .mchip.lane-review {
   color: #6938ef;
+  color: light-dark(#6938ef, color-mix(in srgb, #6938ef 18%, #e6e9ef));
   border-color: #d9d6fe;
+  border-color: light-dark(#d9d6fe, color-mix(in srgb, #d9d6fe 18%, #2a3140));
 }
 .mchip.lane-noise,
 .mchip.lane-auto {
@@ -123,8 +141,9 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
 }
 .mundo .btn {
-  background: #fff;
+  background: var(--surface);
   color: #101828;
+  color: light-dark(#101828, color-mix(in srgb, #101828 18%, #e6e9ef));
 }
 .mbar {
   display: flex;
@@ -176,6 +195,7 @@
 }
 .msteps li.bad {
   color: #b42318;
+  color: light-dark(#b42318, color-mix(in srgb, #b42318 18%, #e6e9ef));
 }
 .msteps li svg {
   flex: none;
@@ -193,23 +213,31 @@
 }
 .mchip.stage-new {
   color: #175cd3;
+  color: light-dark(#175cd3, color-mix(in srgb, #175cd3 18%, #e6e9ef));
 }
 .mchip.stage-shortlisted,
 .mchip.stage-interview {
   color: #6938ef;
+  color: light-dark(#6938ef, color-mix(in srgb, #6938ef 18%, #e6e9ef));
   border-color: #d9d6fe;
+  border-color: light-dark(#d9d6fe, color-mix(in srgb, #d9d6fe 18%, #2a3140));
 }
 .mchip.stage-offered,
 .mchip.stage-hired {
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   border-color: #abefc6;
+  border-color: light-dark(#abefc6, color-mix(in srgb, #abefc6 18%, #2a3140));
 }
 .mchip.stage-rejected {
   color: #b42318;
+  color: light-dark(#b42318, color-mix(in srgb, #b42318 18%, #e6e9ef));
 }
 .mchip.stage-on_hold {
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
 }
 .mprev {
   width: 100%;
@@ -245,6 +273,7 @@
   height: 7px;
   border-radius: 9px;
   background: #eef0f3;
+  background: light-dark(#eef0f3, color-mix(in srgb, #eef0f3 12%, #161b26));
   overflow: hidden;
   margin-left: 6px;
 }

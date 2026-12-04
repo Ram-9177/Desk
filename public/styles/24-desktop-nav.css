@@ -188,7 +188,9 @@
     font-size: 11px;
     font-weight: 700;
     background: #fef0c7;
+    background: light-dark(#fef0c7, color-mix(in srgb, #fef0c7 12%, #161b26));
     color: #b54708;
+    color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
     border-radius: 999px;
     padding: 1px 8px;
   }

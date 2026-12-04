@@ -53,6 +53,7 @@
   gap: 4px;
   background: var(--hold-2);
   color: #b45309;
+  color: light-dark(#b45309, color-mix(in srgb, #b45309 18%, #e6e9ef));
   font-weight: 700;
   font-size: 13px;
   padding: 9px 12px;
@@ -210,6 +211,7 @@
   align-items: flex-start;
   background: var(--hold-2);
   color: #92400e;
+  color: light-dark(#92400e, color-mix(in srgb, #92400e 18%, #e6e9ef));
   border: 1px solid #fbd9a5;
   border-left: 4px solid var(--amber);
   border-radius: 12px;
@@ -221,6 +223,7 @@
 .limitbox b {
   display: block;
   color: #7c2d12;
+  color: light-dark(#7c2d12, color-mix(in srgb, #7c2d12 18%, #e6e9ef));
   font-size: 14.5px;
   margin-bottom: 2px;
 }
@@ -262,6 +265,7 @@
   display: inline-block;
   background: var(--amber);
   color: #1f1406;
+  color: light-dark(#1f1406, color-mix(in srgb, #1f1406 18%, #e6e9ef));
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.5px;

@@ -71,6 +71,7 @@
   height: 26px;
   border-radius: 99px;
   background: #d0d5dd;
+  background: light-dark(#d0d5dd, color-mix(in srgb, #d0d5dd 12%, #161b26));
   position: relative;
   cursor: pointer;
   transition: background 0.15s;

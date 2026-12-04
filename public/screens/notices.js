@@ -1,3 +1,4 @@
+import { themeSwitch, wireTheme } from '../ui/theme.js';
 import { canInstall } from '../install.js';
 import { $, esc, fmt, toast } from '../ui/base.js';
 import { FAIR_PARTS, I, ROLE_LABEL, S, api, dlg, formVals, shortDate, shrinkPhoto, tile, toLocalInput } from '../ui/components.js';
@@ -434,6 +435,7 @@ export async function profile(main) {
             .join('')}</div>`
         : ''
     }
+    <div class="card th-row"><span><b>Theme</b><span class="muted small" style="display:block">Auto is light by day and dark at night</span></span>${themeSwitch()}</div>
     <div class="menu">${S.nav
       .filter(([h]) => h !== 'c')
       .map(([h, l, ic]) => `<a href="#/${h}">${tile(ic, 18)}${l}<span class="chev">${I('chev', 18)}</span></a>`)
@@ -442,6 +444,7 @@ export async function profile(main) {
       <a href="#/settings">${tile('settings', 18)}Settings<span class="chev">${I('chev', 18)}</span></a>
       ${canInstall() ? `<a href="#" class="install">${tile('download', 18)}Install app<span class="chev">${I('chev', 18)}</span></a>` : ''}</div>
     <button class="btn big" id="lo" style="color:var(--warn)">${I('logout')} Log out</button></div>`;
+  wireTheme(document);
   $('#lo').onclick = () => logout();
   $('#pw').onclick = e => {
     e.preventDefault();

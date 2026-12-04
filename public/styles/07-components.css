@@ -59,7 +59,7 @@ button:focus-visible,
   border-color: var(--accent-hover);
 }
 .btn.dark {
-  background: var(--ink);
+  background: var(--ink-fill);
   border-color: var(--ink);
   color: #fff;
   font-weight: 600;
@@ -251,6 +251,7 @@ label small {
   height: 28px;
   border-radius: 8px;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-2);
   display: grid;
   place-items: center;
@@ -264,7 +265,9 @@ label small {
   font-weight: 600;
   flex: none;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: #344054;
+  color: light-dark(#344054, color-mix(in srgb, #344054 18%, #e6e9ef));
   width: 36px;
   height: 36px;
   font-size: 13px;
@@ -301,7 +304,7 @@ label small {
   font-size: 15px;
 }
 .av-dark {
-  background: var(--ink);
+  background: var(--ink-fill);
   color: #fff;
 }
 .av-accent {
@@ -309,13 +312,15 @@ label small {
   color: var(--accent);
 }
 .avatar {
-  background: var(--ink);
+  background: var(--ink-fill);
   color: #fff;
   font-weight: 600;
 }
 .avatar.sm {
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: #344054;
+  color: light-dark(#344054, color-mix(in srgb, #344054 18%, #e6e9ef));
 }
 /* Tabs: underline on desktop, chips on mobile */
 .tabs {
@@ -353,6 +358,7 @@ label small {
   font-size: 12px;
   font-weight: 600;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-3);
 }
 .tab.on .cnt {
@@ -378,7 +384,7 @@ label small {
   width: 52px;
   height: 52px;
   border-radius: 16px;
-  background: var(--ink);
+  background: var(--ink-fill);
   right: 28px;
   bottom: calc(28px + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);

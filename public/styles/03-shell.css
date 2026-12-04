@@ -270,6 +270,7 @@
 }
 .trow.over {
   border-color: #f8c9c9;
+  border-color: light-dark(#f8c9c9, color-mix(in srgb, #f8c9c9 18%, #2a3140));
 }
 .trow.over .dot {
   border-color: var(--warn);
@@ -289,7 +290,7 @@
 
 /* profile */
 .profile {
-  background: var(--navy);
+  background: var(--ink-fill);
   color: #fff;
   border-radius: 24px;
   padding: 26px 20px 0;

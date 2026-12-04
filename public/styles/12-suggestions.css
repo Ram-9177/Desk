@@ -4,6 +4,7 @@
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   background: #eaecf0;
+  background: light-dark(#eaecf0, color-mix(in srgb, #eaecf0 12%, #161b26));
   border-radius: 14px;
   padding: 4px;
   margin-bottom: 6px;
@@ -48,7 +49,9 @@
   padding: 10px 12px;
   border-radius: 10px;
   background: #fffaeb;
+  background: light-dark(#fffaeb, color-mix(in srgb, #fffaeb 12%, #161b26));
   color: #93370d;
+  color: light-dark(#93370d, color-mix(in srgb, #93370d 18%, #e6e9ef));
   font-size: 13px;
   margin-top: 8px;
 }
@@ -74,25 +77,33 @@
   vertical-align: 1px;
 }
 .rtb.rt-student {
-  background: #fff;
+  background: var(--surface);
   border-color: var(--border);
   color: var(--text-2);
 }
 .rtb.rt-faculty {
   background: #f4f3ff;
+  background: light-dark(#f4f3ff, color-mix(in srgb, #f4f3ff 12%, #161b26));
   color: #5925dc;
+  color: light-dark(#5925dc, color-mix(in srgb, #5925dc 18%, #e6e9ef));
 }
 .rtb.rt-staff {
   background: #f0fdf9;
+  background: light-dark(#f0fdf9, color-mix(in srgb, #f0fdf9 12%, #161b26));
   color: #107569;
+  color: light-dark(#107569, color-mix(in srgb, #107569 18%, #e6e9ef));
 }
 .rtb.rt-parent {
   background: #fffaeb;
+  background: light-dark(#fffaeb, color-mix(in srgb, #fffaeb 12%, #161b26));
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
 }
 .rtb.rt-visitor {
   background: #fdf2fa;
+  background: light-dark(#fdf2fa, color-mix(in srgb, #fdf2fa 12%, #161b26));
   color: #c11574;
+  color: light-dark(#c11574, color-mix(in srgb, #c11574 18%, #e6e9ef));
 }
 .whochips {
   display: flex;
@@ -139,16 +150,22 @@
 }
 .pill.sugg {
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
   background: #fffaeb;
+  background: light-dark(#fffaeb, color-mix(in srgb, #fffaeb 12%, #161b26));
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
 }
 .pill.sugg svg {
   color: #dc6803;
 }
 .pill.reoq {
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
   background: #fffaeb;
+  background: light-dark(#fffaeb, color-mix(in srgb, #fffaeb 12%, #161b26));
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
 }
 .reoreq {
   flex: 1 1 100%;
@@ -156,7 +173,9 @@
   flex-direction: column;
   gap: 10px;
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
   background: #fffcf5;
+  background: light-dark(#fffcf5, color-mix(in srgb, #fffcf5 12%, #161b26));
   padding: 16px 20px;
 }
 .reo-h {
@@ -174,7 +193,9 @@
 }
 .reobar {
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
   background: #fffcf5;
+  background: light-dark(#fffcf5, color-mix(in srgb, #fffcf5 12%, #161b26));
 }
 .reobar svg {
   color: #dc6803;
@@ -195,8 +216,11 @@
 }
 .remwhen input:checked + .rtb {
   background: #fff6e5;
+  background: light-dark(#fff6e5, color-mix(in srgb, #fff6e5 12%, #161b26));
   color: #93370d;
+  color: light-dark(#93370d, color-mix(in srgb, #93370d 18%, #e6e9ef));
   border-color: #fec84b;
+  border-color: light-dark(#fec84b, color-mix(in srgb, #fec84b 18%, #2a3140));
   box-shadow: none;
 }
 .remrow {
@@ -216,6 +240,7 @@
 }
 .remrow.due b {
   color: #93370d;
+  color: light-dark(#93370d, color-mix(in srgb, #93370d 18%, #e6e9ef));
 }
 .remrow > a {
   flex: 1;
@@ -237,7 +262,9 @@
 }
 .rembox {
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
   background: #fffcf5;
+  background: light-dark(#fffcf5, color-mix(in srgb, #fffcf5 12%, #161b26));
   padding: 14px 18px;
   margin: 0 0 12px;
 }

@@ -116,7 +116,9 @@
   padding: 1px 7px;
   border-radius: 999px;
   background: #fef3c7;
+  background: light-dark(#fef3c7, color-mix(in srgb, #fef3c7 12%, #161b26));
   color: #92400e;
+  color: light-dark(#92400e, color-mix(in srgb, #92400e 18%, #e6e9ef));
   font: 700 11px var(--sans);
   vertical-align: middle;
 }
@@ -152,16 +154,22 @@
 }
 .cn-slip.printed {
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
 }
 .cn-slip.failed {
   background: #fef3f2;
+  background: light-dark(#fef3f2, color-mix(in srgb, #fef3f2 12%, #161b26));
   color: #b42318;
+  color: light-dark(#b42318, color-mix(in srgb, #b42318 18%, #e6e9ef));
 }
 .cn-slip.queued,
 .cn-slip.sent {
   background: #eff8ff;
+  background: light-dark(#eff8ff, color-mix(in srgb, #eff8ff 12%, #161b26));
   color: #175cd3;
+  color: light-dark(#175cd3, color-mix(in srgb, #175cd3 18%, #e6e9ef));
 }
 .cn-prth {
   display: flex;
@@ -182,13 +190,17 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: #fef3f2;
+  background: light-dark(#fef3f2, color-mix(in srgb, #fef3f2 12%, #161b26));
   color: #7a271a;
+  color: light-dark(#7a271a, color-mix(in srgb, #7a271a 18%, #e6e9ef));
   margin-top: 10px;
   flex-wrap: wrap;
 }
 .cn-helper.on {
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   color: #05603a;
+  color: light-dark(#05603a, color-mix(in srgb, #05603a 18%, #e6e9ef));
 }
 .cn-helper > span {
   flex: 1;
@@ -256,18 +268,22 @@
 }
 .rep-now .rn-closed {
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
   font-weight: 600;
 }
 .rep-now .rn-rejected {
   color: #b42318;
+  color: light-dark(#b42318, color-mix(in srgb, #b42318 18%, #e6e9ef));
   font-weight: 600;
 }
 .rep-now .rn-open,
 .rep-now .rn-in_progress {
   color: #175cd3;
+  color: light-dark(#175cd3, color-mix(in srgb, #175cd3 18%, #e6e9ef));
   font-weight: 600;
 }
 .rep-now .rn-hold {
   color: #b54708;
+  color: light-dark(#b54708, color-mix(in srgb, #b54708 18%, #e6e9ef));
   font-weight: 600;
 }

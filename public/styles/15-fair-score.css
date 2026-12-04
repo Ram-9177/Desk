@@ -115,6 +115,7 @@
   border: 1px solid var(--pa-blue-b);
   background: var(--pa-blue);
   color: #1e3a8a;
+  color: light-dark(#1e3a8a, color-mix(in srgb, #1e3a8a 18%, #e6e9ef));
   border-radius: 999px;
   padding: 6px 12px;
   font: inherit;
@@ -125,6 +126,7 @@
 }
 .phc:hover {
   background: #dfe9ff;
+  background: light-dark(#dfe9ff, color-mix(in srgb, #dfe9ff 12%, #161b26));
 }
 dialog.sheet.prev {
   width: min(640px, 96vw);
@@ -149,6 +151,7 @@ dialog.sheet.prev {
 .pv-tabs {
   display: flex;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   border-radius: 12px;
   padding: 4px;
   margin: 12px 0 8px;
@@ -165,12 +168,13 @@ dialog.sheet.prev {
   cursor: pointer;
 }
 .pv-tabs .on {
-  background: #fff;
+  background: var(--surface);
   color: var(--text);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1);
 }
 .pv-fix {
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   border: 1px solid #abefc6;
   border-radius: 12px;
   padding: 10px 12px;
@@ -180,20 +184,25 @@ dialog.sheet.prev {
 }
 .pv-fix b {
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
 }
 .pv-fix svg {
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
 }
 .pv-fix del {
   color: #d92d20;
+  color: light-dark(#d92d20, color-mix(in srgb, #d92d20 18%, #e6e9ef));
   background: #fef3f2;
+  background: light-dark(#fef3f2, color-mix(in srgb, #fef3f2 12%, #161b26));
   text-decoration: line-through;
   padding: 0 2px;
   border-radius: 3px;
 }
 .pv-fix ins {
   color: #067647;
-  background: #fff;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
+  background: var(--surface);
   text-decoration: none;
   font-weight: 600;
   padding: 0 2px;
@@ -210,6 +219,7 @@ dialog.sheet.prev {
   font-size: 12.5px;
   color: var(--text-3);
   background: #f9fafb;
+  background: light-dark(#f9fafb, color-mix(in srgb, #f9fafb 12%, #161b26));
   border-bottom: 1px solid var(--border);
 }
 .pv-mail iframe {
@@ -218,6 +228,7 @@ dialog.sheet.prev {
   border: 0;
   display: block;
   background: #f3f4fb;
+  background: light-dark(#f3f4fb, color-mix(in srgb, #f3f4fb 12%, #161b26));
 }
 .pv-acts {
   display: flex;
@@ -225,7 +236,7 @@ dialog.sheet.prev {
   margin-top: 12px;
   position: sticky;
   bottom: -18px;
-  background: #fff;
+  background: var(--surface);
   padding: 10px 0 4px;
 }
 .pv-acts .btn {

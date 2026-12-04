@@ -1,0 +1,115 @@
+/* ============ light / dark theme ============
+   The page sets <html data-theme="light|dark"> (theme.js: Auto follows the time of day, or the person's own choice).
+   Tokens change here; hard-coded colours in the older files use light-dark(), which follows color-scheme. */
+:root {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f131b;
+  --surface: #171c26;
+  --border: #2a3140;
+  --divider: #232a37;
+  --divider-soft: #1d2330;
+  --input-border: #3a4354;
+  --text: #e8ebf1;
+  --text-2: #cbd1db;
+  --text-3: #aeb6c4;
+  --text-meta: #9aa3b2;
+  --icon-muted: #8c95a5;
+  --chevron: #6b7485;
+  --hover: #1f2531;
+  --row-hover: #1c222d;
+  --accent: #7ea5ff;
+  --accent-hover: #a3c0ff;
+  --accent-soft: #1c2742;
+  --danger: #ff8a80;
+  --danger-soft: #3a1d1d;
+  --warning: #f5b453;
+  --warning-soft: #362a14;
+  --ink: #e8ebf1;
+  --ink-fill: #2b3448;
+  --pr-critical: #ff8a80;
+  --pr-critical-bg: #3a1d1d;
+  --pr-high: #ffa26b;
+  --pr-high-bg: #3a2617;
+  --pr-medium: #f5b453;
+  --pr-medium-bg: #362a14;
+  --pr-low: #aeb6c4;
+  --pr-low-bg: #232a37;
+  --ok: #4ade80;
+  --ok-2: #14301f;
+  --hold: #f5b453;
+  --hold-2: #362a14;
+  --pink: #f472b6;
+  --pink-2: #3a1a2e;
+  --blue: #7ea5ff;
+  --blue-2: #1c2742;
+  --pa-blue: #1b2744;
+  --pa-blue-b: #2c3f6b;
+  --pa-lav: #241f3d;
+  --pa-lav-b: #3b3363;
+  --pa-peach: #33251a;
+  --pa-peach-b: #5a3f26;
+  --pa-mint: #15302a;
+  --pa-mint-b: #24503f;
+  --pa-rose: #371d22;
+  --pa-rose-b: #5b2f37;
+  --pa-sun: #332b16;
+  --pa-sun-b: #5a4a20;
+  --pa-sky: #15293a;
+  --pa-sky-b: #244a63;
+}
+:root[data-theme='dark'] img:not([src$='.svg']) {
+  filter: brightness(0.92);
+}
+/* the theme switch (account menu and the student menu) */
+.th-sw {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px;
+  gap: 2px;
+  background: var(--surface);
+}
+.th-sw button {
+  border: 0;
+  background: none;
+  border-radius: var(--radius-pill);
+  padding: 6px 12px;
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.th-sw button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+.th-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cn-thfoot {
+  margin: 24px 0 8px;
+  justify-content: center;
+}
+.cn-thfoot {
+  margin: 24px 0 8px;
+  justify-content: center;
+}
+/* the light washes and tiles of the older files, in the dark */
+:root[data-theme='dark'] body:not(.console) {
+  background: radial-gradient(900px 420px at 0 0, #16223a 0, transparent 70%), radial-gradient(700px 380px at 100% 0, #132a21 0, transparent 70%), var(--bg);
+  background-attachment: fixed;
+}
+:root[data-theme='dark'] .cn-pbm {
+  background: linear-gradient(135deg, #14302a, #173a2e);
+}
+:root[data-theme='dark'] .cn-pb.nv .cn-pbm {
+  background: linear-gradient(135deg, #3a1d1f, #44222a);
+}

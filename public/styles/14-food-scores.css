@@ -99,6 +99,7 @@
   background: var(--pa-rose);
   border: 1px solid var(--pa-rose-b);
   color: #912018;
+  color: light-dark(#912018, color-mix(in srgb, #912018 18%, #e6e9ef));
 }
 .fcomp {
   margin: 0;
@@ -155,6 +156,7 @@
   border: 1px solid var(--pa-lav-b);
   background: var(--pa-lav);
   color: #4a1fb8;
+  color: light-dark(#4a1fb8, color-mix(in srgb, #4a1fb8 18%, #e6e9ef));
   border-radius: 999px;
   padding: 4px 12px;
   font: inherit;
@@ -278,6 +280,7 @@
 }
 .mv-st b.hot {
   color: #d92d20;
+  color: light-dark(#d92d20, color-mix(in srgb, #d92d20 18%, #e6e9ef));
 }
 .mv-st b span {
   color: #e4e7ec;
@@ -303,6 +306,7 @@
 .kindsw.foodkind label:nth-child(2) .ks-ic {
   background: var(--pa-rose);
   color: #d92d20;
+  color: light-dark(#d92d20, color-mix(in srgb, #d92d20 18%, #e6e9ef));
 }
 .kindsw.foodkind + form.card {
   margin-top: 4px;

@@ -114,7 +114,7 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
   border: 3px solid var(--brand);
 }
 .stamps li.faint {
@@ -155,7 +155,7 @@
   bottom: 96px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--navy);
+  background: var(--ink-fill);
   color: #fff;
   padding: 11px 18px;
   border-radius: 14px;

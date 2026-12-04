@@ -236,6 +236,7 @@
   text-transform: none;
   letter-spacing: 0;
   background: #f9fafb;
+  background: light-dark(#f9fafb, color-mix(in srgb, #f9fafb 12%, #161b26));
   font-size: 12px;
   font-weight: 600;
   color: var(--text-3);
@@ -575,6 +576,7 @@
   .tab .cnt {
     margin: 0;
     background: #f2f4f7;
+    background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
     color: var(--text-3);
   }
   .tab.on .cnt {

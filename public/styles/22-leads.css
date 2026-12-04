@@ -31,6 +31,7 @@
 }
 .ld-k.hot {
   border-color: #fecdca;
+  border-color: light-dark(#fecdca, color-mix(in srgb, #fecdca 18%, #2a3140));
   background: var(--danger-soft);
 }
 .ld-k.hot b {
@@ -88,6 +89,7 @@
   font: 600 11.5px var(--mono);
   color: var(--text-meta);
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   border-radius: 6px;
   padding: 1px 6px;
   white-space: nowrap;
@@ -110,6 +112,7 @@
 .ld-msg {
   margin: 0;
   background: #f6f8fb;
+  background: light-dark(#f6f8fb, color-mix(in srgb, #f6f8fb 12%, #161b26));
   border-radius: 10px;
   padding: 8px 10px;
   font-size: 13.5px;
@@ -150,11 +153,14 @@
   border-radius: 99px;
   padding: 3px 10px;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-2);
 }
 .ld-st.s-new {
   background: #eff8ff;
+  background: light-dark(#eff8ff, color-mix(in srgb, #eff8ff 12%, #161b26));
   color: #175cd3;
+  color: light-dark(#175cd3, color-mix(in srgb, #175cd3 18%, #e6e9ef));
 }
 .ld-st.s-trying {
   background: var(--warning-soft);
@@ -162,11 +168,15 @@
 }
 .ld-st.s-callback {
   background: #f4f3ff;
+  background: light-dark(#f4f3ff, color-mix(in srgb, #f4f3ff 12%, #161b26));
   color: #5925dc;
+  color: light-dark(#5925dc, color-mix(in srgb, #5925dc 18%, #e6e9ef));
 }
 .ld-st.s-interested {
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
 }
 .ld-st.s-won {
   background: #067647;
@@ -174,6 +184,7 @@
 }
 .ld-st.s-lost {
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   color: var(--text-3);
 }
 .ld-st.s-invalid {
@@ -182,7 +193,9 @@
 }
 .ld-pool {
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
   background: #fffcf5;
+  background: light-dark(#fffcf5, color-mix(in srgb, #fffcf5 12%, #161b26));
 }
 .ld-poolh {
   display: flex;
@@ -326,6 +339,7 @@ dialog.ld-dlg {
 }
 .ld-first {
   background: #f6f8fb;
+  background: light-dark(#f6f8fb, color-mix(in srgb, #f6f8fb 12%, #161b26));
   border-radius: 10px;
   padding: 8px 12px;
   margin: 8px 0;
@@ -389,11 +403,13 @@ dialog.ld-dlg {
 .ld-ocb.o-won:has(input:checked) {
   border-color: #067647;
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
 }
 .ld-ocb.o-lost:has(input:checked),
 .ld-ocb.o-invalid:has(input:checked) {
   border-color: #98a2b3;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
 }
 .ld-quick {
   display: flex;
@@ -511,6 +527,7 @@ dialog.ld-dlg {
 .ld-hbr .t {
   height: 10px;
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   border-radius: 99px;
   overflow: hidden;
 }
@@ -550,7 +567,9 @@ dialog.ld-dlg {
 }
 .ld-off {
   border-color: #fedf89;
+  border-color: light-dark(#fedf89, color-mix(in srgb, #fedf89 18%, #2a3140));
   background: #fffcf5;
+  background: light-dark(#fffcf5, color-mix(in srgb, #fffcf5 12%, #161b26));
 }
 .ld-on {
   font-size: 14px !important;
@@ -575,11 +594,13 @@ dialog.ld-dlg {
 #ldbot code {
   font: 12px var(--mono);
   background: #f2f4f7;
+  background: light-dark(#f2f4f7, color-mix(in srgb, #f2f4f7 12%, #161b26));
   border-radius: 5px;
   padding: 1px 5px;
 }
 .ld-res {
   background: #ecfdf3;
+  background: light-dark(#ecfdf3, color-mix(in srgb, #ecfdf3 12%, #161b26));
   border: 1px solid #abefc6;
   border-radius: 12px;
   padding: 10px 12px;
@@ -677,7 +698,9 @@ dialog.ld-dlg {
 }
 .tagc.good button.tg-gd {
   color: #067647;
+  color: light-dark(#067647, color-mix(in srgb, #067647 18%, #e6e9ef));
   border-color: #abefc6;
+  border-color: light-dark(#abefc6, color-mix(in srgb, #abefc6 18%, #2a3140));
 }
 @media (max-width: 767px) {
   .fchart text {
