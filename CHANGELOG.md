@@ -1,0 +1,18 @@
+# Changelog
+
+What changed for the people using ONE Desk, newest first. Dates are when it went live.
+
+## Unreleased (on staging)
+
+- Code reorganised into `src/` (shared helpers, database, one folder per feature). Nothing changes for users.
+- Staging: a Demo Campus with a sign-in for every role, and a one-command refresh from live.
+
+## 2026-12-03
+
+- Canteen: an **Available / Unavailable** switch for each menu item (Menu, and Stock on the counter and kitchen). An
+  unavailable item stays on the menu, greyed, and cannot be ordered online or at the counter until switched back.
+- Staging site at https://staging.desk.smru.edu.in, with a cleaned copy of live data.
+- Canteen: online orders (pickup or delivery) are paid by UPI; cash is only at the counter.
+- Nightly backups to S3 and a weekly disk snapshot.
+- Security: admin-typed addresses can no longer reach the server's own network; iPhone photo conversion runs in a
+  separate worker with a time limit.

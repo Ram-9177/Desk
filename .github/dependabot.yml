@@ -1,0 +1,16 @@
+# Weekly pull requests for outdated npm packages and GitHub Actions. Each one runs the full tests before it can merge.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      dev-tools: # eslint, prettier and friends: one pull request a week
+        dependency-type: development
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
