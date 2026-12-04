@@ -1,0 +1,196 @@
+/* Reports: the campus in view (its row = the cards) and the totals row */
+.rtable tr.rep-me td {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.rtable tfoot tr.rep-tot td {
+  border-top: 2px solid var(--line, #ddd);
+  font-weight: 700;
+}
+/* Canteen time menus (Morning, Night …) */
+.cn-tm {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.cn-tm.off {
+  background: var(--soft, #f2f4f7);
+  color: var(--muted, #667085);
+}
+.cn-tms summary {
+  cursor: pointer;
+}
+.cn-tmrow {
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  margin-top: 10px;
+}
+.cn-tmitems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+.cn-tmnow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+/* a tab row wider than the screen: fade the side that has more tabs (set by fitTabs in app.js) */
+.tabs.tb-more:not(.tb-e),
+.sn-list.tb-more:not(.tb-e) {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+}
+.tabs.tb-more:not(.tb-s),
+.sn-list.tb-more:not(.tb-s) {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px);
+  mask-image: linear-gradient(to right, transparent, #000 40px);
+}
+.tabs.tb-more:not(.tb-s):not(.tb-e),
+.sn-list.tb-more:not(.tb-s):not(.tb-e) {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+}
+/* Audit: one change per row, in words */
+.au-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.au-row {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.au-row:first-child {
+  border-top: 0;
+}
+.au-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.au-s {
+  font-weight: 600;
+  color: var(--accent);
+}
+.au-m {
+  margin-top: 2px;
+}
+.au-d {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: var(--text, #111827);
+  overflow-wrap: anywhere;
+}
+.au-k {
+  color: var(--muted);
+}
+.au-none {
+  padding: 16px;
+}
+/* tablets: the ticket table needs ~900px; with the side menus a tablet has less, so it shows the ticket cards (as phones do) */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .tblbox:has(> .ttable) {
+    display: none;
+  }
+  .tblbox:has(> .ttable) ~ .tcards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    padding: 14px 16px 16px; /* the cards keep a gutter inside the My tickets card, in line with the tabs above */
+  }
+  .att .tblbox:has(> .ttable) ~ .tcards {
+    padding: 12px;
+  }
+  /* cards in one row share a height: the person and due time line up along the bottom */
+  .tcards .tc-r3 {
+    margin-top: auto;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  /* the person's name is never cut short: when the row is tight, the due time moves under it */
+  .tcards .tc-who {
+    flex: 1 0 auto;
+    max-width: 100%;
+  }
+  /* five status tiles share the width: tighter padding so a label such as In progress stays on one line and the numbers line up */
+  .stcard .stcell {
+    padding: 18px 14px;
+  }
+  .stcard .stl {
+    white-space: nowrap;
+    gap: 6px;
+  }
+}
+/* tablets: the campuses table is too wide for the space beside the menus: show each campus as a card (as on phones) */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .tn-tbl table,
+  .tn-tbl tbody {
+    display: block;
+  }
+  .tn-tbl tr:first-child {
+    display: none;
+  }
+  .tn-tbl tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 12px 14px;
+    margin: 0 0 10px;
+  }
+  .tn-tbl td {
+    display: block;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tn-tbl td:nth-child(2) {
+    font-weight: 600;
+  }
+  .tn-tbl td:nth-child(3),
+  .tn-tbl td:nth-child(6) {
+    flex-basis: 100%;
+  }
+  .tn-tbl td:nth-child(4)::before {
+    content: 'Reopen days: ';
+    color: var(--text-meta);
+  }
+  .tn-tbl td:nth-child(6) {
+    white-space: normal !important;
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .tn-tbl td:nth-child(6) .btn {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+}
+/* laptops: a section with many pages (Canteen) fits its page buttons in the top bar */
+@media (min-width: 768px) and (max-width: 1439px) {
+  body.console.sn .sn-i {
+    padding: 0 8px;
+    gap: 5px;
+  }
+}

@@ -24,7 +24,7 @@ export const kept = {
 };
 let stateFor = null;
 export async function canteenPage(main) {
-  document.body.classList.add('cn-page'); // canteen-only sizing (style.css); the shell resets body classes on the next page
+  document.body.classList.add('cn-page'); // canteen-only sizing (styles/25-canteen-devices.css); the shell resets body classes on the next page
   clearInterval(timer); // a poller from another campus or screen stops here
   const tid = localStorage.getItem('tid') || '';
   if (stateFor !== tid) {

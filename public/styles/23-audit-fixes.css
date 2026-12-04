@@ -1,0 +1,240 @@
+/* ---- fixes from the independent audit (screens) ---- */
+/* a long word without spaces (a file name, a code) wraps instead of pushing the page sideways */
+.stub,
+.stub h2,
+.tk-title h1,
+.tk-sub,
+.ntcard,
+.ngate,
+.evtext,
+.tm b,
+.trow .sub,
+.att-row b,
+.psub {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.tk-title {
+  min-width: 0;
+}
+.tk-title > div {
+  min-width: 0;
+}
+/* tablet widths: a little more room in the full header row (it already fades where it scrolls) */
+@media (min-width: 768px) and (max-width: 1040px) {
+  .top-in {
+    gap: 12px;
+    padding: 0 16px;
+  }
+  #tsw {
+    max-width: 150px;
+  }
+}
+/* finger-sized targets on phones */
+@media (max-width: 767px) {
+  #forgot.linkbtn {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+  .nb-h a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 4px;
+  }
+  .nbchips button {
+    min-height: 44px;
+    padding: 8px 15px;
+  }
+}
+/* empty rating stars can be seen before they are tapped */
+.stars span {
+  color: #98a2b3;
+}
+.stars label:hover ~ label span {
+  color: #98a2b3 !important;
+}
+/* a form that is being sent shows it */
+form[data-sending] button.primary,
+form[data-sending] button.dark,
+form[data-sending] button.danger {
+  opacity: 0.65;
+  cursor: progress;
+}
+/* canteen: "Also works as" ticks under a person's job, and the role switcher above the tabs */
+.cn-also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  border: 0;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.cn-also legend {
+  float: left;
+  margin-right: 6px;
+  padding: 0;
+}
+.cn-also .chk {
+  margin: 0;
+  font-size: 13px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cn-also[hidden],
+.cn-also [hidden] {
+  display: none;
+}
+.cn-rsum {
+  color: var(--brand);
+  font-weight: 600;
+}
+.cn-rsum:empty {
+  display: none;
+}
+.cn-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-width: 100%;
+}
+.cn-role {
+  flex: 1 1 auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-2, var(--muted));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cn-role:hover {
+  background: #f2f4f7;
+}
+.cn-role.on {
+  background: var(--brand);
+  color: #fff;
+}
+.cn-role:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .cn-role {
+    flex: 1 1 40%;
+  }
+}
+@media (max-width: 600px) {
+  .cn-invbtns {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .cn-invbtns .btn {
+    width: 100%;
+  }
+}
+/* inventory: Download window and the Upload stock preview */
+.iv-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.iv-dl > .btn {
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+.iv-dl > p {
+  margin: 0 0 4px;
+}
+.iv-dates {
+  margin: 2px 0;
+}
+.iv-dates label {
+  margin-top: 4px;
+}
+.iu-wrap {
+  max-height: 300px;
+  overflow: auto;
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.iu-tab {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.iu-tab th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  text-align: left;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.iu-tab td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--divider, #eef0f3);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.iu-tab td:first-child {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.iu-a {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg);
+  white-space: nowrap;
+}
+.iu-add .iu-a {
+  background: var(--brand-2);
+  color: var(--brand);
+}
+.iu-update .iu-a {
+  background: var(--hold-2);
+}
+.iu-refused .iu-a {
+  background: var(--warn-2);
+  color: var(--warn);
+}
+@media (max-width: 520px) {
+  .iu-tab thead {
+    display: none;
+  }
+  .iu-tab tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 8px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .iu-tab td {
+    padding: 0;
+    border: 0;
+  }
+  .iu-tab td:last-child {
+    grid-column: 1/-1;
+    color: var(--text-2);
+  }
+}

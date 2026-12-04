@@ -45,7 +45,7 @@ export async function canteenCard(slug, el) {
 }
 
 export async function studentCanteen(slug, view, id, q) {
-  document.body.className = 'cn-stu'; // canteen-only sizing for kiosks, desktops and phones (style.css)
+  document.body.className = 'cn-stu'; // canteen-only sizing for kiosks, desktops and phones (styles/25-canteen-devices.css)
   const { app, I, esc } = H,
     cartKey = 'canteen-cart:' + slug,
     devKey = 'canteen-dev:' + slug;

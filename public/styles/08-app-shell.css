@@ -1,0 +1,357 @@
+/* ============ App shell ============ */
+/* Desktop header */
+.top {
+  display: block;
+  padding: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.top-in {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 32px;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.brandlink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  flex: none;
+}
+.logo-tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.top nav {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+.top nav::-webkit-scrollbar {
+  display: none;
+}
+.top nav a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-nav);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.top nav a:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.top nav a.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.top-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  margin-left: auto;
+}
+.top select {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 34px 6px 12px;
+  border-radius: var(--radius-control);
+}
+.ibtn .ndot {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--notify-dot);
+  border: 2px solid var(--surface);
+  box-sizing: content-box;
+}
+.vdiv {
+  width: 1px;
+  height: 28px;
+  background: var(--border);
+}
+.melink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  border-radius: var(--radius-control);
+  padding: 2px;
+}
+.melink .who {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  text-align: left;
+}
+.melink .who b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.melink .who span {
+  font-size: 12px;
+  color: var(--text-meta);
+}
+.cwrap {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 24px 32px 96px;
+}
+/* Mobile app bar + bottom tab bar + More sheet */
+.bnav {
+  display: none;
+}
+.msheet-back {
+  display: none;
+}
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    min-height: 46px;
+    font-size: 16px;
+  }
+  .btn {
+    min-height: 48px;
+  }
+  .iconbtn,
+  .ibtn {
+    width: 44px;
+    height: 44px;
+  }
+  .top-in {
+    min-height: 56px;
+    padding: 0 6px 0 16px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .brandlink .logo-tile {
+    width: 30px;
+    height: 30px;
+  }
+  .top nav,
+  .top .who,
+  .top .vdiv,
+  .top .gear {
+    display: none;
+  }
+  .top-r {
+    gap: 0;
+  }
+  .top .ibtn {
+    border: 0;
+    background: none;
+  }
+  .top select {
+    min-height: 36px;
+    font-size: 13px;
+    padding: 4px 28px 4px 8px;
+    max-width: 104px;
+  }
+  .melink {
+    width: 44px;
+    height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+  .melink .av {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+  }
+  .cwrap {
+    padding: 16px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  .bnav {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 8px 4px calc(8px + env(safe-area-inset-bottom, 0px));
+    min-height: calc(60px + env(safe-area-inset-bottom, 0px));
+    justify-content: initial;
+  }
+  .bnav a,
+  .bnav button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 44px;
+    min-width: 0;
+    border: 0;
+    background: none;
+    padding: 0;
+    font: 500 11px var(--sans);
+    color: var(--text-meta);
+    cursor: pointer;
+    position: relative;
+  }
+  .bnav a.on,
+  .bnav button.on {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .bnav .newt {
+    width: 52px;
+    height: 44px;
+    border-radius: 14px;
+    background: var(--accent);
+    color: #fff;
+    margin: 0 auto;
+    box-shadow: none;
+  }
+  .bnav .ndot {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--notify-dot);
+    border: 2px solid var(--surface);
+  }
+  body.console .botbtn {
+    right: 16px;
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  body.console .botp {
+    bottom: calc(152px + env(safe-area-inset-bottom, 0px));
+  }
+  .botbtn {
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  #toast {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .msheet-back {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(16, 24, 40, 0.45);
+  }
+  .msheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 61;
+    background: var(--surface);
+    border-radius: 20px 20px 0 0;
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    max-height: 86vh;
+    overflow-y: auto;
+  }
+  .msheet .grab {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: #d0d5dd;
+    margin: 0 auto 8px;
+  }
+  .msheet-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  .msheet-h h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .msheet-x {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 0;
+    background: #f2f4f7;
+    color: var(--text-2);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .mrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--divider-soft);
+    background: none;
+    color: var(--text);
+    font: 500 15px var(--sans);
+    text-align: left;
+    padding: 0;
+    cursor: pointer;
+  }
+  .mrow:first-of-type {
+    border-top: 0;
+  }
+  .mrow .tile {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #f5f6f8;
+    color: var(--text-2);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .mrow span.l {
+    flex: 1;
+  }
+  .mrow .chv {
+    color: var(--chevron);
+  }
+}
+@media (min-width: 768px) {
+  .msheet,
+  .msheet-back {
+    display: none !important;
+  }
+}
+/* the floating install pill is gone: Install app lives in the profile menu and the More sheet */
+.istick {
+  display: none !important;
+}

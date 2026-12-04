@@ -1,0 +1,318 @@
+/* home: navy weekly-progress card, coloured stat tiles */
+.progress.week {
+  background: var(--brand);
+  color: #fff;
+  border-bottom: 4px solid var(--amber);
+  box-shadow: 0 10px 26px rgba(30, 75, 143, 0.25);
+}
+.progress.week .ring b {
+  color: #fff;
+}
+.progress.week b {
+  font-size: 16px;
+}
+.progress.week .soft {
+  color: rgba(255, 255, 255, 0.72);
+  margin-top: 2px;
+}
+.stat {
+  border-top: 3px solid var(--line);
+  transition:
+    transform 0.12s,
+    box-shadow 0.12s;
+}
+.stat:hover {
+  transform: translateY(-2px);
+}
+.stat.kc0 {
+  border-top-color: var(--brand);
+}
+.stat.kc1 {
+  border-top-color: var(--hold);
+}
+.stat.kc2 {
+  border-top-color: var(--ok);
+}
+.stat.kc4 {
+  border-top-color: var(--blue);
+}
+.stat.kc5 {
+  border-top-color: var(--warn);
+}
+.stat.on {
+  background: var(--brand-2);
+  border-color: var(--brand);
+}
+.stat.hot b {
+  color: var(--warn);
+}
+.ptsbadge {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--hold-2);
+  color: #b45309;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid #fbd9a5;
+}
+.empty .chip.big {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  margin: 0 auto 4px;
+}
+.empty p b {
+  color: var(--ink);
+  font-size: 15px;
+}
+@media (max-width: 560px) {
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .stats .stat:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+}
+.svcpick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.svcpick label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 500;
+  font-size: 13.5px;
+  margin: 0;
+}
+.svcpick input {
+  width: auto;
+  min-height: 0;
+}
+@media (max-width: 560px) {
+  .svcpick {
+    grid-template-columns: 1fr;
+  }
+}
+.req {
+  color: var(--warn);
+  font-weight: 700;
+}
+/* phones: grid and flex children may shrink below their content, so nothing pushes the page sideways */
+.two > *,
+.ws > *,
+.dash > *,
+.stats > *,
+.row > *,
+.tgrid > * {
+  min-width: 0;
+}
+.card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .card table,
+  #main > table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 560px) {
+  .wrap {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .card {
+    padding: 16px;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .tblwrap table {
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .top {
+    padding: 10px 12px;
+    gap: 4px;
+  }
+  .top select {
+    max-width: 120px;
+    padding: 4px 6px;
+    font-size: 13px;
+  }
+  .top .logo {
+    margin-right: 4px;
+    font-size: 14px;
+  }
+  .top .logo img {
+    height: 28px;
+  }
+  .bnav {
+    box-sizing: border-box;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+.rfil {
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+.rfil select {
+  flex: 0 1 200px;
+}
+.dfield {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0;
+  flex: 1 1 140px;
+}
+.dfield input {
+  min-height: 44px;
+}
+@media (max-width: 560px) {
+  /* the filter row takes the screen's width, not the width of its longest option (that widened the whole page) */
+  .rep-h > .rfil {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .rfil select {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  .rfil .btn {
+    flex: 1 1 100%;
+  }
+}
+.limitbox {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--hold-2);
+  color: #92400e;
+  border: 1px solid #fbd9a5;
+  border-left: 4px solid var(--amber);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.limitbox b {
+  display: block;
+  color: #7c2d12;
+  font-size: 14.5px;
+  margin-bottom: 2px;
+}
+.limitbox svg {
+  flex-shrink: 0;
+  color: var(--amber);
+  margin-top: 2px;
+}
+@media (max-width: 560px) {
+  .hrhead {
+    display: none;
+  }
+}
+.other-input {
+  margin-top: 8px;
+}
+/* first-visit card offering the step-by-step guide (landing page and staff home) */
+.guidecard {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 14px;
+  background: var(--card);
+  border: 2px solid var(--amber);
+  border-radius: 18px;
+  padding: 14px;
+  margin: 12px 0;
+  box-shadow: var(--shadow);
+}
+.guidecard .t {
+  flex: 1;
+  min-width: 0;
+}
+.guidecard b {
+  display: block;
+  font-size: 15px;
+}
+.guidecard .new {
+  display: inline-block;
+  background: var(--amber);
+  color: #1f1406;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  border-radius: 99px;
+  padding: 2px 9px;
+  margin-bottom: 4px;
+}
+.guidecard .gact {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+.guidecard .gact .btn {
+  flex: 1;
+  margin: 0;
+}
+/* same-day duplicate reports */
+.knownissue {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  text-align: left;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--hold-2);
+  color: var(--hold);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.knownissue svg {
+  flex: none;
+  margin-top: 1px;
+}
+.card.mine {
+  background: var(--brand-2);
+  border-color: transparent;
+}
+.mine p {
+  margin: 6px 0 0;
+}
+.p-many {
+  background: var(--hold-2);
+  color: var(--hold);
+  font-weight: 700;
+}
+.rqrow {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.rqrow:first-of-type {
+  border-top: 0;
+}

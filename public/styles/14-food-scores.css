@@ -1,0 +1,366 @@
+/* Food scores: overall feedback, each meal apart, and complaints apart */
+.fsec-h {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 22px 0 8px;
+}
+.fsec-h h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.fsplit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.fsplit .card {
+  margin: 0;
+}
+.fov {
+  background: var(--pa-blue);
+  border-color: var(--pa-blue-b);
+}
+.fmeal {
+  border-top: 4px solid var(--mc);
+}
+.fm-h {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.fm-avg {
+  display: block;
+  font-size: 28px;
+  font-weight: 600;
+  margin: 6px 0 8px;
+  letter-spacing: -0.02em;
+}
+.fm-avg.hot {
+  color: var(--danger);
+}
+.fov-n {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-3);
+  margin-bottom: 8px;
+}
+.fov-n b {
+  color: var(--text);
+  font-size: 15px;
+}
+.sdist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sdist > div {
+  display: grid;
+  grid-template-columns: 28px 1fr 34px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.sdist i {
+  display: block;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(16, 24, 40, 0.07);
+  overflow: hidden;
+}
+.sdist i b {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+.sdist em {
+  font-style: normal;
+  text-align: right;
+}
+.fm-tags {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ftip {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--pa-rose);
+  border: 1px solid var(--pa-rose-b);
+  color: #912018;
+}
+.fcomp {
+  margin: 0;
+}
+.fc-n {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fc-n > div {
+  display: flex;
+  flex-direction: column;
+}
+.fc-n b {
+  font-size: 26px;
+  font-weight: 600;
+}
+.fc-n b.hot {
+  color: var(--danger);
+}
+.fc-n span {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.fc-n .btn {
+  margin-left: auto;
+}
+.fcomp .two {
+  margin-top: 14px;
+  gap: 20px;
+}
+@media (max-width: 767px) {
+  .fc-n {
+    gap: 16px;
+  }
+  .fc-n .btn {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+/* Food scores: keywords from written reviews */
+.fkw {
+  margin-top: 12px;
+}
+.kwcloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 10px;
+}
+.kw {
+  border: 1px solid var(--pa-lav-b);
+  background: var(--pa-lav);
+  color: #4a1fb8;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: var(--w, 14px);
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.4;
+}
+.kw span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-3);
+  margin-left: 2px;
+}
+.kw:hover {
+  filter: brightness(0.97);
+}
+.kw.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.kw.on span {
+  color: #dbe4ff;
+}
+.kwex {
+  margin-top: 12px;
+}
+.kwex .brow {
+  padding: 8px 0;
+  border-top: 1px solid var(--divider);
+}
+.fm-kw {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+/* Food scores: one meal's page */
+.fmeal[data-meal] {
+  cursor: pointer;
+  transition:
+    box-shadow 0.15s,
+    transform 0.1s;
+}
+.fmeal[data-meal]:hover {
+  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.08);
+}
+.fmeal[data-meal]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.fm-more {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--divider);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.mv-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 10px;
+  font-weight: 600;
+}
+.mv-h {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--mc);
+}
+.mv-h h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.mv-sum {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1.6fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+.mv-sum .card {
+  margin: 0;
+}
+.mv-list {
+  margin-top: 12px;
+}
+.mv-f {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mv-f .chk {
+  margin: 0;
+  font-weight: 400;
+}
+.mv-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--divider);
+}
+.mv-st {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mv-st b {
+  color: #f79009;
+  letter-spacing: 1px;
+}
+.mv-st b.hot {
+  color: #d92d20;
+}
+.mv-st b span {
+  color: #e4e7ec;
+}
+.mv-c {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--text);
+}
+@media (max-width: 860px) {
+  .mv-sum {
+    grid-template-columns: 1fr;
+  }
+}
+.kindsw[hidden] {
+  display: none;
+}
+/* Food: feedback card first (yellow star), complaint second (red) */
+.kindsw.foodkind label:nth-child(1) .ks-ic {
+  background: var(--pa-sun);
+  color: #dc6803;
+}
+.kindsw.foodkind label:nth-child(2) .ks-ic {
+  background: var(--pa-rose);
+  color: #d92d20;
+}
+.kindsw.foodkind + form.card {
+  margin-top: 4px;
+}
+/* Food settings: feedback tag editor */
+.tagedit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  min-height: 56px;
+}
+.tagc {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--input-border);
+}
+.tagc b {
+  font-weight: 500;
+  padding: 4px 4px;
+}
+.tagc button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--icon-muted);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+}
+.tagc button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.tagc .tg-x:hover {
+  background: var(--pa-rose);
+  color: var(--danger);
+}
+.tagadd {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tagadd input {
+  flex: 1;
+  margin: 0;
+}
+.tagadd .btn {
+  flex: none;
+}

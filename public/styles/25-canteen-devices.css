@@ -1,0 +1,603 @@
+/* ---------- Canteen: kiosks, desktops, tablets and phones ---------- */
+/* touch screens (kiosks, tablets, phones): every canteen tap target at least 44px */
+@media (pointer: coarse) {
+  body.cn-stu .cn-step button {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  body.cn-stu .cn-add {
+    min-height: 44px;
+    padding: 8px 18px;
+  }
+  body.cn-stu .btn,
+  body.cn-stu .tab,
+  body.cn-stu .iconbtn {
+    min-height: 44px;
+  }
+  body.cn-stu .corner-btn,
+  .corner-btn {
+    min-height: 44px;
+  }
+  body.cn-page #main .btn,
+  body.cn-page #main .tab,
+  body.cn-page #main select {
+    min-height: 44px;
+  }
+  body.cn-page #main .cn-step button {
+    width: 44px;
+    height: 44px;
+  }
+  body.cn-page #main input[type='checkbox']:not(.tgl),
+  body.cn-stu input[type='checkbox']:not(.tgl) {
+    width: 22px;
+    height: 22px;
+  }
+  body.cn-page #main label.chk {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: flex-start;
+    padding-block: 11px;
+    line-height: 22px;
+    gap: 8px;
+    padding-inline: 6px;
+    cursor: pointer;
+  }
+  body.cn-page #main label.chk > input {
+    margin-top: 0;
+  }
+}
+/* student menu: a wider page with two columns of dishes on desktops and kiosks */
+@media (min-width: 900px) {
+  body.cn-stu .wrap.cn-wrap {
+    max-width: 980px;
+  }
+  body.cn-stu .cn-bar .btn {
+    max-width: 948px;
+  }
+  body.cn-stu .cn-cat .cn-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 28px;
+  }
+  body.cn-stu .cn-cat .cn-list .cn-item:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
+}
+@media (min-width: 1500px) {
+  body.cn-stu .wrap.cn-wrap {
+    max-width: 1200px;
+  }
+  body.cn-stu .cn-bar .btn {
+    max-width: 1168px;
+  }
+}
+/* touch kiosks (a big touch screen): larger type and rows, readable from standing distance */
+@media (pointer: coarse) and (min-width: 1000px) {
+  body.cn-stu {
+    font-size: 17px;
+  }
+  body.cn-stu .cn-item {
+    padding: 16px 0;
+  }
+  body.cn-stu .cn-cat h2 {
+    font-size: 20px;
+  }
+  body.cn-stu .cn-step button {
+    width: 52px;
+    height: 52px;
+    font-size: 22px;
+  }
+  body.cn-stu .cn-add {
+    min-height: 52px;
+    padding: 10px 22px;
+    font-size: 16px;
+  }
+  body.cn-stu .cn-bar .btn {
+    min-height: 60px;
+    font-size: 18px;
+  }
+  body.cn-stu .cn-search input {
+    min-height: 52px;
+    font-size: 17px;
+  }
+  body.cn-page #main .btn {
+    min-height: 48px;
+  }
+}
+/* staff counter, orders and kitchen use the full width of wide screens and landscape kiosks */
+@media (min-width: 1600px) {
+  body.cn-page .cwrap {
+    max-width: 1840px;
+  }
+  body.cn-page .cn-pos3 {
+    grid-template-columns: 230px minmax(0, 1fr) 420px;
+  }
+}
+/* student menu: filters and categories are chips at every width (touch kiosks read them as buttons, not underlined tabs) */
+body.cn-stu .cn-filters .tab,
+body.cn-stu .cn-cats .tab {
+  position: relative;
+  min-height: 44px;
+  padding: 0 16px;
+  margin: 0;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+  background: none;
+  z-index: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+body.cn-stu .cn-filters .tab::before,
+body.cn-stu .cn-cats .tab::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  bottom: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: -1;
+}
+body.cn-stu .cn-filters .tab.on,
+body.cn-stu .cn-cats .tab.on {
+  color: #fff;
+  font-weight: 600;
+}
+body.cn-stu .cn-filters .tab.on::before,
+body.cn-stu .cn-cats .tab.on::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+body.cn-stu .cn-cats {
+  border-bottom: 0;
+  gap: 8px;
+}
+@media (pointer: coarse) and (min-width: 1000px) {
+  body.cn-stu .cn-filters .tab,
+  body.cn-stu .cn-cats .tab {
+    min-height: 54px;
+    padding: 0 20px;
+    font-size: 16px;
+  }
+}
+/* canteen print stations, store stock in the kitchen, recipes */
+.cn-strow {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 8px;
+}
+.cn-stbtn {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 6px 12px;
+}
+.cn-stbtn.on {
+  background: #dcfce7;
+  color: #14532d;
+  border-color: #86efac;
+}
+.cn-stbtn.bad {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+.cn-strole {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+.cn-strole label.chk {
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.cn-strole label.chk > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cn-strole label.chk:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-2);
+}
+.cn-stsetup {
+  margin: 8px 0;
+  padding: 12px 14px;
+}
+.cn-stsetup ol {
+  margin: 6px 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cn-stsetup code {
+  word-break: break-all;
+  font-size: 12px;
+}
+.cn-low {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 14px;
+}
+.cn-lowi {
+  background: #fff;
+  border: 1px solid #fcd34d;
+  border-radius: 99px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+.cn-lowi.out {
+  border-color: #fca5a5;
+  color: #991b1b;
+  font-weight: 600;
+}
+.cn-recl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 78px 40px;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+.cn-recl select,
+.cn-recl input {
+  min-width: 0;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  .cn-recl {
+    grid-template-columns: minmax(0, 1fr) 76px 64px 40px;
+  }
+}
+@media (pointer: coarse) {
+  body.cn-page .cn-stbtn {
+    min-height: 44px;
+  }
+}
+@media (min-width: 768px) and (pointer: coarse) {
+  .sn-i {
+    min-height: 44px;
+  }
+  .snrail a:not(.snrail-logo) {
+    min-height: 48px;
+    justify-content: center;
+  }
+}
+.cn-oc .fact {
+  flex-wrap: wrap;
+}
+.cn-oc .fact .btn {
+  flex: 1 1 auto;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+/* canteen order board: small cards; the whole order opens in a pop-up */
+.cn-om {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  border-left: 4px solid var(--border);
+  transition:
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.cn-om:hover {
+  box-shadow: 0 4px 14px rgba(16, 24, 40, 0.08);
+  transform: translateY(-1px);
+}
+.cn-om:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cn-om.s-placed {
+  border-left-color: #f59e0b;
+}
+.cn-om.s-accepted {
+  border-left-color: var(--brand);
+}
+.cn-om.s-ready {
+  border-left-color: #16a34a;
+}
+.cn-om.s-out {
+  border-left-color: #7c3aed;
+}
+.cn-om.late {
+  box-shadow: inset 0 0 0 1px #fca5a5;
+}
+.cn-om .cn-tk {
+  font-size: 14px;
+  padding: 4px 8px;
+}
+.cn-omn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cn-omn b {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cn-omn small {
+  font-size: 12px;
+  color: var(--text-meta);
+  overflow-wrap: anywhere; /* time · day · items: wraps in a narrow board column instead of cutting to "1 it…" */
+}
+.cn-om .cn-amt {
+  font-size: 15px;
+}
+.cn-omb {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cn-omb .cn-b {
+  font-size: 11px;
+  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+dialog.cn-odlg {
+  max-width: 520px;
+  padding: 10px;
+  max-height: 92vh;
+  overflow: auto;
+}
+dialog.cn-odlg .cn-oc {
+  margin: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  box-shadow: none;
+  padding: 12px 14px;
+}
+.cn-odx {
+  position: sticky;
+  top: 0;
+  float: right;
+  z-index: 2;
+  margin: 4px 4px -40px 0;
+  background: var(--card);
+}
+@media (pointer: coarse) {
+  .cn-om {
+    min-height: 56px;
+  }
+}
+dialog.cn-odlg .cn-oh {
+  padding-right: 46px;
+}
+/* student UPI: a button per payment app, back-from-the-app help, UTR paste */
+.cn-upiapps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0;
+}
+.cn-upiapps .btn {
+  min-height: 48px;
+  justify-content: center;
+}
+.cn-upiapps .btn:first-child {
+  grid-column: 1/-1;
+}
+.cn-upiback {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  margin: 10px 0 4px;
+  border-radius: 12px;
+  background: #dcfce7;
+  color: #14532d;
+  font-size: 14px;
+}
+.cn-upiback svg {
+  flex: none;
+  margin-top: 2px;
+}
+#cnutrf.back input {
+  border-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
+}
+.cn-utrrow {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.cn-utrrow input {
+  flex: 1;
+  min-width: 0;
+}
+.cn-utrrow .btn {
+  flex: none;
+  min-height: 44px;
+}
+.cn-upiapps {
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+}
+#cnutrf .cn-utrrow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex-direction: initial;
+}
+#cnutrf .cn-utrrow input {
+  grid-column: 1/-1;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+}
+#cnutrf .cn-utrrow .btn {
+  width: 100%;
+  margin: 0;
+}
+#cnutrf .cn-utrrow:not(:has(#cnutrp)) .btn {
+  grid-column: 1/-1;
+}
+.cn-upiapps .btn {
+  white-space: nowrap;
+  padding-inline: 8px;
+}
+.cn-pay > b svg {
+  color: #d97706;
+}
+.cn-pay.ok > b svg {
+  color: #16a34a;
+}
+dialog.cn-odlg .cn-oc {
+  border-left: 0;
+}
+.cn-upiapps {
+  display: flex;
+  flex-wrap: wrap;
+}
+.cn-upiapps .btn {
+  flex: 1 1 0;
+}
+.cn-upiapps .btn:first-child {
+  flex-basis: 100%;
+}
+
+/* canteen: the student's feedback on a collected order (stars per item), clear filters / clear cart */
+.cn-rate {
+  margin: 14px 0;
+}
+.cn-rate > b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.cn-rate.done > b {
+  color: var(--ok, #067647);
+}
+.cn-rit {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cn-rit:last-of-type {
+  border-bottom: 0;
+}
+.cn-rit .cn-in {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cn-stars {
+  display: flex;
+  gap: 2px;
+  margin: 6px 0;
+}
+.cn-stars button {
+  font-size: 30px;
+  line-height: 1;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: #d0d5dd;
+  cursor: pointer;
+  min-height: 44px;
+  min-width: 40px;
+  transition:
+    color 0.1s,
+    transform 0.1s;
+}
+.cn-stars button.on {
+  color: #f5a524;
+}
+.cn-stars button:active {
+  transform: scale(1.15);
+}
+.cn-stars button:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 6px;
+}
+.cn-stars.ro {
+  display: inline-flex;
+  margin: 0;
+  color: #f5a524;
+  font-size: 16px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.cn-stars.ro i {
+  font-style: normal;
+  color: #d0d5dd;
+}
+.cn-ratehint {
+  display: block;
+  color: #b54708;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.cn-fclear {
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+.cn-cartacts {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding-top: 10px;
+}
+.cn-cartacts .btn {
+  flex: 1;
+}
+.cn-fb-c {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+.cn-fb-c:last-child {
+  border-bottom: 0;
+}
+.campb {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft, #eef2ff);
+  color: var(--accent, #2f55d4);
+  font: 700 11px var(--sans);
+  vertical-align: middle;
+  letter-spacing: 0.3px;
+}
+.mt-camps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}

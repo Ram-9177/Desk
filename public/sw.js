@@ -1,7 +1,7 @@
 // ONE Desk service worker: makes the app installable and lets the screens open without a connection.
 // Network first, so a new deploy shows up on the next load; the cache is only the offline fallback.
 // API calls (tickets, sign-in, files) always go to the server and are never cached.
-const CACHE = 'onedesk-v99';
+const CACHE = 'onedesk-v100';
 const SHELL = [
   './',
   'index.html',
@@ -44,7 +44,33 @@ const SHELL = [
   'canteen/tabs/setup.js',
   'canteen/time-menus.js',
   'leads.js',
-  'style.css',
+  'styles/01-base.css',
+  'styles/02-public.css',
+  'styles/03-shell.css',
+  'styles/04-tickets.css',
+  'styles/05-home.css',
+  'styles/06-bot-food.css',
+  'styles/07-components.css',
+  'styles/08-app-shell.css',
+  'styles/09-dashboard.css',
+  'styles/10-ticket-detail.css',
+  'styles/11-ui-pass.css',
+  'styles/12-suggestions.css',
+  'styles/13-accents.css',
+  'styles/14-food-scores.css',
+  'styles/15-fair-score.css',
+  'styles/16-notices.css',
+  'styles/17-canteen.css',
+  'styles/18-canteen-counter.css',
+  'styles/19-canteen-setup.css',
+  'styles/20-mail.css',
+  'styles/21-admin-features.css',
+  'styles/22-leads.css',
+  'styles/23-audit-fixes.css',
+  'styles/24-desktop-nav.css',
+  'styles/25-canteen-devices.css',
+  'styles/26-tenants.css',
+  'styles/27-reports-menus-audit.css',
   'logo.png',
   'logo-mark.png',
   'favicon.png',
