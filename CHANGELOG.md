@@ -4,7 +4,9 @@ What changed for the people using ONE Desk, newest first. Dates are when it went
 
 ## Unreleased (on staging)
 
-- Code reorganised into `src/` (shared helpers, database, one folder per feature). Nothing changes for users.
+- Code reorganised so no file holds a whole feature: the server (`src/core`, `src/desk`, `src/admin`, one folder per
+  feature with a file per area), the browser app (`public/ui`, `public/screens`, `public/canteen`, `public/mail`), the
+  styles (`public/styles`, 27 files) and the tests (`test/e2e`, 34 parts). Nothing changes for users; every test passes.
 - Staging: a Demo Campus with a sign-in for every role, and a one-command refresh from live.
 
 ## 2026-12-03

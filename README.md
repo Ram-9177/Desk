@@ -34,20 +34,35 @@ src/
     mailer.js               email out through the Power Automate flow; templates; delivery log
     polish.js, typos.json   tidies public replies (prepared corrections only, nothing leaves the server)
     merge.js                same-day duplicate reports;  sla.js  working hours and due times;  chart.js  report charts
-  modules/                each feature: its own tables and routes, wired from src/server.js with one call
-    canteen/                menu, student orders, counter (POS), kitchen (KOT), stock, printers, reports
-    mail/                   the shared-mailbox desk (mail.js) and its pure rules (mail-logic.js)
-    leads/                  WhatsApp-bot enquiries for tele-callers
-    food/                   mess feedback and complaints
-public/                   the browser app: plain JavaScript modules, no build step (app.js, canteen.js, mail.js, leads.js, shared.js, style.css)
+  modules/                each feature, wired from src/server.js with one call. Every feature folder has the same shape:
+                          <name>.js (entry: registers the parts in order), core.js (its tables and rules), ctx.js (the
+                          app's routers and helpers, handed in once), then one file per area of routes
+    canteen/                receipts, access, kit, student, setup, menu, menu-upload, day, orders, counter, printers,
+                            kitchen, inventory (+ categories, sheets, upload), reports
+    mail/                   the shared-mailbox desk: graph, access, sla, ai-call, ai-spend, ingest, send, jobs, threads,
+                            settings, hr, attachments, backup, apps, onedrive …; its pure rules in mail-logic.js
+    leads/                  WhatsApp-bot enquiries for tele-callers: access, intake-link, setup, lists, reports
+    food/                   mess feedback and complaints: student, kitchen, scheduled
+public/                   the browser app: plain JavaScript modules, no build step
+  app.js                  start file: loads the parts below in order, then starts the router
+  ui/                     base.js (esc, toast, the page), components.js (pills, dialogs, forms), nav.js (rail, tabs)
+  screens/                one file per desk screen: queue (Home), workspace (a ticket), services, users, reports, tenants,
+                          sla, email, kitchen, notices, bot, public pages, food …
+  router.js               which screen a #/ address opens
+  canteen.js, canteen/    canteen screens: core, print, student, staff (the desk page) and tabs/ (one file per desk tab)
+  mail.js, mail/          mail desk screens (loaded only for people with a mail role)
+  leads.js, shared.js     leads screens; rules shared with the server (features, statuses, meals, emoji)
+  styles/                 the CSS, one file per area, numbered in load order (index.html links them in that order)
 test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
+  e2e.mjs, e2e/           npm test: core.mjs (database, server, harness), then the numbered parts, run in order
 tools/                    add-super-admin.js, print-agent.mjs (canteen printers), demo-seed.mjs (staging), build-typos.mjs, formatting
 deploy/                   server set-up, nginx (live and staging), backups, staging refresh
 provision/, samples/      campus data applied on start; the sample canteen menu
 docs/                     longer write-ups (mail desk)
 ```
 
-A new feature goes in `src/modules/<name>/` with its own tables and routes, and its screens in `public/<name>.js`. Shared code that has no routes goes in `src/lib/`.
+A new feature goes in `src/modules/<name>/` (same shape as the others) and its screens in `public/<name>.js` (or a
+folder of the same name). Shared code that has no routes goes in `src/lib/`. See CONTRIBUTING.md for where a change goes.
 
 ## Run locally
 

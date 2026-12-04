@@ -2,12 +2,21 @@
 
 ## Where code goes
 
-See **Code layout** in the README. In short: a feature lives in `src/modules/<name>/` (its tables and routes) and
-`public/<name>.js` (its screens); shared helpers without routes go in `src/lib/`; the database schema is in `src/db.js`
-(or the feature's own file for its own tables). Service-desk routes go in the matching file of `src/desk/` or
-`src/admin/`; a helper several of those files use goes in `src/desk/ticket-kit.js` or `src/core/`. A file may import only
-from files that `src/server.js` loads before it (the load order is the route order), so a new file is added to that list
-in the right place.
+See **Code layout** in the README. In short:
+
+- **Service desk routes**: the matching file of `src/desk/` or `src/admin/`. A helper several of them use goes in
+  `src/desk/ticket-kit.js` or `src/core/`. A file may import only from files that `src/server.js` loads before it (the
+  load order is the route order), so a new file is added to that list in the right place.
+- **A feature** (canteen, mail, leads, food): `src/modules/<name>/`. Tables and rules in `core.js`; routes in the file
+  for their area, inside `register()` (or `steps()`), which `<name>.js` calls in order. What the app hands in (routers,
+  `wrap`, `bad` …) is imported from `ctx.js`. A value one area changes and another reads gets a setter beside it, as
+  ES modules cannot assign another file's variable.
+- **Screens**: `public/screens/` (desk), `public/canteen/` and `public/canteen/tabs/`, `public/mail/`. Shared UI in
+  `public/ui/`. A screen file calls other files only from inside functions, never while it loads.
+- **Styles**: the `public/styles/` file for that area. Later files refine earlier ones; a new file needs a number and a
+  `<link>` in `index.html` (and a line in `sw.js`).
+- **Tests**: the `test/e2e/` part for that area; it exports `steps()`. Something a later part needs is exported.
+- Shared helpers without routes go in `src/lib/`; the main schema is in `src/db.js`.
 
 ## How a change reaches live
 
