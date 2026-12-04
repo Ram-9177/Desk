@@ -16,10 +16,10 @@
 // missing or cannot load still starts (only Claude calls then fail, and the next AI provider is tried)
 let anthropicSdk;
 export const Anthropic = async () => (anthropicSdk ??= (await import('@anthropic-ai/sdk')).default);
- // the desk's own spelling check (on this server, no AI, no cost)
- // the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
- // addresses typed into settings never reach this server or its network
- // the desk's own switches: Tenants → Features (per campus) and People → Features (per campus admin)
+// the desk's own spelling check (on this server, no AI, no cost)
+// the desk's own file check (photos and PDFs), used when attachments go with a forwarded mail
+// addresses typed into settings never reach this server or its network
+// the desk's own switches: Tenants → Features (per campus) and People → Features (per campus admin)
 
 // a campus has the Mail desk on (Tenants → Features), for queries joining that campus as "n"
 export const MAIL_ON = `coalesce(n.features_on, '[]')::jsonb @> '["mail"]'::jsonb AND NOT coalesce(n.features_off, '[]')::jsonb @> '["mail"]'::jsonb`;
