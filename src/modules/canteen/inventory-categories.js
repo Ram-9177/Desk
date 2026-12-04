@@ -1,9 +1,10 @@
 import { all, now, one, run, tx, uid } from '../../db.js';
-import { addDays, again, dayOf, str, syncSoldOut } from './core.js';
+import { again, dayOf, str, syncSoldOut } from './core.js';
 import { HttpErr, S, bad, notFound, wrap } from './ctx.js';
 import { needCan } from './access.js';
 import { invCat, invFields, invRow, num } from './inventory.js';
 import { INV } from './kit.js';
+import { rangeOf } from './reports.js';
 
 // Runs once at start, in order with the other canteen files (see canteen.js).
 export function register() {
@@ -214,8 +215,7 @@ export function register() {
     wrap(async req => {
       const a = await needCan(req, 'inv_reports', 'reports'),
         today = dayOf(a.tenant.timezone),
-        back = { day: 0, week: 6, month: 29 }[req.query.range] ?? 6;
-      const from = addDays(today, -back),
+        { from, to } = rangeOf(req.query, today), // the same periods as the sales report
         tz = a.tenant.timezone || 'Asia/Kolkata';
       const moves = (
         await all(
@@ -223,7 +223,10 @@ export function register() {
           req.tenantId,
           new Date(Date.parse(from + 'T00:00:00Z') - 86400e3).toISOString(),
         )
-      ).filter(m => dayOf(tz, new Date(m.created_at)) >= from);
+      ).filter(m => {
+        const d = dayOf(tz, new Date(m.created_at));
+        return d >= from && d <= to;
+      });
       const by = {};
       for (const m of moves) {
         const e = (by[m.item_id] ||= {

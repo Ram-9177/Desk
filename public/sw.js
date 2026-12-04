@@ -30,6 +30,7 @@ const SHELL = [
   'shared.js',
   'install.js',
   'canteen.js',
+  'canteen/charts.js',
   'canteen/core.js',
   'canteen/filters.js',
   'canteen/print.js',

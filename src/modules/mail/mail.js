@@ -18,6 +18,8 @@ import * as backup from './backup.js';
 import * as apps from './apps.js';
 import * as onedrive from './onedrive.js';
 import * as start from './start.js';
+import { aiRun } from './ai-spend.js';
+import { setAiAsk } from '../../lib/ai-hook.js';
 
 export async function mail(d) {
   setCtx(d);
@@ -37,4 +39,6 @@ export async function mail(d) {
   await apps.register();
   await onedrive.register();
   await start.register();
+  // the AI providers set up here also serve the other desks (the canteen's AI sales summary); spend counts in the same budget
+  setAiAsk((purpose, system, user, maxTokens, parse) => aiRun(null, purpose, system, user, maxTokens, parse));
 }

@@ -18,7 +18,8 @@
     "format": "node tools/format-changed.mjs --write",
     "test:campuses": "node --no-warnings test/campuses.mjs",
     "test:print": "node --no-warnings test/canteen-print.mjs",
-    "test:net": "node --no-warnings test/netguard.mjs"
+    "test:net": "node --no-warnings test/netguard.mjs",
+    "test:insights": "node --no-warnings test/insights.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",

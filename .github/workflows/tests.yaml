@@ -53,6 +53,8 @@ jobs:
 
       - name: Outbound address guard
         run: npm run test:net
+      - name: Canteen insights
+        run: npm run test:insights
 
       - name: End-to-end tests
         run: npm test

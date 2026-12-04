@@ -699,9 +699,12 @@ export async function uiSmoke(tok, id) {
     await api('/canteen/deals', { token: tok.pavan, method: 'DELETE' });
     await visit('canteen desk again', '/c/canteen', tok.pavan, '[data-t=report]');
     check(
-      'canteen reports show the charts',
+      'canteen reports show the dashboard: KPIs, trend, donuts, bars, and the item-wise table',
       await js(`document.querySelector('[data-t=report]').click(); for (let i = 0; i < 30 && !document.querySelector('.cn-donut'); i++) await new Promise(r => setTimeout(r, 200));
-      const ok = document.querySelectorAll('.cn-donut svg').length >= 4 && document.querySelectorAll('.cn-chart .cn-hb').length >= 1 && !!document.querySelector('.cn-bars em'); document.querySelector('[data-t=orders]').click(); return ok`),
+      const ok = document.querySelectorAll('.cn-donut svg').length >= 3 && document.querySelectorAll('.cn-chart .cn-hb').length >= 1 && !!document.querySelector('.cn-bars em') && !!document.querySelector('.cn-line path.l') && document.querySelectorAll('.cn-kpi').length === 6;
+      document.querySelector('[data-view=items]').click(); for (let i = 0; i < 30 && !document.querySelector('#ritb tr'); i++) await new Promise(r => setTimeout(r, 200));
+      const rows = document.querySelectorAll('#ritb tr').length; document.querySelector('[data-view=overview]').click(); await new Promise(r => setTimeout(r, 600));
+      document.querySelector('[data-t=orders]').click(); return ok && rows >= 1`),
     );
     await js(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('tok', ${JSON.stringify(tok.kavya)});`);
     await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/canteen` });

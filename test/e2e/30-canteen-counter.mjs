@@ -153,6 +153,70 @@ export async function steps() {
       xrc.reprints >= 1,
     JSON.stringify(xrc.staff),
   );
+  // sales reports: item-wise, category-wise, dine-in / takeaway, best and least sellers, weeks and months, the period before
+  {
+    const done = await q("SELECT * FROM canteen_orders WHERE status='collected' AND day>=? AND day<=?", xrc.from, xrc.to),
+      qty = done.reduce((s, o) => s + JSON.parse(o.items).reduce((y, it) => y + it.qty, 0), 0);
+    check('reports: items sold adds up every collected item', xrc.items_sold === qty, `${xrc.items_sold} vs ${qty}`);
+    check(
+      '…item-wise rows add up to the sales, with each one’s share, average price and order count',
+      xrc.items_all.reduce((s, e) => s + e.paise, 0) === done.reduce((s, o) => s + JSON.parse(o.items).reduce((y, it) => y + it.qty * it.price_paise, 0), 0) &&
+        xrc.items_all.every(e => e.avg_paise === Math.round(e.paise / e.qty) && e.orders >= 1 && e.share >= 0) &&
+        Math.abs(xrc.items_all.reduce((s, e) => s + e.share, 0) - 100) < 1,
+      JSON.stringify(xrc.items_all),
+    );
+    check(
+      '…category-wise rows: quantity, share, how many items and the best one',
+      xrc.categories.every(c => c.items >= 1 && c.best && c.share >= 0) && xrc.categories.reduce((s, c) => s + c.qty, 0) === qty,
+      JSON.stringify(xrc.categories),
+    );
+    const sv = Object.fromEntries(xrc.services.map(x => [x.service, x]));
+    check(
+      '…dine-in, takeaway, pickup and delivery split every collected order',
+      xrc.services.reduce((s, x) => s + x.orders, 0) === xrc.collected &&
+        sv.dine_in.orders === done.filter(o => o.service === 'dine_in').length &&
+        sv.takeaway.orders === done.filter(o => o.channel === 'counter' && o.service !== 'dine_in' && o.fulfil !== 'delivery').length,
+      JSON.stringify(xrc.services),
+    );
+    check(
+      '…least sellers come lowest quantity first',
+      xrc.least.every((e, i) => !i || xrc.least[i - 1].qty <= e.qty),
+    );
+    check(
+      '…items on the menu that sold nothing in the period are listed',
+      Array.isArray(xrc.unsold) && xrc.unsold.every(u => !xrc.items_all.some(e => e.name === u.name)),
+    );
+    check(
+      '…weekly and monthly totals match the daily ones',
+      xrc.weeks.reduce((s, w) => s + w.paise, 0) === xrc.revenue_paise && xrc.months.reduce((s, w) => s + w.paise, 0) === xrc.revenue_paise,
+    );
+    check('…and the period before, for the trend', xrc.prev.to < xrc.from && xrc.span === 7 && typeof xrc.prev.revenue_paise === 'number');
+    const named = async r => (await api('/canteen/report?range=' + r, { token: T.pavan })).data;
+    const [y, tm, lm] = [await named('yesterday'), await named('this_month'), await named('last_month')];
+    check(
+      'report ranges: yesterday, this month and last month on the campus calendar',
+      y.from === y.to &&
+        y.to < y.today &&
+        tm.from === tm.today.slice(0, 8) + '01' &&
+        tm.to === tm.today &&
+        lm.to < tm.from &&
+        lm.from.endsWith('-01') &&
+        lm.from.slice(0, 7) === lm.to.slice(0, 7),
+      JSON.stringify([y.from, tm.from, lm.from, lm.to]),
+    );
+    const cu = (await api(`/canteen/report?from=${xrc.today}&to=2020-01-01`, { token: T.pavan })).data;
+    check('a custom range given backwards is turned round and kept to a year', cu.to === cu.today && cu.span <= 366, JSON.stringify([cu.from, cu.to, cu.span]));
+  }
+  check(
+    'insights come with the report: each with a kind, a title and a text',
+    xrc.insights.length >= 3 && xrc.insights.every(i => i.kind && i.title && i.text),
+    JSON.stringify(xrc.insights.map(i => i.title)),
+  );
+  {
+    const ai = await ok('the AI summary, asked for', '/canteen/report/ai', { token: T.pavan, method: 'POST', body: { range: 'week' } });
+    check('…with no AI provider set up it says so plainly', /No AI provider/.test(ai.off || ''), JSON.stringify(ai));
+    await fails('…and counter staff cannot ask for it', '/canteen/report/ai', { token: T.kavya, method: 'POST', body: {} }, 403);
+  }
   const rday = (await api('/canteen/report?range=day', { token: T.pavan })).data;
   check("the report's Today uses the campus's own date", rday.from === rday.to && rday.to === rday.today && rday.tz === 'Asia/Kolkata');
   check(

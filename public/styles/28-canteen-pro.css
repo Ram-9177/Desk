@@ -100,3 +100,207 @@
     flex: 1 1 100%;
   }
 }
+
+/* sales dashboard */
+.cn-rhead {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.cn-ranges {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.cn-custom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.cn-custom[hidden] {
+  display: none;
+}
+.cn-custom label {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  margin: 0;
+}
+.cn-custom input {
+  margin: 0;
+  min-height: 40px;
+}
+.cn-rviews {
+  margin: 4px 0 12px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+.cn-kpis6 {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.cn-kpi b {
+  font-variant-numeric: tabular-nums;
+}
+.cn-vs {
+  margin: 6px 0 12px;
+}
+.cn-dl {
+  font-weight: 700;
+  font-size: 12px;
+}
+.cn-dl.good {
+  color: var(--st-closed-icon);
+}
+.cn-dl.bad {
+  color: var(--danger);
+}
+.cn-dl.flat,
+.cn-dl.new {
+  color: var(--text-meta);
+}
+.cn-ch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cn-seg {
+  display: inline-flex;
+  gap: 4px;
+}
+.cn-line {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin-top: 8px;
+  overflow: visible;
+}
+.cn-line .g {
+  stroke: var(--divider);
+  stroke-width: 1;
+}
+.cn-line .ax {
+  fill: var(--text-meta);
+  font-size: 11px;
+}
+.cn-line .l {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.cn-line .a {
+  fill: var(--accent);
+  opacity: 0.1;
+}
+.cn-line .d {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.cn-line .hit {
+  fill: transparent;
+}
+.cn-line g:hover .d {
+  fill: var(--accent);
+}
+.cn-bars i.hr {
+  background: var(--st-hold);
+}
+.cn-ins {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 0;
+  border-top: 1px solid var(--divider);
+}
+.cn-ins:first-of-type {
+  border-top: 0;
+}
+.cn-ins > span {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.cn-ins.up b {
+  color: var(--st-closed-icon);
+}
+.cn-ins.down b,
+.cn-ins.warn b {
+  color: var(--warning);
+}
+.cn-tscroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.cn-rtab {
+  min-width: 560px;
+}
+.cn-rtab .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cn-rtab tfoot td {
+  border-top: 2px solid var(--border);
+}
+.cn-share {
+  display: inline-block;
+  width: 70px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--divider);
+  vertical-align: middle;
+  overflow: hidden;
+}
+.cn-share i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.cn-itf {
+  margin: 10px 0;
+}
+.cn-itf .btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+.cn-unsold {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.cn-chip.ro {
+  cursor: default;
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-weight: 500;
+}
+.cn-catd summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+.cn-ai ul {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+.cn-ai li {
+  margin: 4px 0;
+}
+.cn-ais {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.cn-rtab th,
+.cn-rtab td {
+  text-align: left;
+}
+.cn-rtab th.n,
+.cn-rtab td.n {
+  text-align: right;
+}

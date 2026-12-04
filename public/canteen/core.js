@@ -11,7 +11,8 @@ export let H; // { api, esc, toast, I, dlg, app }
 export const initCanteen = h => {
   H = h;
 };
-export const rupees = p => '₹' + (p / 100).toFixed(p % 100 ? 2 : 0);
+// ₹1,23,456 or ₹72.50: Indian digit grouping, paise only when there are any
+export const rupees = p => '₹' + (p / 100).toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
 // a wait in minutes, as people say it: 12 min, 1 h 5 min, 1 day 18 h (an order left from yesterday read "2525 min")
 export const minsText = m =>
   m < 60
