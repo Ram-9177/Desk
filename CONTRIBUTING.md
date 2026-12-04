@@ -13,8 +13,8 @@ See **Code layout** in the README. In short:
   ES modules cannot assign another file's variable.
 - **Screens**: `public/screens/` (desk), `public/canteen/` and `public/canteen/tabs/`, `public/mail/`. Shared UI in
   `public/ui/`. A screen file calls other files only from inside functions, never while it loads.
-- **Styles**: the `public/styles/` file for that area. Later files refine earlier ones; a new file needs a number and a
-  `<link>` in `index.html` (and a line in `sw.js`).
+- **Styles**: the `public/styles/` file for that area. Later files refine earlier ones; a new file only needs its number
+  (the server joins `public/styles/*.css` in that order into `/styles.css`).
 - **Tests**: the `test/e2e/` part for that area; it exports `steps()`. Something a later part needs is exported.
 - Shared helpers without routes go in `src/lib/`; the main schema is in `src/db.js`.
 

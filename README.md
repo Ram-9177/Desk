@@ -52,7 +52,7 @@ public/                   the browser app: plain JavaScript modules, no build st
   canteen.js, canteen/    canteen screens: core, print, student, staff (the desk page) and tabs/ (one file per desk tab)
   mail.js, mail/          mail desk screens (loaded only for people with a mail role)
   leads.js, shared.js     leads screens; rules shared with the server (features, statuses, meals, emoji)
-  styles/                 the CSS, one file per area, numbered in load order (index.html links them in that order)
+  styles/                 the CSS, one file per area, numbered in load order; the server sends them joined as /styles.css
 test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
   e2e.mjs, e2e/           npm test: core.mjs (database, server, harness), then the numbered parts, run in order
 tools/                    add-super-admin.js, print-agent.mjs (canteen printers), demo-seed.mjs (staging), build-typos.mjs, formatting

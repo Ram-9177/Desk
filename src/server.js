@@ -132,6 +132,20 @@ app.use((e, _req, res, _next) => {
     .json({ error: { code: (status !== 500 && e.code) || 'INTERNAL', message: status === 500 ? 'Something went wrong' : e.message, details: e.details } });
 });
 
+// The styles live as one file per area in public/styles/ (numbered in load order); browsers get them joined, in that
+// order, as one /styles.css: one request instead of 27. Joined once at start (a deploy restarts the server).
+const STYLES = fs
+  .readdirSync(path.join(ROOT, 'public/styles'))
+  .filter(f => f.endsWith('.css'))
+  .sort()
+  .map(f => `/* ---- styles/${f} ---- */\n` + fs.readFileSync(path.join(ROOT, 'public/styles', f), 'utf8'))
+  .join('\n');
+const STYLES_TAG = `"${crypto.createHash('sha1').update(STYLES).digest('hex').slice(0, 20)}"`;
+app.get(['/styles.css', '/desk/styles.css'], (req, res) => {
+  res.set({ 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=0', ETag: STYLES_TAG });
+  if (req.headers['if-none-match'] === STYLES_TAG) return res.status(304).end();
+  res.send(STYLES);
+});
 app.use('/desk', express.static(path.join(ROOT, 'public')));
 app.use('/', express.static(path.join(ROOT, 'public')));
 // Campuses with no tenant yet (every campus before tenants existed) go in one tenant, St. Mary's, made once; before the

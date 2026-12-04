@@ -1,6 +1,8 @@
 // End-to-end tests, part of test/e2e.mjs (run with npm test): start up.
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { API, APP, ROOT, SUPER, T, api, check, login, q, sec, start, stop } from './core.mjs';
 
 export async function steps() {
@@ -50,4 +52,21 @@ export async function steps() {
   check('root serves the app', /<title>ONE Desk/.test(await (await fetch(APP + '/')).text()));
   check('/desk/ also serves the app', (await fetch(APP + '/desk/')).status === 200);
   check('API without a sign-in is refused', (await api('/nope')).status === 401);
+  // the styles: one file per area in public/styles/, served joined and in order as one /styles.css
+  const parts = fs
+      .readdirSync(path.join(ROOT, 'public/styles'))
+      .filter(f => f.endsWith('.css'))
+      .sort(),
+    css = await fetch(APP + '/styles.css'),
+    cssText = await css.text(),
+    at = parts.map(f => cssText.indexOf(`styles/${f} ----`));
+  check(
+    '/styles.css is every file of public/styles, in numbered order',
+    css.ok && /text\/css/.test(css.headers.get('content-type')) && parts.length > 20 && at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])),
+    `${parts.length} files, ${at.filter(x => x < 0).length} missing`,
+  );
+  check(
+    '…sent again only when it changed (304 to the browser cache)',
+    (await fetch(APP + '/desk/styles.css', { headers: { 'if-none-match': css.headers.get('etag') } })).status === 304,
+  );
 }
