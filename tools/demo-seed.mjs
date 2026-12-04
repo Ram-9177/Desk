@@ -26,7 +26,7 @@ if (!/^https?:\/\/(localhost|127\.0\.0\.1|[^/]*staging[^/]*)(:\d+)?(\/|$)/i.test
 }
 const API = `http://127.0.0.1:${env.PORT || 4300}/api`;
 const PW = env.DEMO_PASSWORD || 'Demo@12345';
-const DOMAIN = 'demo.smru.edu.in';
+const DOMAIN = 'tech.in'; // short, easy to type sign-ins; staging sends no email, so no message ever goes to these
 const SLUG = 'demo';
 const db = new pg.Pool({ connectionString: env.DATABASE_URL, max: 2 });
 const q = async (sql, ...a) => (await db.query(sql, a)).rows;
@@ -53,15 +53,15 @@ const login = async email => (await api('/auth/login', { method: 'POST', body: {
 
 // every demo sign-in: [email, name, what they do]
 const PEOPLE = {
-  sa: [`demo.superadmin@${DOMAIN}`, 'Demo Super Admin', 'Super admin: every campus, tenants, canteen set up'],
-  admin: [`demo.admin@${DOMAIN}`, 'Demo Campus Admin', 'Campus admin: tickets, people, services, notices, reports'],
-  it: [`demo.it@${DOMAIN}`, 'Demo IT Staff', 'Service provider: IT Support tickets'],
-  maint: [`demo.maintenance@${DOMAIN}`, 'Demo Maintenance Staff', 'Service provider: Maintenance tickets'],
-  hostel: [`demo.hostel@${DOMAIN}`, 'Demo Hostel Warden', 'Service provider: Hostel tickets'],
-  leads: [`demo.leads@${DOMAIN}`, 'Demo Tele-caller', 'Leads: tele-caller'],
-  manager: [`demo.canteen@${DOMAIN}`, 'Demo Canteen Manager', 'Canteen manager: menu, orders, reports, payments'],
-  counter: [`demo.counter@${DOMAIN}`, 'Demo Counter Staff', 'Canteen counter: POS, payments'],
-  kitchen: [`demo.kitchen@${DOMAIN}`, 'Demo Kitchen Staff', 'Canteen kitchen: KOT screen'],
+  sa: [`ram@${DOMAIN}`, 'Ram (Demo Super Admin)', 'Super admin: every campus, tenants, canteen set up'],
+  admin: [`admin@${DOMAIN}`, 'Demo Campus Admin', 'Campus admin: tickets, people, services, notices, reports'],
+  it: [`it@${DOMAIN}`, 'Demo IT Staff', 'Service provider: IT Support tickets'],
+  maint: [`maintenance@${DOMAIN}`, 'Demo Maintenance Staff', 'Service provider: Maintenance tickets'],
+  hostel: [`hostel@${DOMAIN}`, 'Demo Hostel Warden', 'Service provider: Hostel tickets'],
+  leads: [`leads@${DOMAIN}`, 'Demo Tele-caller', 'Leads: tele-caller'],
+  manager: [`canteen@${DOMAIN}`, 'Demo Canteen Manager', 'Canteen manager: menu, orders, reports, payments'],
+  counter: [`counter@${DOMAIN}`, 'Demo Counter Staff', 'Canteen counter: POS, payments'],
+  kitchen: [`kitchen@${DOMAIN}`, 'Demo Kitchen Staff', 'Canteen kitchen: KOT screen'],
 };
 const setPw = email =>
   q(
@@ -71,6 +71,11 @@ const setPw = email =>
   );
 
 try {
+  // the first demo sign-ins were demo.<role>@demo.smru.edu.in: those accounts (and their data) move to the short addresses
+  for (const [k, [email]] of Object.entries(PEOPLE)) {
+    const was = `demo.${{ sa: 'superadmin', maint: 'maintenance', manager: 'canteen' }[k] || k}@demo.smru.edu.in`;
+    await q('UPDATE users SET email=$1 WHERE lower(email)=lower($2) AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email)=lower($1))', email, was);
+  }
   await fetch(API + '/health').catch(() => {
     throw new Error(`The app is not answering on ${API}: start it first`);
   });
@@ -273,7 +278,7 @@ try {
       await api(`/canteen/orders/${o.id}/collected`, { ...M, method: 'POST' }).catch(() => {});
     }
     // a student orders online (UPI): one waiting for payment, one paid and in the kitchen
-    const stu = `demo.student@${DOMAIN}`;
+    const stu = `student@${DOMAIN}`;
     await api(`/public/${SLUG}/canteen/otp`, { method: 'POST', body: { email: stu } });
     const code = (
       await q("SELECT subject FROM notifications WHERE template_key='canteen_otp' AND recipient=$1 ORDER BY created_at DESC LIMIT 1", stu)
