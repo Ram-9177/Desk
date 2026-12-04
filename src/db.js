@@ -9,13 +9,15 @@ pg.types.setTypeParser(20, Number);
 pg.types.setTypeParser(1700, parseFloat);
 pg.types.setTypeParser(1082, v => v); // DATE stays 'YYYY-MM-DD', not a JS Date at the server's own midnight
 // 10 connections is right for one small server. Two guard rails so one stuck piece of work cannot take the pool with it:
-// a request waits at most 10 s for a free connection (then fails, instead of hanging for ever), and a transaction left open
-// and idle for a minute is ended by the database (its connection comes back).
+// a request waits at most 10 s for a free connection (then fails, instead of hanging for ever), a transaction left open
+// and idle for a minute is ended by the database (its connection comes back), and one query may run at most 30 s, so a
+// runaway query (a huge report, a flood of searches) cannot hold connections that everyone else is waiting for.
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL || 'postgres://localhost/onedesk',
   max: 10,
   connectionTimeoutMillis: 10000,
   idle_in_transaction_session_timeout: 60000,
+  statement_timeout: Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 30000,
 });
 pool.on('error', e => console.error('postgres idle client', e.message));
 

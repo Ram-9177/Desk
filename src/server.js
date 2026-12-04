@@ -361,6 +361,11 @@ if (getSettings().migr_reminder_v1 !== '1') {
 }
 
 const server = app.listen(PORT, process.env.HOST, () => console.log(`ONE Desk on http://${process.env.HOST || 'localhost'}:${PORT}`));
+// a client that sends its request very slowly (a slow-loris attack, or a phone that lost its signal) is cut off instead of
+// holding a connection for ever: headers within 20 s, the whole request (a 40 MB photo upload on a slow phone) within 2 min
+server.headersTimeout = 20e3;
+server.requestTimeout = 120e3;
+server.keepAliveTimeout = 30e3;
 // HEIC photos stored before uploads were converted: turn them into JPEG once, in the background
 (async () => {
   for (const a of await all(
