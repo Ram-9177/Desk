@@ -50,11 +50,13 @@ src/                      TypeScript, run as it is by Node (no build step); `npm
 public/                   the browser app: plain JavaScript modules, no build step
   app.js                  start file: loads the parts below in order, then starts the router
   ui/                     base.js (esc, toast, the page), components.js (pills, dialogs, forms), nav.js (rail, tabs)
-  screens/                one file per desk screen: queue (Home), workspace (a ticket), services, users, reports, tenants,
-                          sla, email, kitchen, notices, bot, public pages, food …
+  screens/                the screens still in plain JS: services, users, reports, tenants, sla, email, notices, bot,
+                          staff (the shell), public pages, food (public) …
   router.js               which screen a #/ address opens
   (canteen)               React: the desk is web/canteen/, the student side web/cafeteria/
-  (mail)                  React: the Mail desk is web/mail/ (screens/mail-rows.js keeps the Home's mail rows)
+  (mail)                  React: the Mail desk is web/mail/
+  (desk)                  React: the ticket desk (Home, a ticket, new ticket, Attention) is web/desk/
+  react.js                mounts a React screen set (apps/<name>-app.js) inside the page; takes it down on the next page
   shared.js               rules shared with the server (features, statuses, meals, emoji)
   accounts.js, leads.js   load the Accounts and Leads screens (React, built from web/ into apps/)
 web/                      screens on the new stack (React 19, Vite, Tailwind 4, TanStack Query, React Router 7)

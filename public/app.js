@@ -10,9 +10,6 @@ import './screens/public.js';
 import './screens/food.js';
 import './screens/staff.js';
 import './ui/nav.js';
-import './screens/queue.js';
-import './screens/workspace.js';
-import './screens/new-ticket.js';
 import './screens/services.js';
 import './screens/users.js';
 import './screens/reports.js';
@@ -27,6 +24,7 @@ import { initReact } from './react.js';
 import { toast } from './ui/base.js';
 import { I, S, api } from './ui/components.js';
 import { route } from './router.js';
+import { bellDot } from './ui/nav.js';
 
 // a Back link that goes back to where the person came from (else to its own address)
 document.addEventListener('click', e => {
@@ -90,6 +88,11 @@ initReact({
   me: () => S.me?.user?.name || '',
   role: () => S.me?.user?.role || '',
   multi: () => !!S.multi,
+  desk: () => S,
+  bell: () => {
+    S.bell = null;
+    bellDot(S.me?.user?.role !== 'provider');
+  },
   reroute: () => {
     S.leadsFor = null; // the header asks again what Leads and Accounts show
     S.accountsFor = null;

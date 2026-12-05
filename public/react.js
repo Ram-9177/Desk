@@ -6,7 +6,7 @@ let current = null; // { base, unmount }
 export const initReact = h => {
   H = h;
 };
-const takeDown = () => {
+export const takeDown = () => {
   if (current) {
     current.unmount();
     current = null;
@@ -37,6 +37,8 @@ export async function mountReact(name, el, base, title = name) {
       multi: () => !!H.multi?.(),
       tenant: () => localStorage.getItem('tid') || '',
       reroute: () => H.reroute?.(),
+      desk: () => H.desk?.(),
+      bell: () => H.bell?.(),
     }),
   };
 }

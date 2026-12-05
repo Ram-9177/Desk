@@ -7,17 +7,18 @@ end-to-end suite (`npm test`, 2342 checks, including the headless-Chrome screen 
 
 ## Status
 
-| Part                                                               | Server                                                        | Screens                             |
-| ------------------------------------------------------------------ | ------------------------------------------------------------- | ----------------------------------- |
-| Whole server (core, ticket desk, admin, Food, Canteen, Mail, libs) | **TypeScript**, one pool with Knex                            | (see below)                         |
-| Sign-in                                                            | **JWT RS256 + bcrypt** (old hashes and sessions carried over) | as before                           |
-| Accounts (voucher system)                                          | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/accounts`)          |
-| Leads (tele-callers)                                               | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/leads`)             |
-| Food                                                               | TypeScript                                                    | plain JS: next to move to React     |
-| Canteen desk (#/c/canteen, #/c/inventory)                          | TypeScript                                                    | **React** (web/canteen/: every tab) |
-| Canteen student side (#/d/<campus>/canteen)                        | TypeScript                                                    | **React** (web/cafeteria/)          |
-| Mail desk (#/c/mail)                                               | TypeScript                                                    | **React** (web/mail/)               |
-| Ticket desk and admin                                              | TypeScript                                                    | plain JS: after Mail                |
+| Part                                                               | Server                                                        | Screens                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| Whole server (core, ticket desk, admin, Food, Canteen, Mail, libs) | **TypeScript**, one pool with Knex                            | (see below)                                                     |
+| Sign-in                                                            | **JWT RS256 + bcrypt** (old hashes and sessions carried over) | as before                                                       |
+| Accounts (voucher system)                                          | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/accounts`)                                      |
+| Leads (tele-callers)                                               | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/leads`)                                         |
+| Food (#/c/food)                                                    | TypeScript                                                    | **React** (web/food/); the public food pages go with the portal |
+| Canteen desk (#/c/canteen, #/c/inventory)                          | TypeScript                                                    | **React** (web/canteen/: every tab)                             |
+| Canteen student side (#/d/<campus>/canteen)                        | TypeScript                                                    | **React** (web/cafeteria/)                                      |
+| Mail desk (#/c/mail)                                               | TypeScript                                                    | **React** (web/mail/)                                           |
+| Ticket desk (Home, a ticket, new ticket, Attention)                | TypeScript                                                    | **React** (web/desk/)                                           |
+| Admin screens, public portal, page shell                           | TypeScript                                                    | plain JS: next, in that order                                   |
 
 Two type checks run: `tsconfig.json` (the whole server, with the looser checks the code moved over from JavaScript still
 needs) and `tsconfig.strict.json` (every strict check: Accounts, Leads, sign-in, the shared helpers they use). A file

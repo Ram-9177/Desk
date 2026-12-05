@@ -9,19 +9,17 @@ import { portal } from './screens/public.js';
 import { ticketPage, track } from './screens/food.js';
 import { login, shell } from './screens/staff.js';
 import { NEED_FEATURE, allView, appointmentsPage, noAccess } from './ui/nav.js';
-import { pollT, queue } from './screens/queue.js';
-import { workspace } from './screens/workspace.js';
-import { attention, newTicket } from './screens/new-ticket.js';
 import { services } from './screens/services.js';
 import { users } from './screens/users.js';
 import { auditPage, reports } from './screens/reports.js';
 import { tenants } from './screens/tenants.js';
 import { slaPage } from './screens/sla.js';
 import { emailPage } from './screens/email.js';
-import { mountReact, reactPage } from './react.js';
+import { mountReact, reactPage, takeDown } from './react.js';
 const foodPage = reactPage('food', 'Food scores'),
   canteenPage = reactPage('canteen', 'Canteen'),
-  mailPage = reactPage('mail', 'Mail');
+  mailPage = reactPage('mail', 'Mail'),
+  deskPage = main => mountReact('desk', main, '#/c', 'The desk'); // Home, a ticket, a new ticket, Attention
 import { noticesAdmin, profile } from './screens/notices.js';
 import { botFor } from './screens/bot.js';
 
@@ -43,7 +41,7 @@ export async function route() {
   route.cur = location.hash; // the page before this one (used where Back must not pile up the same page twice)
   closeOverlays();
   document.onkeydown = null;
-  clearInterval(pollT);
+  takeDown(); // a React screen set comes down; the page drawn next mounts its own
   stickyInstall();
   cornerMenu(location.hash); // Install button and the Sign in corner on every screen
   const [p, qs] = location.hash.slice(1).split('?'),
@@ -62,9 +60,9 @@ export async function route() {
       const page = seg.slice(0, 2).join('/');
       const map = {
         'c/notices': noticesAdmin,
-        c: queue,
-        'c/new': newTicket,
-        'c/attention': attention,
+        c: deskPage,
+        'c/new': deskPage,
+        'c/attention': deskPage,
         'c/services': services,
         'c/users': users,
         'c/reports': reports,
@@ -90,7 +88,7 @@ export async function route() {
           S.tenant = q.get('c');
           if (!allView()) localStorage.setItem('tid', S.tenant);
         } // (on "All my campuses" this is not a campus picked)
-        return await shell('c', (m, ctx) => workspace(m, seg[2], ctx), 'Ticket');
+        return await shell('c', deskPage, 'Ticket');
       }
       const need = NEED_FEATURE[page]; // a campus admin opening a screen that is turned off for them (an old link or bookmark)
       if (need && S.me?.user.role === 'tenant_admin' && !canUse(S.me.user, need))
@@ -113,7 +111,7 @@ export async function route() {
         }
       }
       if (seg[1] === 'mail') return await shell('c/mail', mailPage, seg[2] === 't' ? 'Mail' : undefined);
-      return await shell(page, map[page] || queue, page === 'c/me' ? 'Profile' : undefined);
+      return await shell(page, map[page] || deskPage, page === 'c/me' ? 'Profile' : undefined);
     }
     document.body.className = '';
     const camps = await api('/public');

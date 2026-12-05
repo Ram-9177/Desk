@@ -1,7 +1,7 @@
 import { canUse } from '../shared.js';
 import { $, esc, fmt, toast } from '../ui/base.js';
 import { BLOCK_FIELDS, I, S, api } from '../ui/components.js';
-import { phraseEditor } from './queue.js';
+import { phraseEditor } from './phrases.js';
 
 // ================= EMAIL (Power Automate) =================
 const MAIL_STATUS = { sent: 's-open', failed: 's-rejected', queued: 's-hold', skipped: 's-closed', logged: 's-closed' };

@@ -1,7 +1,6 @@
 import { STATUS_INFO, MAX_FILES, otherOf, builtinFields, fieldsOf } from '../shared.js';
 import { $, esc, fmt } from './base.js';
 import { logout } from '../screens/staff.js';
-import { yearIST } from '../screens/queue.js';
 
 // ---------- shared components (design system) ----------
 // StatusPill: white pill with a 7px dot in the status colour (statuses without their own colour use the neutral grey)
@@ -518,6 +517,7 @@ export const collectForm = (form, svc) => {
   }
   return fd;
 };
+const yearIST = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(d);
 export const shortDate = iso => {
   if (!iso) return '—';
   const d = new Date(iso); // the year shows when it is not this year

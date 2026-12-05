@@ -147,7 +147,7 @@ export interface TicketRow {
   reopen_requested_at?: string | null;
   escalated_at?: string | null;
   escalated_name?: string | null;
-  queued?: boolean;
+  queued?: boolean | number;
   overdue?: boolean;
   is_internal?: number | boolean;
 }
@@ -182,7 +182,7 @@ export const TicketFlags = ({ r }: { r: TicketRow }) => (
         Escalated
       </span>
     )}
-    {r.queued && <span className="pill">In queue</span>}
+    {!!r.queued && <span className="pill">In queue</span>}
     {!!r.is_internal && <span className="pill">Internal</span>}
   </>
 );
@@ -243,4 +243,87 @@ export async function download(api: ReturnType<typeof useHost>['api'], path: str
   document.body.append(a);
   a.click();
   setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 4000);
+}
+// StatusIcon: a circle icon stroked in the darker status colour
+const ST_ICON: Record<string, string> = { open: 'cdot', in_progress: 'cplay', hold: 'cpause', closed: 'ccheck', overdue: 'calert', rejected: 'cx' };
+export const StatusIcon = ({ s, size = 18 }: { s: string; size?: number }) => (
+  <span className="sicon" style={{ color: ST_VAR[s] ? `var(--st-${ST_VAR[s]}-icon)` : 'var(--st-neutral)' }} aria-hidden="true">
+    <Icon name={ST_ICON[s] || 'cdot'} size={size} />
+  </span>
+);
+// working minutes as people say them: 3h 20m, 45m
+export const fmtLeft = (m: number) => {
+  m = Math.abs(Math.round(m));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? (m % 60) + 'm' : ''}`.trim() : `${m}m`;
+};
+// a date and time box in India time, like every date the desk shows, whatever zone the computer's clock is in
+export const toLocalInput = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' }).slice(0, 16).replace(' ', 'T') : '';
+// ---------- tickets as a table (desktop); the cards (phones) are TicketCard ----------
+export function TicketTable({ rows, extra }: { rows: TicketRow[]; extra?: ReactNode }) {
+  const { multi } = useHost(),
+    link = useTicketLink();
+  return (
+    <div className="tblbox">
+      <table className="ttable">
+        <thead>
+          <tr>
+            <th>Ticket</th>
+            <th>Requester</th>
+            <th>Location</th>
+            <th>Priority</th>
+            <th>Status</th>
+            <th>Due / closed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(r => {
+            const w = ticketWhen(r);
+            return (
+              <tr
+                key={r.id}
+                data-id={r.id}
+                className={r.status === 'rejected' ? 'dim' : ''}
+                onClick={e => !(e.target as HTMLElement).closest('a') && (location.hash = link(r))}
+              >
+                <td>
+                  <a href={link(r)} className="tt-main">
+                    <span className="mono tt-no">#{r.ticket_no}</span>
+                    {multi?.() && r.campus_code && <span className="campb">{r.campus_code}</span>}
+                    <b>{r.subject}</b>
+                    <span className="tt-svc">{r.service}</span>
+                  </a>
+                </td>
+                <td>
+                  <span className="tt-req">
+                    <Avatar name={r.requestor} size={28} />
+                    <span>
+                      <TicketPeople r={r} />
+                    </span>
+                  </span>
+                </td>
+                <td className="tt-loc">{[r.location, r.problem_label].filter(Boolean).join(' · ') || '—'}</td>
+                <td>
+                  <PriorityTag p={r.priority} />
+                </td>
+                <td>
+                  <span className="tt-st">
+                    <Pill s={ticketStatus(r)} />
+                    <TicketFlags r={r} />
+                  </span>
+                </td>
+                <td>
+                  <span className={cx('tt-when', w[3] && 'done')}>
+                    <small>{w[0]}</small>
+                    {shortDate(w[1])}
+                  </span>
+                </td>
+              </tr>
+            );
+          })}
+          {extra}
+        </tbody>
+      </table>
+    </div>
+  );
 }

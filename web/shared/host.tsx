@@ -21,6 +21,24 @@ export interface Host {
   multi?: () => boolean;
   // the signed-in person's role: super_admin, tenant_admin or provider
   role?: () => string;
+  // ONE Desk's own page state (who is signed in, their campuses, what the header shows): read, never changed here
+  desk?: () => DeskState;
+  // a reminder was done: the bell in the header counts again
+  bell?: () => void;
+}
+export interface DeskState {
+  me: {
+    user: { id: string; name: string; role: string; tenant_id: string };
+    tenants: { id: string; name: string; code: string; reopen_window_days?: number; features_on?: string; features_off?: string; [k: string]: unknown }[];
+    work?: string[];
+  };
+  tenant: string;
+  multi?: boolean;
+  campusAll?: boolean;
+  work?: string[];
+  depts?: { key: string; name: string }[] | null;
+  mailOk?: boolean;
+  mailOffHere?: boolean;
 }
 export const HostContext = createContext<Host | null>(null);
 export const useHost = () => {

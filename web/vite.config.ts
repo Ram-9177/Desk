@@ -28,6 +28,7 @@ export default defineConfig({
         'canteen-app': here('canteen/main.tsx'),
         'cafeteria-app': here('cafeteria/main.tsx'),
         'mail-app': here('mail/main.tsx'),
+        'desk-app': here('desk/main.tsx'),
       },
       preserveEntrySignatures: 'exports-only', // mount() stays exported: the loaders import it
       output: {
@@ -43,6 +44,7 @@ export default defineConfig({
               priority: 2,
             },
             { name: 'canteen-common', test: /[\\/]web[\\/]canteen[\\/](lib[\\/]|filters|ui)/, priority: 1 },
+            { name: 'mail-common', test: /[\\/]web[\\/]mail[\\/]core/, priority: 1 }, // the mail chips: the Mail desk and the desk Home
           ],
         },
       },
