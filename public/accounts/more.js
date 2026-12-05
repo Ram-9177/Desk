@@ -485,6 +485,8 @@ export async function history(body) {
             : m.role
               ? ` as ${m.role}`
               : '';
+    if (r.action.startsWith('legacy.'))
+      return `${esc(r.action.slice(7).replace(/_/g, ' '))} <b>${esc(r.entity_id || '')}</b> <small class="muted">(old system)</small>`;
     return `${esc(ACTION[r.action] || r.action)} <b>${esc(obj)}</b>${esc(extra)}`;
   };
   body.innerHTML = `<div class="card"><ul class="ac-hist">${

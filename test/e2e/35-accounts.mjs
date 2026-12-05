@@ -1,5 +1,9 @@
 // End-to-end tests, part of test/e2e.mjs (run with npm test): Accounts (vouchers, vendors, cash book, roles).
-import { PNG, T, api, check, fails, login, ok, q, sec } from './core.mjs';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DB_URL, PNG, ROOT, T, TMP, UPLOADS, api, check, fails, login, ok, q, sec } from './core.mjs';
 import { accountsUi } from './accounts-ui.mjs';
 
 export async function steps() {
@@ -404,5 +408,108 @@ export async function steps() {
   }
   await ok('a role taken away', `/accounts/people/${vani.id}`, { token: adi.tok, ...A, method: 'DELETE' });
   await fails('…opens nothing any more', '/accounts/vouchers', { token: vani.tok, ...A }, 403);
+
+  sec('Accounts: bringing in the old voucher system (tools/import-accounts.mjs)');
+  {
+    // a D1 export as Cloudflare writes it, with the old system's tables (columns as they were)
+    const d = new DatabaseSync(':memory:');
+    d.exec(`CREATE TABLE users (username TEXT PRIMARY KEY, password_salt TEXT, password_hash TEXT, role TEXT, status TEXT, college TEXT, created_at TEXT, updated_at TEXT,
+      last_login TEXT, custom_role TEXT, full_name TEXT, permissions TEXT, college_access TEXT, must_change_password INTEGER DEFAULT 0);
+    CREATE TABLE vouchers (id INTEGER PRIMARY KEY AUTOINCREMENT, voucher_no TEXT, college TEXT, type TEXT, date TEXT, head TEXT, ac_name TEXT, received_from TEXT, paid_to TEXT,
+      recipient_phone TEXT, reversal_date TEXT, towards TEXT, amount INTEGER, amt_words TEXT, mode TEXT, cheque TEXT, prep_by TEXT, checked_by TEXT, remarks TEXT,
+      created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT, deleted_at TEXT, deleted_by TEXT, block TEXT, vendor_id TEXT);
+    CREATE TABLE account_heads (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, name_norm TEXT, type TEXT, college TEXT, created_by TEXT, created_at TEXT, active INTEGER);
+    CREATE TABLE blocks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, name_norm TEXT, college TEXT, created_by TEXT, created_at TEXT, active INTEGER);
+    CREATE TABLE vendors (id TEXT PRIMARY KEY, vendor_id TEXT, college TEXT, company_name TEXT, vendor_name TEXT, phone TEXT, pan TEXT, aadhaar TEXT, email TEXT, gst_number TEXT,
+      bank_account_details TEXT, work_description TEXT, agreed_amount REAL, amount_in_words TEXT, period_start TEXT, period_end TEXT, auth_by TEXT, auth_role TEXT, auth_place TEXT,
+      remarks TEXT, data_json TEXT, created_by TEXT, created_at TEXT, updated_by TEXT, updated_at TEXT, deleted_at TEXT, deleted_by TEXT);
+    CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT, action TEXT, entity_type TEXT, entity_id TEXT, details TEXT, ip TEXT, created_at TEXT);`);
+    const T0 = '2025-11-01T09:00:00.000Z';
+    d.exec(
+      `INSERT INTO users VALUES ('user2','s','h','user','active','smgg','${T0}','${T0}',NULL,NULL,'Old Clerk','create_voucher,view_own_vouchers,print_voucher,export_excel',NULL,0)`,
+    );
+    for (let i = 1; i <= 12; i++)
+      d.prepare(
+        'INSERT INTO vouchers (voucher_no, college, type, date, head, paid_to, received_from, towards, amount, mode, created_by, created_at, updated_at, deleted_at, vendor_id, recipient_phone) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ).run(
+        `SMGG-${['DV', 'CV', 'OA'][i % 3]}-2025-${String(i).padStart(5, '0')}`,
+        i === 12 ? 'smg' : 'smgg',
+        ['debit', 'credit', 'onaccount'][i % 3],
+        `${10 + (i % 18)}/11/2025`,
+        'Old head',
+        i % 3 === 1 ? '' : 'Old Party',
+        i % 3 === 1 ? 'Old Fees' : '',
+        'Old purpose',
+        100 * i,
+        'Cash',
+        i % 2 ? 'user2' : 'admin',
+        T0,
+        T0,
+        i === 6 ? T0 : null,
+        i === 3 ? 'OLDV1' : null,
+        i % 3 === 2 ? '9876500099' : null,
+      );
+    d.exec(`INSERT INTO account_heads (name, name_norm, type, college, created_by, created_at, active) VALUES ('Old head','old head','common','smgg','admin','${T0}',1);
+      INSERT INTO vendors (id, vendor_id, college, company_name, phone, agreed_amount, period_start, data_json, created_by, created_at, updated_at) VALUES
+      ('OLDV1','OLDV1','smgg','Old Vendor','9000000001',5000,'2025-10-01','{"files":[{"name":"a.pdf","dataUrl":"data:application/pdf;base64,${Buffer.from('%PDF-1.4 %%EOF').toString('base64')}"}]}','admin','${T0}','${T0}');
+      INSERT INTO audit_logs (actor, action, entity_type, entity_id, details, created_at) VALUES ('admin','create_voucher','voucher','1','{"amount":100}','${T0}');`);
+    let dump = 'PRAGMA defer_foreign_keys=TRUE;\n';
+    for (const r of d.prepare("SELECT name, sql FROM sqlite_master WHERE type='table'").all()) {
+      dump += r.sql + ';\n';
+      for (const row of d.prepare(`SELECT * FROM "${r.name}"`).all())
+        dump += `INSERT INTO "${r.name}" VALUES(${Object.values(row)
+          .map(x => (x === null ? 'NULL' : typeof x === 'number' ? x : `'${String(x).replace(/'/g, "''")}'`))
+          .join(',')});\n`;
+    }
+    const file = path.join(TMP, 'old-vouchers.sql'),
+      mapFile = path.join(TMP, 'old-map.json');
+    fs.writeFileSync(file, dump);
+    fs.writeFileSync(mapFile, JSON.stringify({ colleges: { smgg: 'ALPHA' }, users: { user2: 'chitra.acc@example.com' } }));
+    const tool = (...a) => {
+      try {
+        return {
+          code: 0,
+          out: execFileSync(process.execPath, ['--no-warnings', path.join(ROOT, 'tools/import-accounts.mjs'), file, mapFile, ...a], {
+            env: { ...process.env, DATABASE_URL: DB_URL, UPLOAD_DIR: UPLOADS },
+            encoding: 'utf8',
+          }),
+        };
+      } catch (e) {
+        return { code: e.status, out: String(e.stdout) + String(e.stderr) };
+      }
+    };
+    const before = (await q('SELECT count(*)::int n FROM accounts_vouchers'))[0].n;
+    const dry = tool();
+    check(
+      'a dry run says what would come in and writes nothing',
+      dry.code === 0 && /smgg\s+→ ALPHA\s+11 vouchers/.test(dry.out) && (await q('SELECT count(*)::int n FROM accounts_vouchers'))[0].n === before,
+      dry.out.slice(-600),
+    );
+    check('…the old clerk would become a Clerk with Excel added', /admin2\s+→ chitra\.acc@example\.com → Clerk \+export/.test(dry.out), dry.out.slice(-600));
+    const ap = tool('--apply');
+    check(
+      'the import brings every old voucher in, with the same total',
+      ap.code === 0 && /ALPHA: old 11 vouchers ₹7,200 — in ONE Desk 11 ₹7,200 ✓/.test(ap.out),
+      ap.out.slice(-800),
+    );
+    const again = tool('--apply');
+    check('run again, it brings in nothing twice', again.code === 0 && /Imported: 0 vouchers \(12 already there\)/.test(again.out), again.out.slice(-400));
+    const r = (await api('/accounts/vouchers?q=Old%20purpose&limit=50', { token: adi.tok, ...A })).data;
+    check(
+      'the old vouchers show in Accounts with their old numbers and who entered them',
+      r.vouchers.length === 11 &&
+        r.vouchers.some(
+          v => v.voucher_no === 'SMGG-DV-2025-00003' && v.created_by_name === 'Chitra Clerk' && v.vendor_code === 'OLDV1' && v.date === '2025-11-13',
+        ),
+    );
+    const nx = await ok('…a new voucher after the import', '/accounts/vouchers', { token: adi.tok, ...A, method: 'POST', body: { type: 'debit', ...base } });
+    check('…is numbered after the old ones, with the old college code', /^SMGG-DV-\d{4}-\d{5}$/.test(nx.voucher_no) && Number(nx.voucher_no.slice(-5)) > 12);
+    const ven = (await api('/accounts/vendors', { token: adi.tok, ...A })).data.vendors.find(v => v.vendor_code === 'OLDV1');
+    check('…the old vendor came with its agreement file and its payments', ven && ven.paid === 300 && ven.agreed === 5000);
+    check(
+      '…and the old history is kept',
+      (await api('/accounts/audit', { token: adi.tok, ...A })).data.some(x => x.action === 'legacy.create_voucher'),
+    );
+  }
   await accountsUi({ clerk: chitra.tok, admin: adi.tok }, alpha.id);
 }

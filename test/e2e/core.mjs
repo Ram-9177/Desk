@@ -21,7 +21,7 @@ export const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'onedesk-e2e-'));
 export const UPLOADS = path.join(TMP, 'uploads');
 export const ADMIN_URL = process.env.TEST_DATABASE_URL || 'postgres://localhost/postgres',
   DB_NAME = `onedesk_e2e_${process.pid}`;
-const DB_URL = Object.assign(new URL(ADMIN_URL), { pathname: '/' + DB_NAME }).href;
+export const DB_URL = Object.assign(new URL(ADMIN_URL), { pathname: '/' + DB_NAME }).href;
 export const admin = new pg.Client({ connectionString: ADMIN_URL });
 await admin.connect();
 await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`);
