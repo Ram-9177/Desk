@@ -85,13 +85,14 @@ export const adminMay = (req, k) => {
   if (req.user.role === 'tenant_admin' && !canUse(req.user, k)) throw noFeature(k);
 };
 // the campuses a person works on: their home campus first, then every campus where they are on a team, an escalation
-// person, a lead caller, canteen staff or a mailbox officer (a provider may be put on any campus of their tenant)
+// person, a lead caller, canteen or accounts staff, or a mailbox officer (a provider may be put on any campus of their tenant)
 export const workOf = async u => {
   if (!u.tenant_id) return [];
   const rows = await all(
     `SELECT tenant_id id FROM service_members WHERE user_id=? UNION SELECT s.tenant_id FROM service_escalations e JOIN services s ON s.id=e.service_id WHERE e.user_id=?
-    UNION SELECT tenant_id FROM lead_callers WHERE user_id=? UNION SELECT tenant_id FROM canteen_managers WHERE user_id=?
+    UNION SELECT tenant_id FROM lead_callers WHERE user_id=? UNION SELECT tenant_id FROM canteen_managers WHERE user_id=? UNION SELECT tenant_id FROM acc_staff WHERE user_id=?
     UNION SELECT c.tenant_id FROM mail.mailbox_officers o JOIN mail.channels c ON c.id=o.channel_id WHERE o.user_id=? OR o.backup_user_id=?`,
+    u.id,
     u.id,
     u.id,
     u.id,
