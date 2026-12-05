@@ -90,11 +90,9 @@ document.addEventListener('click', e => {
 initCanteen({ api, esc, toast, I, dlg, app });
 initLeads({
   api,
-  esc,
   toast,
   I,
-  dlg,
-  app,
+  me: () => S.me?.user?.name || '',
   reroute: () => {
     S.leadsFor = null;
     route();

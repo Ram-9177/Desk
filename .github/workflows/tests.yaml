@@ -58,7 +58,7 @@ jobs:
         run: npm run test:unit
 
       - name: Built screens match their source (run npm run build:web and commit)
-        run: npm run build:web && git diff --exit-code --stat public/accounts-app
+        run: npm run build:web && git diff --exit-code --stat public/apps
 
       - name: Outbound address guard
         run: npm run test:net

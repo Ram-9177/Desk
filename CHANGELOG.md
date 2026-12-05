@@ -4,6 +4,10 @@ What changed for the people using ONE Desk, newest first. Dates are when it went
 
 ## Unreleased (on staging)
 
+- **Leads** moves to the new stack: the server in TypeScript with Knex and Zod, the screens in React. Everything works
+  and looks as before. Fixed on the way: the leads CSV download had its columns shifted (Course, City, Email, Source,
+  Status, Tele-caller and Calls were missing from every row); every row now has all 18 columns.
+- The header shows **St.Mary's ONE** (no logo tile).
 - **Accounts**: the St. Mary's Voucher System moves into ONE Desk. Debit, credit and on-account vouchers (same numbers,
   same printed layout), account heads and blocks, vendors with agreement files and their ledger, dashboard, cash book
   and Excel download, signed in with ONE Desk. Roles (Admin, Accountant, Clerk, Viewer) with single permissions added

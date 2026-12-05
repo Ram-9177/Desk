@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['node_modules/**', 'coverage/**', 'dist/**', 'public/accounts-app/**'],
+    ignores: ['node_modules/**', 'coverage/**', 'dist/**', 'public/apps/**'],
   },
   {
     files: ['**/*.js', '**/*.mjs'],

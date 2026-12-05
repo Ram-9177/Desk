@@ -1,6 +1,6 @@
 import { one, all, SAME_ORG, uid, now, insert, hashPw, run, checkPw } from '../db.js';
 import { ADMIN_FEATURE_KEYS, isEmail } from '../../public/shared.js';
-import { dropCaller } from '../modules/leads/leads.js';
+import { dropCaller } from '../modules/leads/leads.ts';
 import { may, needTenant, tempPw, workOf } from '../core/auth.js';
 import { S } from '../core/sign-in.js';
 import { HttpErr, audit, bad, forbid, notFound, oneLine, req_, wrap } from '../core/http.js';
