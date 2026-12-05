@@ -1,5 +1,5 @@
 import { canUse, ADMIN_FEATURES } from './shared.js';
-import { studentCanteen, canteenPage } from './canteen.js';
+import { studentCanteen } from './canteen.js';
 import { leadsPage } from './leads.js';
 import { accountsPage } from './accounts.js';
 import { stickyInstall, mountGuide, canInstall } from './install.js';
@@ -20,7 +20,8 @@ import { tenants } from './screens/tenants.js';
 import { slaPage } from './screens/sla.js';
 import { emailPage } from './screens/email.js';
 import { reactPage } from './react.js';
-const foodPage = reactPage('food', 'Food scores');
+const foodPage = reactPage('food', 'Food scores'),
+  canteenPage = reactPage('canteen', 'Canteen');
 import { noticesAdmin, profile } from './screens/notices.js';
 import { botFor } from './screens/bot.js';
 

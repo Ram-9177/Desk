@@ -5,9 +5,8 @@
 //   canteen/core.js        shared helpers and the helpers app.js hands in
 //   canteen/print.js       bills and KOTs, and the print station button
 //   canteen/student.js     the student side: menu, order, token, my orders
-//   canteen/staff.js       the desk: tabs for each role (orders, counter, kitchen, menu, reports, printers, set up, stock)
+//   the desk (#/c/canteen) is React: web/canteen/, built into apps/canteen-app.js and mounted by react.js
 //   canteen/time-menus.js  time menus (Morning, Night …)
 export { initCanteen, hoursText } from './canteen/core.js';
 export { billHtml, kotHtml, printHtml, station, emojiFor } from './canteen/print.js';
 export { canteenCard, studentCanteen, utrOf } from './canteen/student.js';
-export { canteenPage } from './canteen/staff.js';

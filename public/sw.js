@@ -1,7 +1,7 @@
 // ONE Desk service worker: makes the app installable and lets the screens open without a connection.
 // Network first, so a new deploy shows up on the next load; the cache is only the offline fallback.
 // API calls (tickets, sign-in, files) always go to the server and are never cached.
-const CACHE = 'onedesk-v108';
+const CACHE = 'onedesk-v109';
 const SHELL = [
   './',
   'index.html',
@@ -33,27 +33,17 @@ const SHELL = [
   'apps/accounts-app.js',
   'apps/leads-app.js',
   'apps/food-app.js',
+  'apps/canteen-app.js',
   'apps/chunks/vendor.js',
   'apps/chunks/rolldown-runtime.js',
   'apps/accounts-app.css',
   'accounts/logo-smgg.png',
   'accounts/logo-smwec.jpg',
-  'canteen/charts.js',
   'canteen/core.js',
   'canteen/filters.js',
   'canteen/print.js',
-  'canteen/staff.js',
   'canteen/student.js',
-  'canteen/tabs/counter.js',
-  'canteen/tabs/inventory.js',
-  'canteen/tabs/tables.js',
   'ui/theme.js',
-  'canteen/tabs/kitchen.js',
-  'canteen/tabs/menu.js',
-  'canteen/tabs/orders.js',
-  'canteen/tabs/printers.js',
-  'canteen/tabs/report.js',
-  'canteen/tabs/setup.js',
   'canteen/time-menus.js',
   'leads.js',
   'react.js',

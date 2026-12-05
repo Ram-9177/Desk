@@ -7,16 +7,17 @@ end-to-end suite (`npm test`, 2342 checks, including the headless-Chrome screen 
 
 ## Status
 
-| Part                                                               | Server                                                        | Screens                         |
-| ------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------- |
-| Whole server (core, ticket desk, admin, Food, Canteen, Mail, libs) | **TypeScript**, one pool with Knex                            | (see below)                     |
-| Sign-in                                                            | **JWT RS256 + bcrypt** (old hashes and sessions carried over) | as before                       |
-| Accounts (voucher system)                                          | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/accounts`)      |
-| Leads (tele-callers)                                               | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/leads`)         |
-| Food                                                               | TypeScript                                                    | plain JS: next to move to React |
-| Canteen                                                            | TypeScript                                                    | plain JS: after Food            |
-| Mail desk                                                          | TypeScript                                                    | plain JS: after Canteen         |
-| Ticket desk and admin                                              | TypeScript                                                    | plain JS: after Mail            |
+| Part                                                               | Server                                                        | Screens                             |
+| ------------------------------------------------------------------ | ------------------------------------------------------------- | ----------------------------------- |
+| Whole server (core, ticket desk, admin, Food, Canteen, Mail, libs) | **TypeScript**, one pool with Knex                            | (see below)                         |
+| Sign-in                                                            | **JWT RS256 + bcrypt** (old hashes and sessions carried over) | as before                           |
+| Accounts (voucher system)                                          | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/accounts`)          |
+| Leads (tele-callers)                                               | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/leads`)             |
+| Food                                                               | TypeScript                                                    | plain JS: next to move to React     |
+| Canteen desk (#/c/canteen, #/c/inventory)                          | TypeScript                                                    | **React** (web/canteen/: every tab) |
+| Canteen student side (/<campus>/cafeteria)                         | TypeScript                                                    | plain JS: next                      |
+| Mail desk                                                          | TypeScript                                                    | plain JS: after Canteen             |
+| Ticket desk and admin                                              | TypeScript                                                    | plain JS: after Mail                |
 
 Two type checks run: `tsconfig.json` (the whole server, with the looser checks the code moved over from JavaScript still
 needs) and `tsconfig.strict.json` (every strict check: Accounts, Leads, sign-in, the shared helpers they use). A file

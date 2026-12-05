@@ -7,10 +7,11 @@ export interface ApiOpts {
   method?: string;
   body?: unknown;
   raw?: boolean;
+  quiet?: boolean; // no offline toast for a background call
 }
 export interface Host {
   api: <T = any>(path: string, opts?: ApiOpts) => Promise<T>;
-  toast: (message: string) => void;
+  toast: (message: string, ms?: number) => void; // ms: how long it stays (longer for a message to act on)
   icon: (name: string, size?: number) => string;
   me: () => string;
   tenant: () => string;

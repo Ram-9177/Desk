@@ -1,6 +1,6 @@
 // The small pieces every Leads screen uses, drawn with ONE Desk's own classes (22-leads.css and the shared ones), so
 // Leads looks like the rest of ONE Desk in light and dark.
-import { useEffect, useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useHost } from '../shared/host.tsx';
 import type { Lead } from './lib/types.ts';
 import { when } from './lib/time.ts';
@@ -68,67 +68,4 @@ export const Empty = ({ title, children }: { title: string; children?: ReactNode
 );
 export const Loading = () => <p className="muted">Loading…</p>;
 export const ErrorLine = ({ error }: { error: unknown }) => <p className="err">{(error as Error)?.message || 'Could not load'}</p>;
-
-// A dialog in ONE Desk's own shape (like its dlg()): the form, a line for the error, Close and the main button.
-// Closing it (Esc, Close, after Save) calls onClose; the caller takes it off the page.
-export function Dialog({
-  children,
-  onClose,
-  onSubmit,
-  ok,
-  close = 'Cancel',
-  error,
-  className,
-}: {
-  children: ReactNode;
-  onClose: () => void;
-  onSubmit?: (form: HTMLFormElement) => Promise<void>;
-  ok?: string;
-  close?: string;
-  error?: string;
-  className?: string;
-}) {
-  const ref = useRef<HTMLDialogElement>(null),
-    busy = useRef(false);
-  useEffect(() => {
-    const d = ref.current!;
-    if (!d.open) d.showModal?.();
-    return () => d.close?.();
-  }, []);
-  return (
-    <dialog ref={ref} className={className} onClose={onClose}>
-      <form
-        method="dialog"
-        id="df"
-        onSubmit={async e => {
-          const sb = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-          e.preventDefault();
-          if (sb?.value !== 'ok' || !onSubmit || busy.current) return;
-          busy.current = true; // no double Save
-          sb.disabled = true;
-          try {
-            await onSubmit(e.currentTarget);
-          } finally {
-            busy.current = false;
-            if (sb.isConnected) sb.disabled = false;
-          }
-        }}
-      >
-        {children}
-        <div className="err" id="derr" role="alert">
-          {error}
-        </div>
-        <p className="row">
-          <button type="button" className="btn" value="cancel" onClick={() => ref.current?.close()}>
-            {close}
-          </button>
-          {ok && (
-            <button className="btn primary" value="ok">
-              {ok}
-            </button>
-          )}
-        </p>
-      </form>
-    </dialog>
-  );
-}
+export { Dialog } from '../shared/dialog.tsx';

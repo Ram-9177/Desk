@@ -31,7 +31,7 @@ export const reactPage =
       name,
       unmount: app.mount(main, {
         api: (path, opts) => H.api(path, opts),
-        toast: m => H.toast(m),
+        toast: (m, ms) => H.toast(m, ms),
         icon: (n, size) => H.I(n, size),
         me: () => H.me?.() || '',
         role: () => H.role?.() || '',
