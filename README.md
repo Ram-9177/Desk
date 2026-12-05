@@ -53,7 +53,7 @@ public/                   the browser app: plain JavaScript modules, no build st
   screens/                one file per desk screen: queue (Home), workspace (a ticket), services, users, reports, tenants,
                           sla, email, kitchen, notices, bot, public pages, food …
   router.js               which screen a #/ address opens
-  canteen.js, canteen/    the canteen's student side: core, print, student, filters, time menus (the desk is React: web/canteen/)
+  (canteen)               React: the desk is web/canteen/, the student side web/cafeteria/
   mail.js, mail/          mail desk screens (loaded only for people with a mail role)
   shared.js               rules shared with the server (features, statuses, meals, emoji)
   accounts.js, leads.js   load the Accounts and Leads screens (React, built from web/ into apps/)

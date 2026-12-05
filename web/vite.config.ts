@@ -26,14 +26,24 @@ export default defineConfig({
         'leads-app': here('leads/main.tsx'),
         'food-app': here('food/main.tsx'),
         'canteen-app': here('canteen/main.tsx'),
+        'cafeteria-app': here('cafeteria/main.tsx'),
       },
       preserveEntrySignatures: 'exports-only', // mount() stays exported: the loaders import it
       output: {
         entryFileNames: '[name].js',
         chunkFileNames: 'chunks/[name].js', // stable names: the service worker caches them (network first)
         assetFileNames: '[name][extname]',
-        manualChunks: id =>
-          /node_modules\/(react|react-dom|scheduler|@tanstack|react-router|cookie|set-cookie-parser)\/|\/web\/shared\//.test(id) ? 'vendor' : undefined,
+        // React and the libraries in one chunk; the code the canteen desk and the student canteen share in another
+        advancedChunks: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules[\\/](react|react-dom|scheduler|@tanstack|react-router|cookie|set-cookie-parser)[\\/]|[\\/]web[\\/]shared[\\/]|[\\/]public[\\/]shared\.js/,
+              priority: 2,
+            },
+            { name: 'canteen-common', test: /[\\/]web[\\/]canteen[\\/](lib[\\/]|filters|ui)/, priority: 1 },
+          ],
+        },
       },
     },
   },

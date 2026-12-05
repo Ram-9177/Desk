@@ -2,6 +2,7 @@
 // together. Used on the staff Master Menu (and the student menu). Sorting by price or name lists the matches in one list
 // across categories (as shops do); "Menu order" puts them back. The choices are kept for next time; the search is not.
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Icon } from '../shared/desk.tsx';
 import { ls } from './lib/core.ts';
 
@@ -46,12 +47,15 @@ export function useFilters(key: string, cats: { id: string }[]) {
     if (s.cat && !cats.some(c => c.id === s.cat)) s.cat = ''; // a stored category that no longer exists is dropped
     return s;
   });
+  // at once: a script (or a test) that sets a box reads the list straight after
   const set = (x: Partial<FState>) =>
-    setSt(o => {
-      const n = { ...o, ...x };
-      ls.set(key, { ...n, q: '' });
-      return n;
-    });
+    flushSync(() =>
+      setSt(o => {
+        const n = { ...o, ...x };
+        ls.set(key, { ...n, q: '' });
+        return n;
+      }),
+    );
   const [lo, hi] = (() => {
     if (st.price === 'custom') {
       const a = st.min === '' ? 0 : Math.round(+st.min * 100),
@@ -78,7 +82,8 @@ export function useFilters(key: string, cats: { id: string }[]) {
         : st.sort === 'az'
           ? (a: FRow, b: FRow) => a.name.localeCompare(b.name)
           : null;
-  return { st, set, hit, cmp, clear: () => set(blank()) };
+  const active = !!(q || st.cat || st.type || st.avail || st.price || st.sort || st.deal);
+  return { st, set, hit, cmp, active, clear: () => set(blank()) };
 }
 export function FilterBar({
   id,
@@ -119,7 +124,7 @@ export function FilterBar({
   if (st.sort) chips.push(['sort', name(SORTS, st.sort)]);
   if (st.deal) chips.push(['deal', 'Offers only']);
   const sel = (k: keyof FState, list: string[][]) => (
-    <select data-k={k} value={st[k] as string} onChange={e => set({ [k]: e.target.value })}>
+    <select data-k={k} value={st[k] as string} onChange={e => set({ [k]: e.target.value })} onInput={e => set({ [k]: e.currentTarget.value })}>
       {list.map(([v, l]) => (
         <option key={v} value={v}>
           {l}
@@ -139,6 +144,7 @@ export function FilterBar({
           autoComplete="off"
           value={st.q}
           onChange={e => set({ q: e.target.value })}
+          onInput={e => set({ q: e.currentTarget.value })} // also a value set by a script, which onChange misses
         />
       </div>
       <div className="cn-fsel">
@@ -179,6 +185,7 @@ export function FilterBar({
               placeholder="0"
               value={st.min}
               onChange={e => set({ min: e.target.value })}
+              onInput={e => set({ min: e.currentTarget.value })} // also a value set by a script, which onChange misses
             />
           </label>
           <label>
@@ -192,6 +199,7 @@ export function FilterBar({
               placeholder="Any"
               value={st.max}
               onChange={e => set({ max: e.target.value })}
+              onInput={e => set({ max: e.currentTarget.value })} // also a value set by a script, which onChange misses
             />
           </label>
         </span>

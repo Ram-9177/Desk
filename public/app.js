@@ -1,7 +1,6 @@
 // The browser app starts here. Files load in their original order (shared helpers, then the screens, then the router);
 // the lines after the list start it: the click and hash watchers, the first route, the service worker.
 import './shared.js';
-import './canteen.js';
 import './accounts.js';
 import './install.js';
 import './ui/base.js';
@@ -24,10 +23,9 @@ import './screens/notices.js';
 import './screens/bot.js';
 import './router.js';
 
-import { initCanteen } from './canteen.js';
 import { initReact } from './react.js';
-import { app, esc, toast } from './ui/base.js';
-import { I, S, api, dlg } from './ui/components.js';
+import { toast } from './ui/base.js';
+import { I, S, api } from './ui/components.js';
 import { route } from './router.js';
 
 // a Back link that goes back to where the person came from (else to its own address)
@@ -84,7 +82,6 @@ document.addEventListener('click', e => {
   if (e.target.closest('.corner-btn')) c.classList.toggle('open');
   else c.classList.remove('open');
 });
-initCanteen({ api, esc, toast, I, dlg, app });
 // the screens written in React (Accounts, Leads, …): ONE Desk's helpers, handed over once (react.js)
 initReact({
   api,

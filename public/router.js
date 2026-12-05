@@ -1,5 +1,4 @@
 import { canUse, ADMIN_FEATURES } from './shared.js';
-import { studentCanteen } from './canteen.js';
 import { leadsPage } from './leads.js';
 import { accountsPage } from './accounts.js';
 import { stickyInstall, mountGuide, canInstall } from './install.js';
@@ -19,7 +18,7 @@ import { auditPage, reports } from './screens/reports.js';
 import { tenants } from './screens/tenants.js';
 import { slaPage } from './screens/sla.js';
 import { emailPage } from './screens/email.js';
-import { reactPage } from './react.js';
+import { mountReact, reactPage } from './react.js';
 const foodPage = reactPage('food', 'Food scores'),
   canteenPage = reactPage('canteen', 'Canteen');
 import { noticesAdmin, profile } from './screens/notices.js';
@@ -53,7 +52,7 @@ export async function route() {
   try {
     if (seg[0] === 'd' && seg[2] === 't') return await ticketPage(seg[1], seg[3], q);
     if (seg[0] === 'd' && seg[2] === 'track') return await track(seg[1], q);
-    if (seg[0] === 'd' && seg[2] === 'canteen') return await studentCanteen(seg[1], seg[3], seg[4], q);
+    if (seg[0] === 'd' && seg[2] === 'canteen') return await mountReact('cafeteria', app, `#/d/${seg[1]}/canteen`, 'The canteen'); // the student canteen (React)
     if (seg[0] === 'd' && seg[2] === 'notices') return await noticesPage(seg[1], seg[3]);
     if (seg[0] === 'd') return await portal(seg[1], q, seg[2], seg[3] && decodeURIComponent(seg[3]));
     if (seg[0] === 'login') return login();

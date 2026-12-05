@@ -1,11 +1,21 @@
 import { isFood } from '../shared.js';
-import { canteenCard } from '../canteen.js';
 import { iosHintHtml } from '../install.js';
 import { $, app, esc } from '../ui/base.js';
 import { I, api, guideCard, guideSeen, installBtn, svcIcon, wireGuide } from '../ui/components.js';
 import { noticeBoard, noticeGate, whoStep } from './notices-public.js';
 import { foodScreens, raiseForm } from './food.js';
 import { route } from '../router.js';
+
+// A card on the campus home when the canteen is on
+async function canteenCard(slug, el) {
+  try {
+    const c = await api(`/public/${slug}/canteen`);
+    if (!c.on || !el) return;
+    el.innerHTML = `<a class="svc" href="#/d/${slug}/canteen"><span class="chip c3">${I('utensils', 22)}</span><span class="t"><b>Order from ${esc(c.name)}</b><span class="muted small">${c.open ? 'Open now · order ahead, collect with your token' : 'Closed right now · see the menu'}</span></span><span class="chev">${I('chev')}</span></a>`;
+  } catch {
+    /* no canteen */
+  }
+}
 
 // ================= PUBLIC =================
 export async function portal(slug, q, view, code) {
