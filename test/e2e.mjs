@@ -37,6 +37,7 @@ import * as s31_CanteenStockPrinting from './e2e/31-canteen-stock-printing.mjs';
 import * as s32_CanteenMenuUpload from './e2e/32-canteen-menu-upload.mjs';
 import * as s33_Leads from './e2e/33-leads.mjs';
 import * as s34_Screens from './e2e/34-screens.mjs';
+import * as s35_Accounts from './e2e/35-accounts.mjs';
 
 try {
   await s01_StartUp.steps();
@@ -73,6 +74,7 @@ try {
   await s32_CanteenMenuUpload.steps();
   await s33_Leads.steps();
   await s34_Screens.steps();
+  await s35_Accounts.steps();
 } catch (e) {
   crashed(e);
 } finally {
