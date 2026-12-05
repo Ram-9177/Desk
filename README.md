@@ -41,7 +41,8 @@ src/
                             kitchen, inventory (+ categories, sheets, upload), reports
     mail/                   the shared-mailbox desk: graph, access, sla, ai-call, ai-spend, ingest, send, jobs, threads,
                             settings, hr, attachments, backup, apps, onedrive …; its pure rules in mail-logic.js
-    leads/                  WhatsApp-bot enquiries for tele-callers: access, intake-link, setup, lists, reports
+    leads/                  WhatsApp-bot enquiries for tele-callers, on the new stack (TypeScript, Knex, Zod): core,
+                            reading (what bots send), schemas, access, intake-link, setup, lists, reports
     accounts/               the voucher book (the old St. Mary's Voucher System), the first part on the new stack
                             (TypeScript, Knex, Zod, Redis; see CONTRIBUTING): db, cache, schemas, access, setup,
                             vouchers, vendors, reports
@@ -54,8 +55,8 @@ public/                   the browser app: plain JavaScript modules, no build st
   router.js               which screen a #/ address opens
   canteen.js, canteen/    canteen screens: core, print, student, staff (the desk page) and tabs/ (one file per desk tab)
   mail.js, mail/          mail desk screens (loaded only for people with a mail role)
-  leads.js, shared.js     leads screens; rules shared with the server (features, statuses, meals, emoji)
-  accounts.js             loads the Accounts screens (React, built from web/accounts/ into accounts-app/)
+  shared.js               rules shared with the server (features, statuses, meals, emoji)
+  accounts.js, leads.js   load the Accounts and Leads screens (React, built from web/ into apps/)
 web/                      screens on the new stack (React 19, Vite, Tailwind 4, TanStack Query, React Router 7)
   styles/                 the CSS, one file per area, numbered in load order; the server sends them joined as /styles.css
 test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
@@ -232,7 +233,7 @@ When several students report the same problem on the same day (same campus, serv
 
 ## Leads from the WhatsApp bot (tele-callers)
 
-Enquiries that come in on the campus WhatsApp bot land in **Leads** (staff menu). Tele-callers call each one back, write down how the call went and when to call next. Campus admins see the whole team. It is kept apart from the ticket desk, with its own tables (`src/modules/leads/leads.js`, `public/leads.js`).
+Enquiries that come in on the campus WhatsApp bot land in **Leads** (staff menu). Tele-callers call each one back, write down how the call went and when to call next. Campus admins see the whole team. It is kept apart from the ticket desk, with its own tables (`src/modules/leads/`, screens in `web/leads/`).
 
 **Turn it on** (campus admin or super admin): Leads → **Set up**. Tick the tele-callers (desk service providers), tick **Leads on** and save. The defaults are a first call within 60 minutes and, after no answer, another try 2 hours later. Both count working time only (the campus working hours), so a lead that comes in at night is due the next morning. A new lead goes to the tele-caller with the fewest open leads. Tele-callers who are in no ticket team open straight on Leads and are left out of the desk's points and Fair Score.
 
@@ -314,7 +315,7 @@ A tele-caller sees only their own numbers. **Download leads (CSV)** gives one ro
 Cloudflare (`stmarys-accounts`): debit, credit and on-account vouchers, account heads and blocks, vendors with their
 agreement files and ledger, the dashboard, the cash book and the Excel download. Vouchers are written on a copy of the
 paper voucher and print on the same layout (A5, one on A4, or two on A4). Its own tables (`accounts_*`), its own code
-(`src/modules/accounts/`, `web/accounts/`; built into `public/accounts-app/`). Optional `REDIS_URL` in `.env` shares
+(`src/modules/accounts/`, `web/accounts/`; built into `public/apps/`). Optional `REDIS_URL` in `.env` shares
 its cache (dashboard, vendor ledger) through Redis; without it the cache is in memory.
 
 **Turn it on.** It is off for every campus until the super admin turns it on: Tenants → the campus → Features →

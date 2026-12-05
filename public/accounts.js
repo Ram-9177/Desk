@@ -1,4 +1,4 @@
-// Accounts (#/c/accounts): the screens are written in React (web/accounts/, built into public/accounts-app/ by
+// Accounts (#/c/accounts): the screens are written in React (web/accounts/, built into public/apps/ by
 // `npm run build:web`). This page loads them and mounts them inside ONE Desk's own page, handing over ONE Desk's API
 // helper (sign-in, campus, offline messages), its toast and icons: so sign-in, the menu and the campus picker stay ONE Desk's.
 let H; // { api, toast, I, me }
@@ -20,7 +20,7 @@ export async function accountsPage(main) {
   }
   let app;
   try {
-    app = await import('./accounts-app/accounts-app.js');
+    app = await import('./apps/accounts-app.js');
   } catch {
     main.innerHTML = '<p class="err">Accounts could not be loaded. Check your connection and open it again.</p>';
     return;

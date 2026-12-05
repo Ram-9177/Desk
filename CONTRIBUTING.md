@@ -25,16 +25,21 @@ Redis 7, Zod, tested with Vitest + Supertest; **screens** React 19 + TypeScript,
 React Router 7 and our own small component library (no Radix or shadcn), tested with Vitest + Testing Library.
 Sign-in and email (Power Automate) stay ONE Desk's own while the parts move.
 
-**Accounts is the first part on it** (`src/modules/accounts/*.ts`, `web/accounts/`). The rest keeps working as it is
-and moves in this order, each its own pull request with the end-to-end suite passing before and after: Leads →
+**On it so far: Accounts and Leads** (`src/modules/<name>/*.ts`, `web/<name>/`). The rest keeps working as it is
+and moves in this order, each its own pull request with the end-to-end suite passing before and after: ~~Leads~~ (done) →
 Canteen → Food → Mail desk → the ticket desk and admin screens → sign-in last (JWT RS256 and bcrypt: existing
 passwords are checked the old way once and saved the new way, so nobody is locked out).
 
 - **Server TypeScript runs as it is** (Node strips the types): no build step on the server. Write only syntax that can
   be stripped (no `enum`, `namespace` or parameter properties) and import with the `.ts` ending. `npm run typecheck`.
-- **Screens are built**: `npm run build:web` writes `public/<app>-app/`, which is committed (the server installs no
-  build tools). CI fails if the committed build is out of date.
-- **Queries** through Knex (`src/modules/accounts/db.ts`), **request bodies** through Zod schemas (`schemas.ts`),
+- **Screens are built**: `npm run build:web` writes `public/apps/` (`<name>-app.js` per module, React and the
+  libraries once in `chunks/vendor.js`), which is committed (the server installs no build tools). CI fails if the
+  committed build is out of date. A new module adds its entry in `web/vite.config.ts`, a small loader
+  `public/<name>.js` (copy `public/leads.js`) and its files to `public/sw.js`.
+- **What ONE Desk hands the screens** (its API helper, toast, icons, the campus) is `web/shared/host.tsx`.
+- **Moving a screen keeps its look and its tests**: the React version draws the same ONE Desk classes and ids
+  (Leads keeps `22-leads.css`), so the headless-Chrome screen test (`test/e2e/ui-smoke.mjs`) runs unchanged and proves it.
+- **Queries** through Knex (one shared pool: `src/lib/knex.ts`), **request bodies** through Zod schemas (`schemas.ts`),
   **caches** through `cache.ts` (Redis when `REDIS_URL` is set, else memory).
 - **Tests**: `npm run test:unit` (Vitest; set `TEST_DATABASE_URL` as for `npm test`), plus the end-to-end suites.
 

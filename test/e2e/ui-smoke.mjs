@@ -91,6 +91,7 @@ export async function uiSmoke(tok, id) {
     await sleep(1200);
     check('app opens without a connection (from the offline cache)', await js(`return document.title === 'ONE Desk' && !!document.querySelector('#app')`));
     await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    let shot = 0;
     const visit = async (name, route, token, probe, who = 'student') => {
       await js(`localStorage.clear(); sessionStorage.clear(); ${token ? `localStorage.setItem('tok', ${JSON.stringify(token)});` : ''}`);
       errors.length = 0;
@@ -102,6 +103,15 @@ export async function uiSmoke(tok, id) {
         if (!found && probe !== '#wf') await js(`const c = document.querySelector('#wf [value=${who}]'); if (c) c.click();`).catch(() => {});
       } // a team picked: "I'm" comes first
       await sleep(400);
+      if (process.env.UI_SHOTS && found) {
+        // UI_SHOTS=/some/folder saves a picture of each screen visited (to look at the design)
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        fs.mkdirSync(process.env.UI_SHOTS, { recursive: true });
+        fs.writeFileSync(
+          `${process.env.UI_SHOTS}/${String(++shot).padStart(3, '0')}-${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}.png`,
+          Buffer.from(data, 'base64'),
+        );
+      }
       const tags = found ? await js(`return (document.body.innerText.match(/\\((optional|required)\\)/gi) || []).join(' ')`) : '';
       check(`${name}`, found && !errors.length && !tags, !found ? `missing ${probe}` : tags ? `shows ${tags}` : errors.join(' | ').slice(0, 200));
     };
