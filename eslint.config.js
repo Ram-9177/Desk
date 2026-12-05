@@ -1,8 +1,9 @@
 import globals from 'globals';
+import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['node_modules/**', 'coverage/**', 'dist/**'],
+    ignores: ['node_modules/**', 'coverage/**', 'dist/**', 'public/accounts-app/**'],
   },
   {
     files: ['**/*.js', '**/*.mjs'],
@@ -16,6 +17,19 @@ export default [
       'no-unused-vars': ['warn', { ignoreRestSiblings: true, argsIgnorePattern: '^_' }],
       'no-undef': 'error',
     },
+  },
+  // TypeScript (the server modules moved to the new stack, and the React screens in web/)
+  ...tseslint.configs.recommended.map(c => ({ ...c, files: ['**/*.ts', '**/*.tsx'] })),
+  {
+    files: ['**/*.ts', '**/*.tsx'],
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['warn', { ignoreRestSiblings: true, argsIgnorePattern: '^_' }],
+      '@typescript-eslint/no-explicit-any': 'off',
+    },
+  },
+  {
+    files: ['web/**/*.ts', 'web/**/*.tsx'],
+    languageOptions: { globals: globals.browser },
   },
   // The tests also send functions into headless Chrome, which use browser globals.
   {

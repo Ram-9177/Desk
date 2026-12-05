@@ -1,5 +1,5 @@
 // End-to-end tests, part of test/e2e.mjs (run with npm test): Accounts (vouchers, vendors, cash book, roles).
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -409,7 +409,7 @@ export async function steps() {
   await ok('a role taken away', `/accounts/people/${vani.id}`, { token: adi.tok, ...A, method: 'DELETE' });
   await fails('…opens nothing any more', '/accounts/vouchers', { token: vani.tok, ...A }, 403);
 
-  sec('Accounts: bringing in the old voucher system (tools/import-accounts.mjs)');
+  sec('Accounts: bringing in the old voucher system (tools/import-accounts.ts)');
   {
     // a D1 export as Cloudflare writes it, with the old system's tables (columns as they were)
     const d = new DatabaseSync(':memory:');
@@ -465,34 +465,31 @@ export async function steps() {
       mapFile = path.join(TMP, 'old-map.json');
     fs.writeFileSync(file, dump);
     fs.writeFileSync(mapFile, JSON.stringify({ colleges: { smgg: 'ALPHA' }, users: { user2: 'chitra.acc@example.com' } }));
-    const tool = (...a) => {
-      try {
-        return {
-          code: 0,
-          out: execFileSync(process.execPath, ['--no-warnings', path.join(ROOT, 'tools/import-accounts.mjs'), file, mapFile, ...a], {
-            env: { ...process.env, DATABASE_URL: DB_URL, UPLOAD_DIR: UPLOADS },
-            encoding: 'utf8',
-          }),
-        };
-      } catch (e) {
-        return { code: e.status, out: String(e.stdout) + String(e.stderr) };
-      }
-    };
+    // run in the background (not blocking this process), so the test's open connections to the server stay alive
+    const tool = (...a) =>
+      new Promise(res =>
+        execFile(
+          process.execPath,
+          ['--no-warnings', path.join(ROOT, 'tools/import-accounts.ts'), file, mapFile, ...a],
+          { env: { ...process.env, DATABASE_URL: DB_URL, UPLOAD_DIR: UPLOADS }, encoding: 'utf8' },
+          (e, out, err) => res({ code: e ? e.code : 0, out: String(out) + String(err) }),
+        ),
+      );
     const before = (await q('SELECT count(*)::int n FROM accounts_vouchers'))[0].n;
-    const dry = tool();
+    const dry = await tool();
     check(
       'a dry run says what would come in and writes nothing',
       dry.code === 0 && /smgg\s+→ ALPHA\s+11 vouchers/.test(dry.out) && (await q('SELECT count(*)::int n FROM accounts_vouchers'))[0].n === before,
       dry.out.slice(-600),
     );
     check('…the old clerk would become a Clerk with Excel added', /admin2\s+→ chitra\.acc@example\.com → Clerk \+export/.test(dry.out), dry.out.slice(-600));
-    const ap = tool('--apply');
+    const ap = await tool('--apply');
     check(
       'the import brings every old voucher in, with the same total',
       ap.code === 0 && /ALPHA: old 11 vouchers ₹7,200 — in ONE Desk 11 ₹7,200 ✓/.test(ap.out),
       ap.out.slice(-800),
     );
-    const again = tool('--apply');
+    const again = await tool('--apply');
     check('run again, it brings in nothing twice', again.code === 0 && /Imported: 0 vouchers \(12 already there\)/.test(again.out), again.out.slice(-400));
     const r = (await api('/accounts/vouchers?q=Old%20purpose&limit=50', { token: adi.tok, ...A })).data;
     check(

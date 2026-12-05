@@ -1,8 +1,8 @@
 // Bring the old St. Mary's Voucher System (Cloudflare D1 database "st-marys-vouchers") into ONE Desk's Accounts.
 // Reads the D1 export (the .sql file from the Cloudflare backup: d1/st-marys-vouchers.sql), checks everything, and
 // writes nothing unless told to:
-//   node --env-file=.env tools/import-accounts.mjs <dump.sql> [map.json]            a dry run: what would come in, and what is missing
-//   node --env-file=.env tools/import-accounts.mjs <dump.sql> [map.json] --apply    bring it in (one transaction: all or nothing)
+//   node --env-file=.env tools/import-accounts.ts <dump.sql> [map.json]            a dry run: what would come in, and what is missing
+//   node --env-file=.env tools/import-accounts.ts <dump.sql> [map.json] --apply    bring it in (one transaction: all or nothing)
 // Running it again brings in only what is new (vouchers by their old id, vendors by their number, heads and blocks by name),
 // so it can be run once now and once more on the day the old system is switched off.
 // map.json (optional) says which ONE Desk campus each old college is, and which ONE Desk person each old username is:
@@ -20,14 +20,15 @@ const args = process.argv.slice(2),
   files = args.filter(a => !a.startsWith('--'));
 const [dumpPath, mapPath] = files;
 if (!dumpPath || !fs.existsSync(dumpPath)) {
-  console.log('Usage: node --env-file=.env tools/import-accounts.mjs <st-marys-vouchers.sql> [map.json] [--apply]');
+  console.log('Usage: node --env-file=.env tools/import-accounts.ts <st-marys-vouchers.sql> [map.json] [--apply]');
   process.exit(1);
 }
-const map = mapPath ? JSON.parse(fs.readFileSync(mapPath, 'utf8')) : {};
-const COLLEGES = { smgg: 'CHEBROLU', smwec: 'BUDAMPADU', smhyd: 'HYDERABAD', ...(map.colleges || {}) };
-const USERS = Object.fromEntries(Object.entries(map.users || {}).map(([k, v]) => [String(k).toLowerCase(), String(v).toLowerCase()]));
+type Row = Record<string, any>;
+const map: Row = mapPath ? JSON.parse(fs.readFileSync(mapPath, 'utf8')) : {};
+const COLLEGES: Record<string, string> = { smgg: 'CHEBROLU', smwec: 'BUDAMPADU', smhyd: 'HYDERABAD', ...(map.colleges || {}) };
+const USERS: Record<string, string> = Object.fromEntries(Object.entries(map.users || {}).map(([k, v]) => [String(k).toLowerCase(), String(v).toLowerCase()]));
 // the print header each college had in the old system (used where the campus has not set its own yet)
-const HEADER = {
+const HEADER: Record<string, { code: string; name: string; lines: string; logo: string }> = {
   smgg: {
     code: 'SMGG',
     name: "St. Mary's Group of Institutions Guntur",
@@ -51,7 +52,7 @@ const HEADER = {
   },
 };
 const MAIN_ADMINS = ['admin', 'admin_stmw', 'admin_smhyd', 'baji']; // the old system's main administrators (every permission, every college)
-const OLD_DEFAULT = {
+const OLD_DEFAULT: Record<string, string> = {
   admin:
     'view_dashboard,view_analytics,create_voucher,view_own_vouchers,view_all_vouchers,edit_voucher,print_voucher,export_excel,cash_book,link_excel,printer_setup,account_heads,view_vendor_ledger,manage_vendors,create_users,reset_passwords,block_users',
   user: 'create_voucher,view_own_vouchers,print_voucher,view_vendor_ledger',
@@ -67,14 +68,14 @@ const sql = fs
   .join('\n');
 try {
   old.exec(sql);
-} catch (e) {
+} catch (e: any) {
   console.log(`The file could not be read as a D1 export: ${e.message}`);
   process.exit(1);
 }
-const has = t => !!old.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
-const rows = (t, where = '') => (has(t) ? old.prepare(`SELECT * FROM ${t} ${where}`).all() : []);
-const col = c => {
-  c = String(c || 'smgg').toLowerCase();
+const has = (t: string) => !!old.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
+const rows = (t: string, where = ''): Row[] => (has(t) ? old.prepare(`SELECT * FROM ${t} ${where}`).all() : []);
+const col = (x: unknown): string => {
+  const c = String(x || 'smgg').toLowerCase();
   return c === 'smg' ? 'smgg' : c === 'smh' ? 'smhyd' : c;
 };
 const vouchers = rows('vouchers'),
@@ -88,17 +89,37 @@ console.log(
 );
 
 // ---------- 2. match it to ONE Desk ----------
-const { pool, one, all, run, uid, now, tx, insert } = await import('../src/db.js');
-const { PERM_KEYS, ROLES, inWords } = await import('../src/modules/accounts/core.js');
-const tenants = {},
-  problems = [];
+const { knex, uid, now } = await import('../src/modules/accounts/db.ts');
+const { pool } = await import('../src/db.js');
+const { PERM_KEYS, ROLES, inWords } = await import('../src/modules/accounts/core.ts');
+// every query goes through Knex; inside the import, through its one transaction
+let db: any = knex;
+const one = async (sql: string, ...a: unknown[]): Promise<any> => (await db.raw(sql, a)).rows[0];
+const all = async (sql: string, ...a: unknown[]): Promise<any[]> => (await db.raw(sql, a)).rows;
+const run = async (sql: string, ...a: unknown[]) => ({ changes: (await db.raw(sql, a)).rowCount as number });
+const insert = (t: string, row: Record<string, unknown>) => db(t).insert(row);
+const tx = (fn: () => Promise<void>) =>
+  knex.transaction(async (trx: any) => {
+    db = trx;
+    try {
+      await fn();
+    } finally {
+      db = knex;
+    }
+  });
+const end = async () => {
+  await knex.destroy();
+  await pool.end();
+};
+const tenants: Record<string, Row> = {},
+  problems: string[] = [];
 for (const c of new Set([...vouchers, ...heads, ...blocks, ...vendors].map(r => col(r.college)))) {
   const code = COLLEGES[c];
   const tn = code ? await one('SELECT * FROM tenants WHERE upper(code)=upper(?) OR lower(slug)=lower(?)', code, code) : null;
   if (!tn) problems.push(`Old college "${c}" has no ONE Desk campus${code ? ` (looked for ${code})` : ''}: add it to map.json "colleges"`);
   else tenants[c] = tn;
 }
-const people = {};
+const people: Record<string, Row> = {};
 for (const [u, email] of Object.entries(USERS)) {
   const p = await one('SELECT id, name, email, role, tenant_id, is_active FROM users WHERE lower(email)=?', email);
   if (!p) problems.push(`Old user "${u}": no ONE Desk person with the email ${email}`);
@@ -106,15 +127,15 @@ for (const [u, email] of Object.entries(USERS)) {
   else if (p.role === 'super_admin') people[u] = { ...p, sa: true };
   else people[u] = p;
 }
-const oldName = u => {
-  u = String(u || '').toLowerCase();
+const oldName = (x: unknown): string => {
+  const u = String(x || '').toLowerCase();
   return u === 'admin' || u === 'admin_stmw' || u === 'admin_smhyd' ? 'admin1' : u === 'user2' ? 'admin2' : u === 'user3' ? 'admin3' : u;
 };
-const personOf = u => people[String(u || '').toLowerCase()] || people[oldName(u)] || null;
+const personOf = (u: unknown): Row | null => people[String(u || '').toLowerCase()] || people[oldName(u)] || null;
 const unmapped = [...new Set(vouchers.map(v => String(v.created_by || '').toLowerCase()).filter(u => u && !personOf(u)))];
 
 // old permissions → Accounts permissions, and the nearest role
-const PERM = {
+const PERM: Record<string, string[]> = {
   view_dashboard: ['dashboard'],
   view_analytics: ['dashboard'],
   create_voucher: ['create'],
@@ -135,7 +156,7 @@ const PERM = {
   manage_colleges: ['setup'],
   change_admin_key: ['setup'],
 };
-const accessOf = u => {
+const accessOf = (u: Row): { perms: string[]; colleges: string[] } => {
   if (MAIN_ADMINS.includes(String(u.username).toLowerCase())) return { perms: PERM_KEYS, colleges: Object.keys(tenants) };
   const list = String(u.permissions || OLD_DEFAULT[u.role] || '')
     .split(',')
@@ -154,19 +175,19 @@ const accessOf = u => {
     .filter(c => tenants[c]);
   return { perms: PERM_KEYS.filter(k => p.has(k)), colleges: colleges.includes('*') ? Object.keys(tenants) : colleges };
 };
-const nearest = perms => {
-  let best = null;
+const nearest = (perms: string[]) => {
+  let best: { role: keyof typeof ROLES; add: string[]; remove: string[]; cost: number } = { role: 'viewer', add: [], remove: [], cost: Infinity };
   for (const [role, r] of Object.entries(ROLES)) {
-    const add = perms.filter(k => !r.perms.includes(k)),
+    const add = perms.filter(k => !(r.perms as string[]).includes(k)),
       remove = r.perms.filter(k => !perms.includes(k)),
       cost = add.length + remove.length;
-    if (!best || cost < best.cost) best = { role, add, remove, cost };
+    if (cost < best.cost) best = { role: role as keyof typeof ROLES, add, remove, cost };
   }
   return best;
 };
 
 // ---------- 3. what would come in ----------
-const byCollege = {};
+const byCollege: Record<string, Row> = {};
 for (const v of vouchers) {
   const c = col(v.college);
   const b = (byCollege[c] ||= { vouchers: 0, deleted: 0, amount: 0, heads: 0, blocks: 0, vendors: 0 });
@@ -180,7 +201,7 @@ for (const [t, k] of [
   [heads, 'heads'],
   [blocks, 'blocks'],
   [vendors.filter(v => !v.deleted_at), 'vendors'],
-])
+] as [Row[], string][])
   for (const r of t) (byCollege[col(r.college)] ||= { vouchers: 0, deleted: 0, amount: 0, heads: 0, blocks: 0, vendors: 0 })[k]++;
 console.log('\nBy college (old → ONE Desk campus):');
 for (const [c, b] of Object.entries(byCollege))
@@ -200,26 +221,26 @@ if (unmapped.length) console.log(`\nVouchers entered by people not mapped (they 
 if (problems.length) console.log('\nTo fix first:\n  ' + problems.join('\n  '));
 if (!apply) {
   console.log(`\nDry run: nothing was written. ${problems.length ? 'Fix the points above, then run' : 'Run'} again with --apply to bring it in.`);
-  await pool.end();
+  await end();
   process.exit(problems.length ? 1 : 0);
 }
 if (problems.length) {
   console.log('\nNot applied: fix the points above first.');
-  await pool.end();
+  await end();
   process.exit(1);
 }
 
 // ---------- 4. bring it in (all or nothing) ----------
 const UPLOAD_DIR = process.env.UPLOAD_DIR || 'data/uploads';
-const written = [];
+const written: string[] = [];
 const stats = { vouchers: 0, skipped: 0, heads: 0, blocks: 0, vendors: 0, files: 0, roles: 0, history: 0 };
-const norm = s =>
+const norm = (s: unknown) =>
   String(s || '')
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase();
-const iso = s => {
-  s = String(s || '')
+const iso = (x: unknown): string => {
+  const s = String(x || '')
     .trim()
     .replace(/\//g, '-');
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
@@ -250,7 +271,7 @@ try {
     for (const [list, table, typed] of [
       [heads, 'accounts_heads', true],
       [blocks, 'accounts_blocks', false],
-    ])
+    ] as [Row[], string, boolean][])
       for (const r of list) {
         const tn = tenants[col(r.college)],
           name = String(r.name || '').trim();
@@ -271,7 +292,7 @@ try {
       const tn = tenants[col(v.college)],
         code = String(v.vendor_id || v.id).trim();
       if (await one('SELECT 1 x FROM accounts_vendors WHERE tenant_id=? AND lower(vendor_code)=lower(?)', tn.id, code)) continue;
-      let extra = {};
+      let extra: Row = {};
       try {
         extra = JSON.parse(v.data_json || '{}') || {};
       } catch {
@@ -338,7 +359,7 @@ try {
         stats.files++;
       }
     }
-    const TYPE_CODE = { debit: 'DV', onaccount: 'OA', credit: 'CV' };
+    const TYPE_CODE: Record<string, string> = { debit: 'DV', onaccount: 'OA', credit: 'CV' };
     for (const v of vouchers) {
       const tn = tenants[col(v.college)];
       if (await one('SELECT 1 x FROM accounts_vouchers WHERE tenant_id=? AND legacy_id=?', tn.id, v.id)) {
@@ -406,11 +427,13 @@ try {
       }
     }
     // the old history, kept as it was (who, what, when), once
-    const seen = new Set((await all("SELECT meta FROM audit_logs WHERE action LIKE 'accounts.legacy.%'")).map(r => JSON.parse(r.meta || '{}').legacy_id));
+    const seen = new Set(
+      (await all("SELECT meta FROM audit_logs WHERE action LIKE 'accounts.legacy.%'")).map((r: Row) => JSON.parse(r.meta || '{}').legacy_id),
+    );
     const home = Object.values(tenants)[0];
     for (const l of logs) {
       if (seen.has(l.id)) continue;
-      let d = {};
+      let d: Row = {};
       try {
         d = JSON.parse(l.details || '{}') || {};
       } catch {
@@ -441,10 +464,10 @@ try {
       created_at: now(),
     });
   });
-} catch (e) {
+} catch (e: any) {
   for (const k of written) fs.rmSync(path.join(UPLOAD_DIR, k), { force: true });
   console.error('\nNothing was imported (all or nothing):', e.message);
-  await pool.end();
+  await end();
   process.exit(1);
 }
 console.log(
@@ -463,4 +486,4 @@ for (const [c, tn] of Object.entries(tenants)) {
   );
 }
 console.log('\nNext: the super admin turns Accounts on for these campuses (Tenants → Features), then checks Accounts → People.');
-await pool.end();
+await end();

@@ -11,7 +11,7 @@ import './lib/polish.js';
 import './modules/food/food.js';
 import './modules/canteen/canteen.js';
 import './modules/leads/leads.js';
-import './modules/accounts/accounts.js';
+import './modules/accounts/accounts.ts';
 import './lib/images.js';
 import './lib/mailer.js';
 import './lib/netguard.js';
@@ -51,7 +51,7 @@ import './admin/provision.js';
 
 import { uid, now, insert, one, run, all, pool } from './db.js';
 import { leads } from './modules/leads/leads.js';
-import { accounts } from './modules/accounts/accounts.js';
+import { accounts } from './modules/accounts/accounts.ts';
 import express from 'express';
 import path from 'node:path';
 import { getSettings, setSetting, HOW_IT_WORKS } from './lib/mailer.js';
