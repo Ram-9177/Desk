@@ -208,6 +208,11 @@ describe('the routes', () => {
     await request(app).put(`/api/accounts/people/${U.anil}`).set(as(U.anil)).send({ role: 'admin' }).expect(403);
     await request(app).put(`/api/accounts/people/${U.other}`).set(as(U.adi)).send({ role: 'viewer' }).expect(400);
   });
+  it('offers the phones of earlier advances on the voucher form', async () => {
+    const b = (await request(app).get('/api/accounts/boot').set(as(U.chitra)).expect(200)).body.data;
+    expect(b.phones).toEqual([{ phone: '9876500000', name: 'Ramu' }]);
+    expect((await request(app).get('/api/accounts/boot').set(as(U.vani)).expect(200)).body.data.phones).toEqual([]); // a viewer makes no vouchers
+  });
   it('keeps a vendor ledger and refuses files that are not PDF, Word or photos', async () => {
     const ven = { company_name: 'Ramu Electricals', phone: '9876500020', agreed: 10000, period_start: '2026-01-01', period_end: '2027-12-31' };
     const html = 'data:text/html;base64,' + Buffer.from('<script>x</script>').toString('base64');

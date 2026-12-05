@@ -41,6 +41,7 @@ export interface Boot {
   settings: Settings;
   campus: { id: string; code: string; name: string };
   people: { id: string; name: string }[];
+  phones?: { phone: string; name: string }[];
 }
 export interface Voucher {
   id: string;

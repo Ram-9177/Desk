@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useBoot, useChange, useVouchers, type Filters } from '../api.ts';
 import { useHost } from '../host.tsx';
-import { csvOf, download } from '../lib/csv.ts';
+import { downloadLedger, downloadVouchers } from '../lib/excel.ts';
 import { dmy, inr, plural, todayIso } from '../lib/format.ts';
 import { MODES, TYPES, type Voucher } from '../lib/types.ts';
 import { usePrint } from '../print.ts';
@@ -107,22 +107,35 @@ export default function Vouchers() {
             </Button>
           )}
           {can.export && (
-            <Button
-              icon="download"
-              onClick={async () => {
-                try {
-                  const d = await api<{ vouchers: Voucher[]; campus: string }>(
-                    `/accounts/export?${new URLSearchParams(Object.entries(f).filter(([, v]) => v))}`,
-                  );
-                  download(csvOf(d.vouchers), `vouchers-${d.campus}-${todayIso()}.csv`);
-                  toast(`${plural(d.vouchers.length, 'voucher')} downloaded`);
-                } catch (e) {
-                  toast((e as Error).message);
-                }
-              }}
-            >
-              Excel
-            </Button>
+            <>
+              {(['vouchers', 'ledger'] as const).map(kind => (
+                <Button
+                  key={kind}
+                  icon="download"
+                  data-testid={`excel-${kind}`}
+                  title={
+                    kind === 'ledger'
+                      ? 'Head-wise ledger: a sheet per account head with cash and cheque totals'
+                      : 'Every voucher in the list, with all its details'
+                  }
+                  onClick={async () => {
+                    try {
+                      const d = await api<{ vouchers: Voucher[]; campus: string }>(
+                        `/accounts/export?${new URLSearchParams(Object.entries(f).filter(([, v]) => v))}`,
+                      );
+                      if (!d.vouchers.length) return toast('No vouchers match the filters');
+                      if (kind === 'ledger') downloadLedger(d.vouchers, d.campus, `Ledger-${d.campus}-${todayIso()}.xlsx`);
+                      else downloadVouchers(d.vouchers, `Vouchers-${d.campus}-${todayIso()}.xlsx`);
+                      toast(`${plural(d.vouchers.length, 'voucher')} downloaded`);
+                    } catch (e) {
+                      toast((e as Error).message);
+                    }
+                  }}
+                >
+                  {kind === 'ledger' ? 'Ledger' : 'Excel'}
+                </Button>
+              ))}
+            </>
           )}
           {can.create && (
             <Button variant="primary" icon="plus" onClick={() => nav('/new')}>

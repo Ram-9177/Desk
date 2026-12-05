@@ -65,6 +65,17 @@ export function register() {
                 .whereNull('closed')
                 .orderBy('vendor_code')
             : [],
+        // the phones of people given an advance before (on-account vouchers), offered as the form's suggestions
+        phones: a.can.create
+          ? await knex('accounts_vouchers')
+              .select('recipient_phone as phone', knex.raw('max(paid_to) as name'))
+              .where({ tenant_id: tid, type: 'onaccount' })
+              .whereNull('deleted_at')
+              .whereRaw("coalesce(recipient_phone,'') <> ''")
+              .groupBy('recipient_phone')
+              .orderByRaw('max(date) DESC')
+              .limit(300)
+          : [],
         settings: settingsOut(s),
         campus: { id: a.tenant.id, code: a.tenant.code, name: a.tenant.name },
         people: a.can.view_all
