@@ -11,6 +11,7 @@ import './lib/polish.js';
 import './modules/food/food.js';
 import './modules/canteen/canteen.js';
 import './modules/leads/leads.js';
+import './modules/accounts/accounts.ts';
 import './lib/images.js';
 import './lib/mailer.js';
 import './lib/netguard.js';
@@ -50,6 +51,7 @@ import './admin/provision.js';
 
 import { uid, now, insert, one, run, all, pool } from './db.js';
 import { leads } from './modules/leads/leads.js';
+import { accounts } from './modules/accounts/accounts.ts';
 import express from 'express';
 import path from 'node:path';
 import { getSettings, setSetting, HOW_IT_WORKS } from './lib/mailer.js';
@@ -57,7 +59,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { kindOf, heicToJpeg, MIME } from './lib/images.js';
 import { PORT, ROOT, SECRET, UPLOAD_DIR, app, base } from './core/app.js';
-import { HttpErr, bad, closing, jobsRunning, notFound, startClosing, tzOk, wrap } from './core/http.js';
+import { HttpErr, bad, closing, jobsRunning, mw, notFound, startClosing, tzOk, wrap } from './core/http.js';
 import { limit, workOf } from './core/auth.js';
 import { tenantRow } from './desk/domain.js';
 import { queue } from './core/notify.js';
@@ -110,6 +112,8 @@ else
   }
 // Leads: enquiries from the campus WhatsApp bot (and old ones imported) for tele-callers to call back (leads.js)
 leads({ app, S, wrap, bad, notFound, HttpErr, limit, tenantRow, base });
+// Accounts: the campus voucher book, vendors and cash book (the old St. Mary's Voucher System), for people with an Accounts role (accounts.js)
+accounts({ app, S, wrap, mw, bad, notFound, HttpErr, limit, tenantRow, UPLOAD_DIR });
 app.use('/api', S);
 
 app.use('/api', (_q, _r, next) => next(notFound()));

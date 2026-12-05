@@ -1,0 +1,20 @@
+{
+  // The server's TypeScript runs as it is: Node strips the types (no build step on the server). This file is only for
+  // `npm run typecheck`. Write only syntax that can be stripped (no enums, namespaces or parameter properties), and
+  // import other TypeScript files with their .ts ending.
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "test/unit/**/*.ts", "tools/**/*.ts"]
+}

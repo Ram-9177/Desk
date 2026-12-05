@@ -3,3 +3,4 @@ package-lock.json
 typos.json
 data/
 deploy/*.inc
+public/accounts-app/

@@ -3,6 +3,7 @@
 import './shared.js';
 import './canteen.js';
 import './leads.js';
+import './accounts.js';
 import './install.js';
 import './ui/base.js';
 import './ui/components.js';
@@ -27,6 +28,7 @@ import './router.js';
 
 import { initCanteen } from './canteen.js';
 import { initLeads } from './leads.js';
+import { initAccounts } from './accounts.js';
 import { app, esc, toast } from './ui/base.js';
 import { I, S, api, dlg } from './ui/components.js';
 import { route } from './router.js';
@@ -98,6 +100,7 @@ initLeads({
     route();
   },
 });
+initAccounts({ api, toast, I, me: () => S.me?.user?.name || '' });
 addEventListener('hashchange', route);
 route();
 // Installable app (PWA): the service worker caches the screens for offline opening; install.js handles the Install button and the guide.

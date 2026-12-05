@@ -18,6 +18,26 @@ See **Code layout** in the README. In short:
 - **Tests**: the `test/e2e/` part for that area; it exports `steps()`. Something a later part needs is exported.
 - Shared helpers without routes go in `src/lib/`; the main schema is in `src/db.js`.
 
+## The new stack (moving over one part at a time)
+
+ONE Desk is moving, one module at a time, to: **server** Node.js + TypeScript, Express 4, PostgreSQL 16 through Knex,
+Redis 7, Zod, tested with Vitest + Supertest; **screens** React 19 + TypeScript, Vite, Tailwind CSS 4, TanStack Query,
+React Router 7 and our own small component library (no Radix or shadcn), tested with Vitest + Testing Library.
+Sign-in and email (Power Automate) stay ONE Desk's own while the parts move.
+
+**Accounts is the first part on it** (`src/modules/accounts/*.ts`, `web/accounts/`). The rest keeps working as it is
+and moves in this order, each its own pull request with the end-to-end suite passing before and after: Leads →
+Canteen → Food → Mail desk → the ticket desk and admin screens → sign-in last (JWT RS256 and bcrypt: existing
+passwords are checked the old way once and saved the new way, so nobody is locked out).
+
+- **Server TypeScript runs as it is** (Node strips the types): no build step on the server. Write only syntax that can
+  be stripped (no `enum`, `namespace` or parameter properties) and import with the `.ts` ending. `npm run typecheck`.
+- **Screens are built**: `npm run build:web` writes `public/<app>-app/`, which is committed (the server installs no
+  build tools). CI fails if the committed build is out of date.
+- **Queries** through Knex (`src/modules/accounts/db.ts`), **request bodies** through Zod schemas (`schemas.ts`),
+  **caches** through `cache.ts` (Redis when `REDIS_URL` is set, else memory).
+- **Tests**: `npm run test:unit` (Vitest; set `TEST_DATABASE_URL` as for `npm test`), plus the end-to-end suites.
+
 ## How a change reaches live
 
 1. Work on a branch; open a pull request to `main`. The tests and lint run on it.
@@ -29,7 +49,9 @@ See **Code layout** in the README. In short:
 ## Before a commit
 
 ```bash
-npm run lint:check && npm run format:check
+npm run lint:check && npm run format:check          # lint:check also runs the TypeScript check
+npm run build:web                                    # after any change in web/
+TEST_DATABASE_URL=postgres://postgres:pg@localhost/postgres npm run test:unit
 TEST_DATABASE_URL=postgres://postgres:pg@localhost/postgres npm test
 ```
 

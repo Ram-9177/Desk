@@ -51,6 +51,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Types (TypeScript)
+        run: npm run typecheck
+
+      - name: Unit and API tests (Vitest + Supertest, Testing Library)
+        run: npm run test:unit
+
+      - name: Built screens match their source (run npm run build:web and commit)
+        run: npm run build:web && git diff --exit-code --stat public/accounts-app
+
       - name: Outbound address guard
         run: npm run test:net
       - name: Canteen insights

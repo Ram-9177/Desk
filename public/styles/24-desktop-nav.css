@@ -403,3 +403,20 @@
 .mst li.done b {
   color: var(--text-2);
 }
+/* the brand at the top of the side rail: the name only, St.Mary's ONE (no logo tile) */
+.snrail-name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.05;
+  font-weight: 800;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+.snrail-name small {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-meta);
+}

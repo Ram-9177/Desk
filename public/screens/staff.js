@@ -121,6 +121,12 @@ export async function shell(active, render, title) {
     S.leadsOn = !!c.on;
     S.leadsOnly = !!(c.use && c.caller && c.desk === false);
   } // tele-callers; admins (to set it up)
+  if (S.accountsFor !== S.tenant) {
+    S.accountsFor = S.tenant;
+    const c = S.tenant && campusOn(tenantObj(), 'accounts') ? await api('/accounts/access').catch(() => ({})) : {};
+    S.accountsOk = !!c.use;
+    S.accountsOnly = !!(c.use && c.desk === false);
+  } // people with an Accounts role on this campus (and the super admin), when the campus has Accounts on
   // every screen a person may open; the header shows `nav`, the phone's More sheet the ones not on the tab bar
   // a campus admin sees only the features the super admin left on for them (People → Edit → Features); providers keep their screens
   const f = k => admin && canUse(u, k),
@@ -134,6 +140,7 @@ export async function shell(active, render, title) {
     // the Executive appointments app (OAMS): admins only, when the campus has it on and the super admin left it on for them
     campusOn(tenantObj(), 'appointments') && f('appointments') && ['c/appointments', 'Appointments', 'calendar'],
     S.leadsOk && ['c/leads', 'Leads', 'phone'],
+    S.accountsOk && ['c/accounts', 'Accounts', 'cash'],
     f('attention') && ['c/attention', 'Attention', 'bell'],
     mine('reports') && ['c/reports', 'Reports', 'chart'],
     mine('notices') &&
@@ -149,16 +156,32 @@ export async function shell(active, render, title) {
     f('audit') && ['c/audit', 'Audit', 'shield'],
     sa && ['c/tenants', 'Tenants & campuses', 'building'],
   ].filter(Boolean);
-  if (S.canteenOnly || S.leadsOnly) {
-    const only = [S.canteenOnly && ['c/canteen', 'Canteen', 'utensils'], S.leadsOk && S.leadsOnly && ['c/leads', 'Leads', 'phone']].filter(Boolean);
+  if (S.canteenOnly || S.leadsOnly || S.accountsOnly) {
+    const only = [
+      S.canteenOnly && ['c/canteen', 'Canteen', 'utensils'],
+      S.leadsOk && S.leadsOnly && ['c/leads', 'Leads', 'phone'],
+      S.accountsOnly && ['c/accounts', 'Accounts', 'cash'],
+    ].filter(Boolean);
     all.splice(0, all.length, ...only);
     if (![...only.map(n => n[0]), 'c/me'].includes(active) || title === 'Ticket') return location.replace('#/' + only[0][0]);
-  } // canteen staff and tele-callers with no ticket team: that is their desk
+  } // canteen staff, tele-callers and accounts staff with no ticket team: that is their desk
   // a screen typed into the address bar that this role does not have (Tenants for a campus admin, People for a provider) goes Home instead of showing a half-page
-  if (!all.some(n => n[0] === active) && !['c/me', 'c/food', 'c/canteen', 'c/leads'].includes(active) && title !== 'Ticket') return location.replace('#/c');
+  if (!all.some(n => n[0] === active) && !['c/me', 'c/food', 'c/canteen', 'c/leads', 'c/accounts'].includes(active) && title !== 'Ticket')
+    return location.replace('#/c');
   const nav = all.filter(n => n[0] !== 'c/new'); // New ticket is the Home header's primary button and the phone's centre tab
   // desktop header: the everyday screens; set-up screens (SLA, Email, People, Audit, Tenants) sit under More so the header never overflows
-  const MAIN = ['c', 'c/canteen', 'c/mail', 'c/appointments', ...(S.leadsOn ? ['c/leads'] : []), 'c/food', 'c/attention', 'c/reports', 'c/services'],
+  const MAIN = [
+      'c',
+      'c/canteen',
+      'c/mail',
+      'c/appointments',
+      ...(S.leadsOn ? ['c/leads'] : []),
+      'c/accounts',
+      'c/food',
+      'c/attention',
+      'c/reports',
+      'c/services',
+    ],
     navMain = nav.filter(n => MAIN.includes(n[0])),
     navMore = nav.filter(n => !MAIN.includes(n[0]));
   const cur = h => (active === h ? 'class="on" aria-current="page"' : '');
@@ -168,7 +191,7 @@ export async function shell(active, render, title) {
   const bn = (h, l, ic, extra = '') => `<a href="#/${h}" ${cur(h)} ${extra}>${I(ic, 22)}<span>${l}</span></a>`;
   const [rail, subnav] = sideNav(all, active, title);
   app.innerHTML = `${rail}<header class="top"><div class="top-in">${subnav}
-    <a class="brandlink" href="#/c" aria-label="ONE Desk home"><span class="logo-tile">${I('ticket', 18)}</span>ONE Desk</a>
+    <a class="brandlink" href="#/c" aria-label="St.Mary's ONE home">St.Mary's ONE</a>
     <nav aria-label="Main">${navMain.map(([h, l, ic]) => `<a href="#/${h}" ${cur(h)}>${I(ic, 17)}${l}</a>`).join('')}</nav>
     ${
       navMore.length
@@ -190,10 +213,10 @@ export async function shell(active, render, title) {
       <a class="ibtn gear" href="#/settings" aria-label="Settings">${I('settings', 20)}</a><span class="vdiv"></span>
       <a class="melink" href="#/c/me" aria-label="Profile: ${esc(u.name)}">${avatar(u.name, 36, 'dark')}<span class="who"><b>${esc(u.name)}</b><span>${esc(ROLE_LABEL[u.role] || cap(u.role.replace('_', ' ')))}</span></span></a></div></div></header>
     <div class="cwrap">${active !== 'c' || title ? `<div class="head"><a class="iconbtn" href="#/c" id="bk" aria-label="Back">${I('back')}</a><h1>${esc(title || (all.find(n => n[0] === active) || [])[1] || '')}</h1></div>` : ''}<div id="main">Loading…</div></div>
-    <nav class="bnav" aria-label="Primary" ${S.canteenOnly || S.leadsOnly ? 'hidden' : ''}>${bn('c', 'Home', 'home')}
+    <nav class="bnav" aria-label="Primary" ${S.canteenOnly || S.leadsOnly || S.accountsOnly ? 'hidden' : ''}>${bn('c', 'Home', 'home')}
       <a href="${bellHref}" ${bellAttr} ${active === 'c/attention' ? 'class="on" aria-current="page"' : ''}>${I('bell', 22)}<span>Attention</span><i class="ndot" hidden></i></a>
       <a href="#/c/new" class="newt" aria-label="New ticket">${I('plus', 24)}</a>
-      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/appointments', 'c/leads', 'c/notices'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
+      ${mine('reports') ? bn('c/reports', 'Reports', 'chart') : bn('c/me', 'Profile', 'user')}<button type="button" id="moreb" aria-haspopup="dialog" ${['c/services', 'c/sla', 'c/email', 'c/users', 'c/audit', 'c/tenants', 'c/food', 'c/canteen', 'c/mail', 'c/appointments', 'c/leads', 'c/accounts', 'c/notices'].includes(active) ? 'class="on"' : ''}>${I('more', 22)}<span>More</span></button></nav>`;
   app.querySelectorAll('[data-overdue]').forEach(
     a =>
       (a.onclick = () => {

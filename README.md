@@ -42,6 +42,9 @@ src/
     mail/                   the shared-mailbox desk: graph, access, sla, ai-call, ai-spend, ingest, send, jobs, threads,
                             settings, hr, attachments, backup, apps, onedrive …; its pure rules in mail-logic.js
     leads/                  WhatsApp-bot enquiries for tele-callers: access, intake-link, setup, lists, reports
+    accounts/               the voucher book (the old St. Mary's Voucher System), the first part on the new stack
+                            (TypeScript, Knex, Zod, Redis; see CONTRIBUTING): db, cache, schemas, access, setup,
+                            vouchers, vendors, reports
     food/                   mess feedback and complaints: student, kitchen, scheduled
 public/                   the browser app: plain JavaScript modules, no build step
   app.js                  start file: loads the parts below in order, then starts the router
@@ -52,6 +55,8 @@ public/                   the browser app: plain JavaScript modules, no build st
   canteen.js, canteen/    canteen screens: core, print, student, staff (the desk page) and tabs/ (one file per desk tab)
   mail.js, mail/          mail desk screens (loaded only for people with a mail role)
   leads.js, shared.js     leads screens; rules shared with the server (features, statuses, meals, emoji)
+  accounts.js             loads the Accounts screens (React, built from web/accounts/ into accounts-app/)
+web/                      screens on the new stack (React 19, Vite, Tailwind 4, TanStack Query, React Router 7)
   styles/                 the CSS, one file per area, numbered in load order; the server sends them joined as /styles.css
 test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
   e2e.mjs, e2e/           npm test: core.mjs (database, server, harness), then the numbered parts, run in order
@@ -302,6 +307,41 @@ Button and list replies and WhatsApp Flows answers are read. Deliveries that onl
 - courses asked about, and why people said no
 
 A tele-caller sees only their own numbers. **Download leads (CSV)** gives one row per lead.
+
+## Accounts (vouchers, vendors, cash book)
+
+**Accounts** (staff menu) is the campus voucher book that used to be the separate St. Mary's Voucher System on
+Cloudflare (`stmarys-accounts`): debit, credit and on-account vouchers, account heads and blocks, vendors with their
+agreement files and ledger, the dashboard, the cash book and the Excel download. Vouchers are written on a copy of the
+paper voucher and print on the same layout (A5, one on A4, or two on A4). Its own tables (`accounts_*`), its own code
+(`src/modules/accounts/`, `web/accounts/`; built into `public/accounts-app/`). Optional `REDIS_URL` in `.env` shares
+its cache (dashboard, vendor ledger) through Redis; without it the cache is in memory.
+
+**Turn it on.** It is off for every campus until the super admin turns it on: Tenants → the campus → Features →
+Accounts. The super admin is an Accounts admin on every campus that has it.
+
+**Who sees what.** Accounts → People gives each person a role on the campus: **Admin** (everything), **Accountant**
+(write, edit and see all vouchers, cash book, vendors, heads), **Clerk** (write and print vouchers, edit their own) or
+**Viewer** (see and download, no changes). Any single permission can be added to or taken from one person (the matrix
+on the People tab). A campus admin sees Accounts only if given a role: vouchers are money. Someone whose only work is
+Accounts (a provider in no ticket team) opens straight on it. A role on one campus opens nothing on another.
+
+**Voucher numbers** keep the old form, `SMGG-DV-2026-00042` (campus code, type, year, a running count per campus).
+Deleted vouchers are kept hidden with the reason, so a number is never used twice. Set up changes the code and the
+print header.
+
+**Bringing in the old system.** From the Cloudflare backup, take `d1/st-marys-vouchers.sql` and run on the server:
+
+```bash
+node --env-file=.env tools/import-accounts.ts st-marys-vouchers.sql map.json            # dry run: what would come in, what is missing
+node --env-file=.env tools/import-accounts.ts st-marys-vouchers.sql map.json --apply    # all or nothing
+```
+
+`map.json` says which campus each old college is (default `smgg` → CHEBROLU, `smwec` → BUDAMPADU, `smhyd` →
+HYDERABAD) and which ONE Desk person each old username is: `{ "colleges": {…}, "users": { "user2": "clerk@smru.edu.in" } }`.
+Mapped people get the nearest role with their old permissions; vouchers keep their old numbers and who entered them;
+vendors come with their agreement files; the old history is kept. Run it again later and only what is new comes in.
+The tool ends by comparing the count and total of vouchers per campus with the old database.
 
 ## Replies to requesters
 

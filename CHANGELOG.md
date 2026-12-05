@@ -4,6 +4,11 @@ What changed for the people using ONE Desk, newest first. Dates are when it went
 
 ## Unreleased (on staging)
 
+- **Accounts**: the St. Mary's Voucher System moves into ONE Desk. Debit, credit and on-account vouchers (same numbers,
+  same printed layout), account heads and blocks, vendors with agreement files and their ledger, dashboard, cash book
+  and Excel download, signed in with ONE Desk. Roles (Admin, Accountant, Clerk, Viewer) with single permissions added
+  or taken away per person. Off until the super admin turns it on for a campus; `tools/import-accounts.ts` brings in
+  the old vouchers. Accounts is the first part on the new stack (TypeScript, Knex, Zod, Redis; React screens).
 - Code reorganised so no file holds a whole feature: the server (`src/core`, `src/desk`, `src/admin`, one folder per
   feature with a file per area), the browser app (`public/ui`, `public/screens`, `public/canteen`, `public/mail`), the
   styles (`public/styles`, 27 files, sent to browsers joined as one `styles.css`) and the tests (`test/e2e`, 34 parts). Nothing changes for users; every test passes.

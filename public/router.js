@@ -1,6 +1,7 @@
 import { canUse, ADMIN_FEATURES } from './shared.js';
 import { studentCanteen, canteenPage } from './canteen.js';
 import { leadsPage } from './leads.js';
+import { accountsPage } from './accounts.js';
 import { stickyInstall, mountGuide, canInstall } from './install.js';
 import { $, app, esc, mailJs, toast } from './ui/base.js';
 import { I, S, api, installBtn } from './ui/components.js';
@@ -73,6 +74,7 @@ export async function route() {
         'c/food': foodPage,
         'c/canteen': canteenPage,
         'c/leads': leadsPage,
+        'c/accounts': accountsPage,
         'c/appointments': appointmentsPage,
       };
       if (page === 'c/inventory') {

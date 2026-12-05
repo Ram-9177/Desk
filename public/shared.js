@@ -188,6 +188,12 @@ export const CAMPUS_FEATURES = [
   ['policies', 'Policies', "Each team's policies on its form, and sharing them in replies"],
   ['mail', 'Mail desk', 'Shared mailboxes (reach@, hr@ …) — connect Microsoft 365 in Mail → Settings after turning on', true],
   ['appointments', 'Appointments (OAMS)', 'Executive appointment requests, shared queue, calendar and to-dos, in the OAMS app', true],
+  [
+    'accounts',
+    'Accounts (vouchers)',
+    'Debit, credit and on-account vouchers, vendors and their ledger, the cash book — for people given an Accounts role',
+    true,
+  ],
 ];
 // The Executive appointments app (OAMS): a separate app with its own sign-in, opened from the Appointments item.
 export const OAMS_URL = 'https://stmarys-oams.supercxo.ai';
