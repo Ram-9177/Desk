@@ -4,6 +4,8 @@ What changed for the people using ONE Desk, newest first. Dates are when it went
 
 ## Unreleased (on staging)
 
+- Ready for CloudFront in front of desk.smru.edu.in: rate limits keep seeing each visitor's own address, and the server
+  can refuse anyone who goes around CloudFront (`deploy/cloudfront-origin.sh`, steps in `docs/cloudfront.md`).
 - Code reorganised so no file holds a whole feature: the server (`src/core`, `src/desk`, `src/admin`, one folder per
   feature with a file per area), the browser app (`public/ui`, `public/screens`, `public/canteen`, `public/mail`), the
   styles (`public/styles`, 27 files, sent to browsers joined as one `styles.css`) and the tests (`test/e2e`, 34 parts). Nothing changes for users; every test passes.

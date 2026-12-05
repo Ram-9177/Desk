@@ -56,7 +56,7 @@ public/                   the browser app: plain JavaScript modules, no build st
 test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
   e2e.mjs, e2e/           npm test: core.mjs (database, server, harness), then the numbered parts, run in order
 tools/                    add-super-admin.js, print-agent.mjs (canteen printers), demo-seed.mjs (staging), build-typos.mjs, formatting
-deploy/                   server set-up, nginx (live and staging), backups, staging refresh
+deploy/                   server set-up, nginx (live and staging), backups, staging refresh, CloudFront (docs/cloudfront.md)
 provision/, samples/      campus data applied on start; the sample canteen menu
 docs/                     longer write-ups (mail desk)
 ```
