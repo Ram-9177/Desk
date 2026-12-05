@@ -21,7 +21,11 @@ export default defineConfig({
     cssCodeSplit: true, // each screen set brings its own styles
     modulePreload: false,
     rollupOptions: {
-      input: { 'accounts-app': here('accounts/main.tsx'), 'leads-app': here('leads/main.tsx') },
+      input: {
+        'accounts-app': here('accounts/main.tsx'),
+        'leads-app': here('leads/main.tsx'),
+        'food-app': here('food/main.tsx'),
+      },
       preserveEntrySignatures: 'exports-only', // mount() stays exported: the loaders import it
       output: {
         entryFileNames: '[name].js',

@@ -1,6 +1,8 @@
 {
   // The browser screens written in React (built by Vite into public/<app>-app/, see web/vite.config.ts)
   "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
     "target": "es2022",
     "lib": ["es2023", "dom", "dom.iterable"],
     "module": "esnext",

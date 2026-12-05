@@ -19,7 +19,8 @@ import { auditPage, reports } from './screens/reports.js';
 import { tenants } from './screens/tenants.js';
 import { slaPage } from './screens/sla.js';
 import { emailPage } from './screens/email.js';
-import { foodPage } from './screens/kitchen.js';
+import { reactPage } from './react.js';
+const foodPage = reactPage('food', 'Food scores');
 import { noticesAdmin, profile } from './screens/notices.js';
 import { botFor } from './screens/bot.js';
 

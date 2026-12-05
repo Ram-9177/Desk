@@ -16,6 +16,10 @@ export interface Host {
   tenant: () => string;
   // draw the whole ONE Desk page again (its header follows what changed, e.g. Leads switched on)
   reroute?: () => void;
+  // a provider who works on several campuses (tickets then show their campus)
+  multi?: () => boolean;
+  // the signed-in person's role: super_admin, tenant_admin or provider
+  role?: () => string;
 }
 export const HostContext = createContext<Host | null>(null);
 export const useHost = () => {

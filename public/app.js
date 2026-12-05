@@ -2,7 +2,6 @@
 // the lines after the list start it: the click and hash watchers, the first route, the service worker.
 import './shared.js';
 import './canteen.js';
-import './leads.js';
 import './accounts.js';
 import './install.js';
 import './ui/base.js';
@@ -21,14 +20,12 @@ import './screens/reports.js';
 import './screens/tenants.js';
 import './screens/sla.js';
 import './screens/email.js';
-import './screens/kitchen.js';
 import './screens/notices.js';
 import './screens/bot.js';
 import './router.js';
 
 import { initCanteen } from './canteen.js';
-import { initLeads } from './leads.js';
-import { initAccounts } from './accounts.js';
+import { initReact } from './react.js';
 import { app, esc, toast } from './ui/base.js';
 import { I, S, api, dlg } from './ui/components.js';
 import { route } from './router.js';
@@ -88,17 +85,20 @@ document.addEventListener('click', e => {
   else c.classList.remove('open');
 });
 initCanteen({ api, esc, toast, I, dlg, app });
-initLeads({
+// the screens written in React (Accounts, Leads, …): ONE Desk's helpers, handed over once (react.js)
+initReact({
   api,
   toast,
   I,
   me: () => S.me?.user?.name || '',
+  role: () => S.me?.user?.role || '',
+  multi: () => !!S.multi,
   reroute: () => {
-    S.leadsFor = null;
+    S.leadsFor = null; // the header asks again what Leads and Accounts show
+    S.accountsFor = null;
     route();
   },
 });
-initAccounts({ api, toast, I, me: () => S.me?.user?.name || '' });
 addEventListener('hashchange', route);
 route();
 // Installable app (PWA): the service worker caches the screens for offline opening; install.js handles the Install button and the guide.
