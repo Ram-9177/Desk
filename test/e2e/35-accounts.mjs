@@ -1,5 +1,6 @@
 // End-to-end tests, part of test/e2e.mjs (run with npm test): Accounts (vouchers, vendors, cash book, roles).
 import { PNG, T, api, check, fails, login, ok, q, sec } from './core.mjs';
+import { accountsUi } from './accounts-ui.mjs';
 
 export async function steps() {
   sec('Accounts: off until the super admin turns it on');
@@ -403,4 +404,5 @@ export async function steps() {
   }
   await ok('a role taken away', `/accounts/people/${vani.id}`, { token: adi.tok, ...A, method: 'DELETE' });
   await fails('…opens nothing any more', '/accounts/vouchers', { token: vani.tok, ...A }, 403);
+  await accountsUi({ clerk: chitra.tok, admin: adi.tok }, alpha.id);
 }

@@ -78,6 +78,7 @@ async function readVoucher(a, b) {
     v.head ||= 'Credit';
     v.ac_name ||= 'Credit';
   }
+  if (type === 'onaccount') v.head ||= 'On Account';
   if (!isDay(v.date)) throw bad('Pick the voucher date');
   if (!v.head) throw bad('Pick or type the account head');
   if (type === 'credit' && !v.received_from) throw bad('Type who the money was received from');
@@ -87,11 +88,15 @@ async function readVoucher(a, b) {
   if (type === 'onaccount' && !/^[+\d][\d\s-]{6,}$/.test(v.recipient_phone)) throw bad('Type the receiver’s phone number (needed for on-account vouchers)');
   if (v.cleared_on && !isDay(v.cleared_on)) throw bad('Pick the cleared date again');
   if (v.cleared_on && v.cleared_on < v.date) throw bad('The cleared date cannot be before the voucher date');
-  if (
-    v.vendor_code &&
-    !(await one('SELECT 1 x FROM accounts_vendors WHERE tenant_id=? AND lower(vendor_code)=lower(?) AND deleted_at IS NULL', a.tenant.id, v.vendor_code))
-  )
-    throw bad(`No vendor ${v.vendor_code} on this campus. Pick one from the list.`);
+  if (v.vendor_code) {
+    const ven = await one(
+      'SELECT vendor_code FROM accounts_vendors WHERE tenant_id=? AND lower(vendor_code)=lower(?) AND deleted_at IS NULL',
+      a.tenant.id,
+      v.vendor_code,
+    );
+    if (!ven) throw bad(`No vendor ${v.vendor_code} on this campus. Pick one from the list.`);
+    v.vendor_code = ven.vendor_code; // as the vendor list writes it
+  }
   v.amt_words = inWords(v.amount);
   return v;
 }
