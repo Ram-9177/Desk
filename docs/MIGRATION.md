@@ -15,7 +15,7 @@ end-to-end suite (`npm test`, 2342 checks, including the headless-Chrome screen 
 | Leads (tele-callers)                                               | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/leads`)             |
 | Food                                                               | TypeScript                                                    | plain JS: next to move to React     |
 | Canteen desk (#/c/canteen, #/c/inventory)                          | TypeScript                                                    | **React** (web/canteen/: every tab) |
-| Canteen student side (/<campus>/cafeteria)                         | TypeScript                                                    | plain JS: next                      |
+| Canteen student side (#/d/<campus>/canteen)                        | TypeScript                                                    | **React** (web/cafeteria/)          |
 | Mail desk                                                          | TypeScript                                                    | plain JS: after Canteen             |
 | Ticket desk and admin                                              | TypeScript                                                    | plain JS: after Mail                |
 
