@@ -10,7 +10,7 @@ export async function steps() {
   {
     await stop();
     await start(); // fresh rate limits
-    const { stripFiller, SIMILARITY_STRICT, similarity } = await import('../../src/lib/merge.js');
+    const { stripFiller, SIMILARITY_STRICT, similarity } = await import('../../src/lib/merge.ts');
     const oth = (await q("SELECT id FROM services WHERE code='HELP'"))[0],
       qHelp = (await api('/services', { token: T.asha })).data.find(x => x.code === 'HELP').form_schema.fields[0].key;
     const base = n => ({ service_id: oth.id, name: n, email: n.toLowerCase() + '@example.com', subject: 'Need help', location: 'Library' });

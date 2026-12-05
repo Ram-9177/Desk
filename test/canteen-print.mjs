@@ -946,7 +946,7 @@ try {
     check('…a signed-in person may still send a large body', (await post('/canteen/open', 'Bearer ' + SA)) !== 413);
   }
   {
-    const { heicToJpeg } = await import(pathToFileURL(path.join(ROOT, 'src', 'lib', 'images.js')).href),
+    const { heicToJpeg } = await import(pathToFileURL(path.join(ROOT, 'src', 'lib', 'images.ts')).href),
       heic = fs.readFileSync(path.join(ROOT, 'test/fixtures/photo.heic'));
     check('a phone HEIC photo still converts', (await heicToJpeg(heic)).length > 1000);
     const tooBig = await heicToJpeg(heic, 1920, 1000).then(

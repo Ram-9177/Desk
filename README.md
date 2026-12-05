@@ -14,33 +14,33 @@ Stack: Node.js 24, Express, PostgreSQL (`pg`), plain JavaScript front end. The d
 ## Code layout
 
 ```
-server.js                 start here: a one-line entry (pm2, npm start, deploy.sh and the tests all run it)
-src/
-  server.js               loads the parts below in order, mounts the API, runs start-up and shutdown
+server.js                 start here: one line that loads src/server.ts (pm2, npm start, deploy.sh and the tests all run it)
+src/                      TypeScript, run as it is by Node (no build step); `npm run typecheck` checks it
+  server.ts               loads the parts below in order, mounts the API, runs start-up and shutdown
   core/                   what every route needs
-    app.js                  settings, the Express app, security headers, uploads
-    http.js, auth.js        errors and the every-minute job runner; sessions, roles, tenant scope, rate limits
-    notify.js, sign-in.js   the email/notification outbox; sign-in and the staff router (S)
-    version.js              the running and checked-out commit
-  desk/                   the service desk: ticket-kit.js (shared ticket helpers), create-ticket, duplicates,
+    app.ts                  settings, the Express app, security headers, uploads
+    http.ts, auth.ts        errors and the every-minute job runner; sessions, roles, tenant scope, rate limits
+    notify.ts, sign-in.ts   the email/notification outbox; sign-in and the staff router (S)
+    version.ts              the running and checked-out commit
+  desk/                   the service desk: ticket-kit.ts (shared ticket helpers), create-ticket, duplicates,
                           tickets, ticket-actions, reminders, reply-phrases, public (portal), notices, reports,
                           fair (Fair Score), brief (morning brief), escalation, intake, bot-public, bot-staff
   admin/                  tenants, users, services (teams), sla, email page, group report, provision (campus files)
-  db.js                   the PostgreSQL connection and the whole schema (created and updated on start)
+  db.ts                   the PostgreSQL connection and the whole schema (created and updated on start)
   lib/                    shared helpers, no routes of their own
-    netguard.js             outbound requests only to the internet (never this server or the cloud metadata)
-    images.js               photo checks and shrinking; heic-worker.js turns iPhone HEIC into JPEG in a worker
-    xlsx-worker.js          reads uploaded spreadsheets in a small, time-limited worker
-    mailer.js               email out through the Power Automate flow; templates; delivery log
-    polish.js, typos.json   tidies public replies (prepared corrections only, nothing leaves the server)
-    merge.js                same-day duplicate reports;  sla.js  working hours and due times;  chart.js  report charts
-  modules/                each feature, wired from src/server.js with one call. Every feature folder has the same shape:
-                          <name>.js (entry: registers the parts in order), core.js (its tables and rules), ctx.js (the
+    netguard.ts             outbound requests only to the internet (never this server or the cloud metadata)
+    images.ts               photo checks and shrinking; heic-worker.ts turns iPhone HEIC into JPEG in a worker
+    xlsx-worker.ts          reads uploaded spreadsheets in a small, time-limited worker
+    mailer.ts               email out through the Power Automate flow; templates; delivery log
+    polish.ts, typos.json   tidies public replies (prepared corrections only, nothing leaves the server)
+    merge.ts                same-day duplicate reports;  sla.ts  working hours and due times;  chart.ts  report charts
+  modules/                each feature, wired from src/server.ts with one call. Every feature folder has the same shape:
+                          <name>.js (entry: registers the parts in order), core.ts (its tables and rules), ctx.ts (the
                           app's routers and helpers, handed in once), then one file per area of routes
     canteen/                receipts, access, kit, student, setup, menu, menu-upload, day, orders, counter, printers,
                             kitchen, inventory (+ categories, sheets, upload), reports
     mail/                   the shared-mailbox desk: graph, access, sla, ai-call, ai-spend, ingest, send, jobs, threads,
-                            settings, hr, attachments, backup, apps, onedrive …; its pure rules in mail-logic.js
+                            settings, hr, attachments, backup, apps, onedrive …; its pure rules in mail-logic.ts
     leads/                  WhatsApp-bot enquiries for tele-callers, on the new stack (TypeScript, Knex, Zod): core,
                             reading (what bots send), schemas, access, intake-link, setup, lists, reports
     accounts/               the voucher book (the old St. Mary's Voucher System), the first part on the new stack
@@ -163,6 +163,13 @@ Certbot renews automatically (systemd timer).
 ### 6. First sign-in
 
 Sign in at `https://stmarys-desk.supercxo.ai/#/login`, then remove the two `SUPER_ADMIN_*` lines from `.env` and `pm2 restart one-desk`. Never change `JWT_SECRET` (it signs everyone out).
+
+**Sign-in.** Sessions are JWT tokens signed with **RS256**: the private key is made on the first start as
+`data/jwt-rs256.pem` (owner-only; or give it as `JWT_PRIVATE_KEY` in `.env`, or point `JWT_KEY_FILE` at it). Keep it with
+the backups; losing it only signs everyone out. Passwords are kept as **bcrypt** hashes (cost `BCRYPT_COST`, 12). Accounts
+from before keep working: their old hash is checked once and saved again as bcrypt at the next sign-in, and sessions
+signed the old way (HS256 with `JWT_SECRET`) stay valid for 13 hours after the upgrade. `JWT_SECRET` is still needed: it
+signs other short-lived links (receipts, report charts).
 
 **Update**: `cd ~/Desk && ./deploy.sh`. It pulls, runs `npm ci --omit=dev` when `package-lock.json` changed (a pull alone does not install new packages, and the app then fails to start: nginx shows 502), restarts pm2, and waits until `/api/version` reports the new commit; if the app does not come up it prints the error log and the rollback command. New entries in `provision/` are added on that restart (see below).
 
@@ -346,7 +353,7 @@ The tool ends by comparing the count and total of vouchers per campus with the o
 
 ## Replies to requesters
 
-Every public reply (a note, work started, on hold, resumed, closed, rejected, moved, reopened) is tidied on this server before the requester sees it (`src/lib/polish.js`: only prepared corrections, a hand-written list of short forms and misspellings plus `src/lib/typos.json`, everyday typing slips built by `npm run build-typos` from `tools/never-touch.txt` and the dev-only dictionary; no API, nothing leaves the machine; names, places, brands, anything in capitals, codes, passwords, emails and links stay as typed), shown to the provider in **Check before sending** with the exact email and how many people get it, and sent inside a Hi / note / Thank you template signed with the provider's name and team. Ready-made sentences per step are edited on the Desk emails page (whole campus or one team). Brand lines (logo, Learn · Live · Grow, the ONE strip, the welcome message) are edited there too. (`npm run build-typos` needs the dev dependencies; the server does not.)
+Every public reply (a note, work started, on hold, resumed, closed, rejected, moved, reopened) is tidied on this server before the requester sees it (`src/lib/polish.ts`: only prepared corrections, a hand-written list of short forms and misspellings plus `src/lib/typos.json`, everyday typing slips built by `npm run build-typos` from `tools/never-touch.txt` and the dev-only dictionary; no API, nothing leaves the machine; names, places, brands, anything in capitals, codes, passwords, emails and links stay as typed), shown to the provider in **Check before sending** with the exact email and how many people get it, and sent inside a Hi / note / Thank you template signed with the provider's name and team. Ready-made sentences per step are edited on the Desk emails page (whole campus or one team). Brand lines (logo, Learn · Live · Grow, the ONE strip, the welcome message) are edited there too. (`npm run build-typos` needs the dev dependencies; the server does not.)
 
 ## Morning brief and Fair Score
 
@@ -365,7 +372,7 @@ Every public reply (a note, work started, on hold, resumed, closed, rejected, mo
 
 ## Mail desk (shared mailboxes: reach@, apply@, hr@ …)
 
-Switched on per campus from the app: super admin → **Tenants → Features → Mail desk**. It is off for every campus (old and new) until a super admin turns it on, and turning it on or off takes effect at once, with no restart. While a campus has it off, that campus has no Mail tab, its `/maildesk` routes answer 404, and the background rounds skip its mailboxes. `MAIL_ENABLED=false` in `.env` is the emergency off for the whole server: `src/modules/mail/mail.js` is not even loaded and ONE Desk is exactly as before. Turned on, it adds:
+Switched on per campus from the app: super admin → **Tenants → Features → Mail desk**. It is off for every campus (old and new) until a super admin turns it on, and turning it on or off takes effect at once, with no restart. While a campus has it off, that campus has no Mail tab, its `/maildesk` routes answer 404, and the background rounds skip its mailboxes. `MAIL_ENABLED=false` in `.env` is the emergency off for the whole server: `src/modules/mail/mail.ts` is not even loaded and ONE Desk is exactly as before. Turned on, it adds:
 
 - **Mail** in the header (`#/c/mail`) for nodal officers, mail managers and admins. Each mail gets a number per campus, like `SMRU-0001`. Every mail the sender gets carries it in the subject (`RE: [SMRU-0001] …`), so both sides quote the same number, and a mail quoting it joins the same thread. Mail is sorted into a lane (Important, Needs reply, Review, Auto-handled, Noise) by your rules first, then the AI. It has a reply target, and replies are sent from the mailbox itself, with 10 seconds to undo.
 - **The same Home**: a nodal officer's open mail sits in the same table and counts as their tickets, marked **Mail**.

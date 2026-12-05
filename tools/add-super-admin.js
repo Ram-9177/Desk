@@ -10,8 +10,8 @@
 //   4. lists the last emails ONE Desk tried to send to that address, with their status.
 // Also the way back in after a forgotten super admin password.
 import crypto from 'node:crypto';
-import { pool, uid, one, all, run, insert, hashPw, now } from '../src/db.js';
-import { loadSettings, mailConfig, renderTemplate, renderEmail, toText, postToFlow } from '../src/lib/mailer.js';
+import { pool, uid, one, all, run, insert, hashPw, now } from '../src/db.ts';
+import { loadSettings, mailConfig, renderTemplate, renderEmail, toText, postToFlow } from '../src/lib/mailer.ts';
 
 // the built-in owner is used only when OWNER_EMAIL is not set at all: OWNER_EMAIL= (empty) switches it off, here too
 const email = String(
@@ -32,7 +32,7 @@ const u = await one('SELECT * FROM users WHERE lower(email)=lower(?)', email);
 if (u) {
   await run(
     "UPDATE users SET role='super_admin', tenant_id=NULL, password_hash=?, is_active=1, must_change_pw=1, temp_pw_hash=NULL, temp_pw_expires=NULL, pw_issued_at=NULL, token_v=coalesce(token_v,0)+1 WHERE id=?",
-    hashPw(pw),
+    await hashPw(pw),
     u.id,
   );
   // a super admin belongs to no campus: the account leaves its teams and escalation roles
@@ -40,7 +40,8 @@ if (u) {
   await run('DELETE FROM service_escalations WHERE user_id=?', u.id);
   await run('UPDATE services SET escalation_user_id=NULL WHERE escalation_user_id=?', u.id);
   await run("UPDATE tickets SET escalated_at=NULL, escalated_to=NULL WHERE escalated_to=? AND status IN ('open','in_progress','hold')", u.id);
-} else await insert('users', { id: uid(), tenant_id: null, name, email, role: 'super_admin', password_hash: hashPw(pw), is_active: 1, must_change_pw: 1 });
+} else
+  await insert('users', { id: uid(), tenant_id: null, name, email, role: 'super_admin', password_hash: await hashPw(pw), is_active: 1, must_change_pw: 1 });
 const acct = await one('SELECT * FROM users WHERE lower(email)=lower(?)', email);
 
 await loadSettings();

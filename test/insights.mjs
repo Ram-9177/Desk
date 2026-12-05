@@ -1,6 +1,6 @@
-// Canteen insights (src/modules/canteen/insights.js): the rules read a sales report and say what went up or down, what sells
+// Canteen insights (src/modules/canteen/insights.ts): the rules read a sales report and say what went up or down, what sells
 // best and least, when demand peaks and what to pair. No database needed. Run with: npm run test:insights
-import { aiInput, insightsOf, parseAi } from '../src/modules/canteen/insights.js';
+import { aiInput, insightsOf, parseAi } from '../src/modules/canteen/insights.ts';
 
 let pass = 0,
   fail = 0;

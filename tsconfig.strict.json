@@ -1,0 +1,19 @@
+{
+  // Every strict check, for the parts written for the new stack and what they use (tsconfig.json checks the whole
+  // server more loosely). A file that passes here is added to "include".
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/modules/accounts/**/*.ts", "src/modules/leads/**/*.ts", "src/lib/knex.ts", "src/core/passwords.ts", "src/core/tokens.ts", "src/lib/file-kinds.ts", "src/types/**/*.d.ts", "test/unit/**/*.ts", "tools/import-accounts.ts"]
+}

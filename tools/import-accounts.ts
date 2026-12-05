@@ -90,7 +90,7 @@ console.log(
 
 // ---------- 2. match it to ONE Desk ----------
 const { knex, uid, now } = await import('../src/modules/accounts/db.ts');
-const { pool } = await import('../src/db.js');
+const { pool } = await import('../src/db.ts');
 const { PERM_KEYS, ROLES, inWords } = await import('../src/modules/accounts/core.ts');
 // every query goes through Knex; inside the import, through its one transaction
 let db: any = knex;

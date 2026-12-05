@@ -15,8 +15,8 @@ process.env.DATABASE_URL = Object.assign(new URL(ADMIN_URL), { pathname: '/' + N
 process.env.UPLOAD_DIR = `/tmp/${NAME}`;
 
 // imported only now: ONE Desk's database module connects (and makes its tables) as it loads
-const { pool } = await import('../../../src/db.js');
-const http = await import('../../../src/core/http.js');
+const { pool } = await import('../../../src/db.ts');
+const http = await import('../../../src/core/http.ts');
 const { knex } = await import('../../../src/modules/accounts/db.ts');
 const core = await import('../../../src/modules/accounts/core.ts');
 const { accounts } = await import('../../../src/modules/accounts/accounts.ts');

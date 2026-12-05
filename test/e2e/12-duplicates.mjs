@@ -12,7 +12,7 @@ export async function steps() {
     // its own block, so its names don't clash with the rest
     await stop();
     await start(); // fresh rate limits
-    const { dayIn, normRoom } = await import('../../src/lib/merge.js');
+    const { dayIn, normRoom } = await import('../../src/lib/merge.ts');
     const dup = (n, room = '203', extra = {}) =>
       raise('alpha', {
         ...elecBody(n, `${n.toLowerCase()}@dup.example.com`),

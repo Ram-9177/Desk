@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DOC_MIME, MIME, SHOWN, docKindOf, safeName } from '../../lib/images.js';
+import { DOC_MIME, MIME, SHOWN, docKindOf, safeName } from '../../lib/file-kinds.ts';
 import { AGREEMENT, financials, inWords, nextVendorCode, today, vendorOut, vendorPayments, vendorsOf } from './core.ts';
 import { knex, now, uid } from './db.ts';
 import { ctx } from './ctx.ts';

@@ -2,12 +2,12 @@
 // move or take it, add one by hand.
 import type { Knex } from 'knex';
 import { knex, now } from '../../lib/knex.ts';
-import { localDay } from '../../lib/sla.js';
+import { localDay } from '../../lib/sla.ts';
 import { CLOSED, LEAD_STATUS, LOST_REASONS, OUTCOMES, SOURCES, callersOf, cfgOf, dueFrom, event, intake, isOpen, normPhone, str } from './core.ts';
 import { ctx } from './ctx.ts';
 import { forbid, isoIn, leadFor, namesOf, need, pub, range, type Ready } from './access.ts';
 import { assignIn, callIn, detailsIn, newLeadIn, noteIn, read } from './schemas.ts';
-import type { Lead, Status } from './types.ts';
+import type { Item, Lead, Status } from './types.ts';
 import type { Request } from 'express';
 
 const LATE_SQL = `((status='new' AND due_at < ?) OR (status<>'new' AND next_call_at < ?))`; // the same rule as lateOf
@@ -245,7 +245,7 @@ export function register() {
       if (!normPhone(str(ph, 30), cfgOf(a.tenant).country_code)) throw bad('Enter the phone number (10 digits, or with the country code)');
       const b = read(newLeadIn, req.body, bad);
       const me = a.caller ? { id: req.user.id, name: req.user.name } : undefined;
-      const r = await intake(knex, a.tenant, { ...b, extra: {} }, { source: 'manual', caller: me, actor: req.user });
+      const r = await intake(knex, a.tenant, { ...b, extra: {} } as Item, { source: 'manual', caller: me, actor: req.user });
       if (!r.lead) throw bad('Enter the phone number (10 digits, or with the country code)');
       return { result: r.result, lead: pub(r.lead, await namesOf([r.lead.assigned_to])) };
     }),

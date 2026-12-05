@@ -28,7 +28,7 @@ await admin.query(`DROP DATABASE IF EXISTS ${DB_NAME}`);
 await admin.query(`CREATE DATABASE ${DB_NAME}`);
 pg.types.setTypeParser(20, Number);
 export const testDb = new pg.Pool({ connectionString: DB_URL, max: 2 });
-const ENV = { NODE_ENV: 'production', JWT_SECRET: 'e2e-' + 'x'.repeat(40), OWNER_EMAIL: '' }; // the built-in owner is tested on its own below
+const ENV = { NODE_ENV: 'production', JWT_SECRET: 'e2e-' + 'x'.repeat(40), OWNER_EMAIL: '', BCRYPT_COST: '4' }; // the built-in owner is tested on its own below
 export const SUPER = { email: 'super@example.com', password: 'SuperSecret123' };
 export const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));

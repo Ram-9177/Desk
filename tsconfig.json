@@ -1,7 +1,9 @@
 {
-  // The server's TypeScript runs as it is: Node strips the types (no build step on the server). This file is only for
-  // `npm run typecheck`. Write only syntax that can be stripped (no enums, namespaces or parameter properties), and
-  // import other TypeScript files with their .ts ending.
+  // The server's TypeScript runs as it is: Node strips the types (no build step on the server). This file is for
+  // `npm run typecheck`: the whole server, with the looser checks the code moved over from JavaScript still needs.
+  // tsconfig.strict.json checks the parts written for the new stack (and what they use) with every strict check on.
+  // Write only syntax that can be stripped (no enums, namespaces or parameter properties), and import other
+  // TypeScript files with their .ts ending.
   "compilerOptions": {
     "target": "es2024",
     "module": "nodenext",
@@ -10,11 +12,12 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "strict": true,
+    "strict": false,
+    "noImplicitAny": false,
     "allowJs": true,
     "checkJs": false,
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/unit/**/*.ts", "tools/**/*.ts"]
+  "include": ["src/**/*.ts", "tools/**/*.ts"]
 }

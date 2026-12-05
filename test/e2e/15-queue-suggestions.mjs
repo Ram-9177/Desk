@@ -268,7 +268,7 @@ export async function steps() {
       },
     });
     const pr_ = (await q('SELECT created_at, due_at FROM tickets WHERE ticket_no=? AND tenant_id=?', pt.data.ticket_no, A.tenant))[0];
-    const { calendar, workingBetween } = await import('../../src/lib/sla.js'),
+    const { calendar, workingBetween } = await import('../../src/lib/sla.ts'),
       tnr = (await q('SELECT * FROM tenants WHERE id=?', A.tenant))[0];
     check(
       'a sub-team ticket uses its main team’s target (6 working hours, not the campus 8)',

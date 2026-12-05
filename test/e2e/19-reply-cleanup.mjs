@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, T, check, fails, q, sec } from './core.mjs';
-import { SHORT, polish } from '../../src/lib/polish.js';
+import { SHORT, polish } from '../../src/lib/polish.ts';
 
 export async function steps() {
   sec('Reply clean-up: prepared corrections only; names, capitals and codes are never touched');

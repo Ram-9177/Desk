@@ -7,7 +7,7 @@
 // This file: the tables, the rules and the intake engine. Reading what bots send is in reading.ts.
 import crypto from 'node:crypto';
 import { knex, now, sameOrg, uid, type Db } from '../../lib/knex.ts';
-import { addWorking, calendar } from '../../lib/sla.js';
+import { addWorking, calendar } from '../../lib/sla.ts';
 import { MAX_EXTRA, normPhone, str } from './reading.ts';
 import type { Cfg, Item, Lead, Person, Source, Status, Tenant } from './types.ts';
 
@@ -203,7 +203,7 @@ export async function intake(
       if (reopen) await event(trx, ex, 'reopened', { body: `Wrote again after being closed as "${LEAD_STATUS[ex.status]}"` });
       return { result: reopen ? 'reopened' : source === 'import' ? 'merged' : 'added', lead: (await trx('leads').where({ id: ex.id }).first()) as Lead };
     }
-    const no = (await trx('leads').where({ tenant_id: tn.id }).first(trx.raw('coalesce(max(lead_no),0)+1 AS n'))).n as number,
+    const no = ((await trx('leads').where({ tenant_id: tn.id }).first(trx.raw('coalesce(max(lead_no),0)+1 AS n'))) as { n: number }).n,
       c = caller !== undefined ? caller : await pickCaller(trx, tn.id);
     const l: Lead = {
       id: uid(),

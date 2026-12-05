@@ -5,17 +5,22 @@ The new stack: **server** Node.js + TypeScript, Express 4, PostgreSQL 16 through
 Testing Library. Sign-in (JWT RS256 + bcrypt) moves last. Each part moves in its own pull request, and the whole
 end-to-end suite (`npm test`, 2342 checks, including the headless-Chrome screen test) passes before and after.
 
-## Status (lines of code still in plain JavaScript)
+## Status
 
-| Part                                                             | Server           | Screens                | State                                      |
-| ---------------------------------------------------------------- | ---------------- | ---------------------- | ------------------------------------------ |
-| Accounts (voucher system)                                        | TypeScript, 1.5k | React (`web/accounts`) | **Done** (#6, plus the parity fixes below) |
-| Leads (tele-callers)                                             | TypeScript, 1.6k | React (`web/leads`)    | **Done** (#8)                              |
-| Food (ratings, complaints, kitchen scores, reports)              | JS 1.1k          | JS ~1.0k               | Next                                       |
-| Canteen                                                          | JS 5.9k          | JS 4.6k                | After Food                                 |
-| Mail desk                                                        | JS 4.5k          | JS 1.8k                | After Canteen                              |
-| Ticket desk (`src/desk`), admin (`src/admin`), core, shared libs | JS 10.2k         | JS 5.9k                | After Mail                                 |
-| Sign-in (JWT RS256 + bcrypt, rehash on next sign-in)             | in core          | in screens             | Last                                       |
+| Part                                                               | Server                                                        | Screens                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------- | ------------------------------- |
+| Whole server (core, ticket desk, admin, Food, Canteen, Mail, libs) | **TypeScript**, one pool with Knex                            | (see below)                     |
+| Sign-in                                                            | **JWT RS256 + bcrypt** (old hashes and sessions carried over) | as before                       |
+| Accounts (voucher system)                                          | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/accounts`)      |
+| Leads (tele-callers)                                               | TypeScript, strict, Knex query builder, Zod                   | **React** (`web/leads`)         |
+| Food                                                               | TypeScript                                                    | plain JS: next to move to React |
+| Canteen                                                            | TypeScript                                                    | plain JS: after Food            |
+| Mail desk                                                          | TypeScript                                                    | plain JS: after Canteen         |
+| Ticket desk and admin                                              | TypeScript                                                    | plain JS: after Mail            |
+
+Two type checks run: `tsconfig.json` (the whole server, with the looser checks the code moved over from JavaScript still
+needs) and `tsconfig.strict.json` (every strict check: Accounts, Leads, sign-in, the shared helpers they use). A file
+moves into the strict list when its types are tightened; request bodies move to Zod schemas at the same time.
 
 ## Accounts: every action of the old voucher system, and where it is now
 

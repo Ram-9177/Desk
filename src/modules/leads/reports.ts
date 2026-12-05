@@ -1,6 +1,6 @@
 // Reports: admins see the campus, a tele-caller their own numbers. And every lead of a period as a spreadsheet (CSV).
 import { knex, now, sameOrg } from '../../lib/knex.ts';
-import { dateStart } from '../../lib/sla.js';
+import { dateStart } from '../../lib/sla.ts';
 import { LEAD_STATUS, OPEN, SOURCES, cfgOf, isOpen, json, lateOf, leadRef, phoneText } from './core.ts';
 import { ctx } from './ctx.ts';
 import { dayStr, namesOf, need, range } from './access.ts';

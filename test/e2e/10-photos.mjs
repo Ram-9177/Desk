@@ -4,7 +4,7 @@ import path from 'node:path';
 import jpeg from 'jpeg-js';
 import crypto from 'node:crypto';
 import { APP, HEIC_FILE, PNG, T, UPLOADS, cameraJpeg, check, hides, jpgData, ok, q, sec, sleep, start, stop } from './core.mjs';
-import { jpegClean } from '../../src/lib/images.js';
+import { jpegClean } from '../../src/lib/images.ts';
 import { elecBody, raise } from './03-requestor.mjs';
 
 export async function steps() {

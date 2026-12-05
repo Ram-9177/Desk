@@ -4,6 +4,11 @@ What changed for the people using ONE Desk, newest first. Dates are when it went
 
 ## Unreleased (on staging)
 
+- **The whole server is TypeScript** (run as it is by Node; `npm run typecheck` checks all of it, and the new-stack parts
+  with every strict check). The database is reached through one pool that Knex also runs on (`db()` for the query
+  builder inside transactions). The type check found and removed a dead duplicate field in the canteen order answer.
+- **Sign-in on JWT RS256 and bcrypt.** Nobody is signed out and no password needs resetting: old passwords are saved
+  again as bcrypt at the next sign-in, and old sessions run out on their own within 13 hours.
 - **Leads** moves to the new stack: the server in TypeScript with Knex and Zod, the screens in React. Everything works
   and looks as before. Fixed on the way: the leads CSV download had its columns shifted (Course, City, Email, Source,
   Status, Tele-caller and Calls were missing from every row); every row now has all 18 columns.

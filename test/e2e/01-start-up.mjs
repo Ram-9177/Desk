@@ -42,6 +42,26 @@ export async function steps() {
   }
   T.sa = await login(SUPER.email, SUPER.password);
   check('super admin can sign in', !!T.sa);
+  {
+    // sign-in tokens are JWT RS256; a token claiming another algorithm, or none, is refused
+    const [h, b] = T.sa.split('.'),
+      head = JSON.parse(Buffer.from(h, 'base64url').toString());
+    check('the sign-in token is a JWT signed with RS256', head.alg === 'RS256' && JSON.parse(Buffer.from(b, 'base64url').toString()).iat > 0);
+    const none = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+    check('…a token with alg "none" is refused', (await api('/me', { token: `${none}.${b}.` })).status === 401);
+    const hs = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    check(
+      '…an HS256 token signed with the public part of the key is refused',
+      (await api('/me', { token: `${hs}.${b}.${crypto.createHmac('sha256', 'not-the-secret').update(`${hs}.${b}`).digest('base64url')}` })).status === 401,
+    );
+    const ph = (await q('SELECT password_hash FROM users WHERE email=?', SUPER.email))[0].password_hash;
+    check('passwords are kept as bcrypt hashes', /^\$2[aby]\$/.test(ph));
+    // an account from before (scrypt "salt:key") still signs in, and the hash is saved again as bcrypt
+    const salt = crypto.randomBytes(16).toString('hex');
+    await q('UPDATE users SET password_hash=? WHERE email=?', salt + ':' + crypto.scryptSync(SUPER.password, salt, 64).toString('hex'), SUPER.email);
+    check('…an old scrypt password still signs in', !!(await login(SUPER.email, SUPER.password)));
+    check('…and is saved again as bcrypt', /^\$2[aby]\$/.test((await q('SELECT password_hash FROM users WHERE email=?', SUPER.email))[0].password_hash));
+  }
   const ver = await (await fetch(API + '/version')).json(),
     head = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
   check(

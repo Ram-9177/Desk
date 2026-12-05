@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import type { Request } from 'express';
 import { knex, now } from '../../lib/knex.ts';
-import { dateStart, localDay } from '../../lib/sla.js';
+import { dateStart, localDay } from '../../lib/sla.ts';
 import { LEAD_STATUS, OPEN, SOURCES, json, lateOf, leadRef, phoneText } from './core.ts';
 import { ctx } from './ctx.ts';
 import type { Lead, Tenant } from './types.ts';

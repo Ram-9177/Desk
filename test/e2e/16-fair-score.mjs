@@ -32,7 +32,7 @@ export async function steps() {
     await ok('busy members', `/services/${busy.id}/members`, { ...A, method: 'PUT', body: { user_ids: [p1, p2] } });
     await ok('new team member', `/services/${third.id}/members`, { ...A, method: 'PUT', body: { user_ids: [p5] } });
     await ok('quiet members', `/services/${quiet.id}/members`, { ...A, method: 'PUT', body: { user_ids: [p3, p4] } });
-    const { calendar, addWorking, dateStart } = await import('../../src/lib/sla.js'),
+    const { calendar, addWorking, dateStart } = await import('../../src/lib/sla.ts'),
       tnr = (await q('SELECT * FROM tenants WHERE id=?', tid))[0],
       cal = calendar(tnr);
     let day = null;

@@ -1,14 +1,7 @@
 // Shapes shared by the Accounts files: the signed-in person and campus ONE Desk puts on each request, and the rows.
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 
-export interface DeskUser {
-  id: string;
-  tenant_id: string | null;
-  name: string;
-  email: string;
-  role: 'super_admin' | 'tenant_admin' | 'provider';
-  is_active: number;
-}
+export type DeskUser = globalThis.DeskUser; // the signed-in person (src/types/express.d.ts)
 export interface Tenant {
   id: string;
   code: string;
@@ -17,15 +10,6 @@ export interface Tenant {
   timezone: string | null;
   features_off: string | null;
   features_on: string | null;
-}
-declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
-  namespace Express {
-    interface Request {
-      user: DeskUser;
-      tenantId: string | null;
-    }
-  }
 }
 export type Handler<T = unknown> = (req: Request, res: Response) => Promise<T> | T;
 // what ONE Desk hands to Accounts once at start (see accounts.ts)
