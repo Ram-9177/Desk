@@ -100,7 +100,7 @@ initLeads({
     route();
   },
 });
-initAccounts({ api, esc, toast, I, dlg, app, me: () => S.me?.user?.name || '' });
+initAccounts({ api, toast, I, me: () => S.me?.user?.name || '' });
 addEventListener('hashchange', route);
 route();
 // Installable app (PWA): the service worker caches the screens for offline opening; install.js handles the Install button and the guide.

@@ -42,8 +42,9 @@ src/
     mail/                   the shared-mailbox desk: graph, access, sla, ai-call, ai-spend, ingest, send, jobs, threads,
                             settings, hr, attachments, backup, apps, onedrive …; its pure rules in mail-logic.js
     leads/                  WhatsApp-bot enquiries for tele-callers: access, intake-link, setup, lists, reports
-    accounts/               the voucher book (the old St. Mary's Voucher System): access, setup (people, heads, blocks,
-                            history), vouchers, vendors, reports (dashboard, cash book, download)
+    accounts/               the voucher book (the old St. Mary's Voucher System), the first part on the new stack
+                            (TypeScript, Knex, Zod, Redis; see CONTRIBUTING): db, cache, schemas, access, setup,
+                            vouchers, vendors, reports
     food/                   mess feedback and complaints: student, kitchen, scheduled
 public/                   the browser app: plain JavaScript modules, no build step
   app.js                  start file: loads the parts below in order, then starts the router
@@ -54,7 +55,8 @@ public/                   the browser app: plain JavaScript modules, no build st
   canteen.js, canteen/    canteen screens: core, print, student, staff (the desk page) and tabs/ (one file per desk tab)
   mail.js, mail/          mail desk screens (loaded only for people with a mail role)
   leads.js, shared.js     leads screens; rules shared with the server (features, statuses, meals, emoji)
-  accounts.js, accounts/  Accounts screens: vouchers and the paper voucher form; more.js (the other tabs), print.js
+  accounts.js             loads the Accounts screens (React, built from web/accounts/ into accounts-app/)
+web/                      screens on the new stack (React 19, Vite, Tailwind 4, TanStack Query, React Router 7)
   styles/                 the CSS, one file per area, numbered in load order; the server sends them joined as /styles.css
 test/                     end-to-end suites (each starts the app on a throwaway database): npm test, test:mail, test:campuses, test:print, test:net
   e2e.mjs, e2e/           npm test: core.mjs (database, server, harness), then the numbered parts, run in order
@@ -312,7 +314,8 @@ A tele-caller sees only their own numbers. **Download leads (CSV)** gives one ro
 Cloudflare (`stmarys-accounts`): debit, credit and on-account vouchers, account heads and blocks, vendors with their
 agreement files and ledger, the dashboard, the cash book and the Excel download. Vouchers are written on a copy of the
 paper voucher and print on the same layout (A5, one on A4, or two on A4). Its own tables (`accounts_*`), its own code
-(`src/modules/accounts/`, `public/accounts.js`, `public/accounts/`).
+(`src/modules/accounts/`, `web/accounts/`; built into `public/accounts-app/`). Optional `REDIS_URL` in `.env` shares
+its cache (dashboard, vendor ledger) through Redis; without it the cache is in memory.
 
 **Turn it on.** It is off for every campus until the super admin turns it on: Tenants → the campus → Features →
 Accounts. The super admin is an Accounts admin on every campus that has it.
@@ -330,8 +333,8 @@ print header.
 **Bringing in the old system.** From the Cloudflare backup, take `d1/st-marys-vouchers.sql` and run on the server:
 
 ```bash
-node --env-file=.env tools/import-accounts.mjs st-marys-vouchers.sql map.json           # dry run: what would come in, what is missing
-node --env-file=.env tools/import-accounts.mjs st-marys-vouchers.sql map.json --apply   # all or nothing
+node --env-file=.env tools/import-accounts.ts st-marys-vouchers.sql map.json            # dry run: what would come in, what is missing
+node --env-file=.env tools/import-accounts.ts st-marys-vouchers.sql map.json --apply    # all or nothing
 ```
 
 `map.json` says which campus each old college is (default `smgg` → CHEBROLU, `smwec` → BUDAMPADU, `smhyd` →

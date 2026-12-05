@@ -1,23 +1,29 @@
+import type { Settings, Voucher, VendorDetail } from './types.ts';
+
 // Accounts printing: the voucher on the same paper layout as the old St. Mary's Voucher System (A5, one on A4, or two
 // on A4), the cash book and a vendor's ledger statement (A4). Printed through a hidden frame: no pop-up to allow.
-export const pesc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-export const dmy = iso => (/^\d{4}-\d{2}-\d{2}/.test(iso || '') ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso || '');
-export const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
-export const LOGO = { smgg: 'accounts/logo-smgg.png', smwec: 'accounts/logo-smwec.jpg' };
-export const PAPER = { a4_single: 'A4 — one voucher (top half)', a4_double: 'A4 — two vouchers per page', a5: 'A5 paper' };
+const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const pesc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ESC[c]);
+import { dmy } from './format.ts';
+export { dmy };
+export const inr = (n: number | null) =>
+  '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
+export const LOGO: Record<string, string> = { smgg: 'accounts/logo-smgg.png', smwec: 'accounts/logo-smwec.jpg' };
+export const PAPER: Record<string, string> = { a4_single: 'A4 — one voucher (top half)', a4_double: 'A4 — two vouchers per page', a5: 'A5 paper' };
 
 // one voucher, 148 mm wide, as on the printed voucher pads
-export function voucherHtml(v, s = {}) {
+export type Printable = Partial<Voucher> & Pick<Voucher, 'type' | 'date' | 'amount'>;
+export function voucherHtml(v: Printable, s: Partial<Settings> = {}) {
   const isCV = v.type === 'credit',
     isOA = v.type === 'onaccount';
   const TYPE = isCV ? 'CREDIT VOUCHER' : isOA ? 'ON ACCOUNT VOUCHER' : 'DEBIT VOUCHER';
   const SIG = isCV ? 'Deposited by' : 'Signature of the Receiver';
   const L = 'font-family:Arial,sans-serif;font-size:9.5pt;font-weight:700;white-space:nowrap';
   const LINE = 'border-bottom:1.5px dotted #555;flex:1;min-height:16px;padding-left:4px;font-size:9pt;font-family:Arial,sans-serif;line-height:1.5';
-  const row = (lbl, val) =>
+  const row = (lbl: string, val: unknown) =>
     `<div style="display:flex;align-items:flex-end;margin-bottom:5px"><span style="${L};min-width:90px;flex-shrink:0">${lbl}</span><span style="${LINE}">${pesc(val)}</span></div>`;
   // Towards: three dotted lines, each filled before the next, as written by hand
-  const towards = val => {
+  const towards = (val: unknown) => {
     const lines = ['', '', ''];
     let i = 0;
     for (const w of String(val || '').split(' ')) {
@@ -68,11 +74,11 @@ export function voucherHtml(v, s = {}) {
 </div>`;
 }
 
-const page = (title, css, body) =>
+const page = (title: string, css: string, body: string) =>
   `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${pesc(title)}</title><base href="${location.origin}/"><style>*{box-sizing:border-box;margin:0;padding:0}html,body{background:#fff;color:#111;font-family:Arial,sans-serif}${css}</style></head><body>${body}</body></html>`;
 // the vouchers ready to print, laid out for the paper chosen
-export function vouchersPage(list, s, paper = 'a4_single') {
-  const one = v => voucherHtml(v, s);
+export function vouchersPage(list: Printable[], s: Partial<Settings>, paper = 'a4_single') {
+  const one = (v: Printable) => voucherHtml(v, s);
   if (paper === 'a5')
     return page(
       'Vouchers',
@@ -98,15 +104,32 @@ export function vouchersPage(list, s, paper = 'a4_single') {
 const A4 = `@page{size:A4 portrait;margin:10mm}body{font-size:10pt}h1{font-size:15pt;margin-bottom:2px}h2{font-size:11pt;margin:10px 0 4px}
   .sub{color:#444;font-size:9pt;margin-bottom:8px}table{width:100%;border-collapse:collapse;font-size:8.5pt}th,td{border:1px solid #999;padding:3px 5px;text-align:left;vertical-align:top}
   th{background:#eee;-webkit-print-color-adjust:exact;print-color-adjust:exact}td.r,th.r{text-align:right;white-space:nowrap}tfoot td{font-weight:700}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}`;
-const head = (s, title, sub) => `<h1>${pesc(s.inst_name || '')}</h1><div class="sub">${pesc(title)}${sub ? ' · ' + pesc(sub) : ''}</div>`;
-const period = (from, to) => (from || to ? `${from ? dmy(from) : 'start'} to ${to ? dmy(to) : 'today'}` : 'All dates');
+const head = (s: Partial<Settings>, title: string, sub: string) =>
+  `<h1>${pesc(s.inst_name || '')}</h1><div class="sub">${pesc(title)}${sub ? ' · ' + pesc(sub) : ''}</div>`;
+const period = (from: string, to: string) => (from || to ? `${from ? dmy(from) : 'start'} to ${to ? dmy(to) : 'today'}` : 'All dates');
 
-export function cashBookPage(cb, s) {
+export interface CashLine {
+  id: string;
+  date: string;
+  voucher_no: string;
+  head: string;
+  particulars: string;
+  cash: number;
+  bank: number;
+}
+export interface CashBook {
+  from: string;
+  to: string;
+  receipts: CashLine[];
+  payments: CashLine[];
+  totals: { receipts_cash: number; receipts_bank: number; payments_cash: number; payments_bank: number };
+}
+export function cashBookPage(cb: CashBook, s: Partial<Settings>) {
   const side = (
-    title,
-    rows,
-    cash,
-    bank,
+    title: string,
+    rows: CashLine[],
+    cash: number,
+    bank: number,
   ) => `<div><h2>${title}</h2><table><thead><tr><th>Date</th><th>Particulars</th><th class="r">Cash</th><th class="r">Bank / Cheque</th></tr></thead>
     <tbody>${rows.map(r => `<tr><td>${dmy(r.date)}</td><td>${pesc(r.head)}${r.particulars ? ' — ' + pesc(r.particulars) : ''}<br><small>${pesc(r.voucher_no)}</small></td><td class="r">${r.cash ? inr(r.cash) : ''}</td><td class="r">${r.bank ? inr(r.bank) : ''}</td></tr>`).join('') || '<tr><td colspan="4">None</td></tr>'}</tbody>
     <tfoot><tr><td colspan="2">Total</td><td class="r">${inr(cash)}</td><td class="r">${inr(bank)}</td></tr></tfoot></table></div>`;
@@ -120,7 +143,7 @@ export function cashBookPage(cb, s) {
   );
 }
 
-export function ledgerPage(v, s) {
+export function ledgerPage(v: VendorDetail, s: Partial<Settings>) {
   return page(
     'Vendor ledger',
     A4,
@@ -137,20 +160,21 @@ export function ledgerPage(v, s) {
 }
 
 // print through a hidden frame; the frame is removed after printing
-export const printPage = html =>
-  new Promise(res => {
+export const printPage = (html: string) =>
+  new Promise<void>(res => {
     const f = document.createElement('iframe');
     f.setAttribute('aria-hidden', 'true');
     f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
     document.body.append(f);
-    const d = f.contentWindow.document;
+    const w = f.contentWindow!,
+      d = w.document;
     d.open();
     d.write(html);
     d.close();
     const go = () => {
       try {
-        f.contentWindow.focus();
-        f.contentWindow.print();
+        w.focus();
+        w.print();
       } catch {
         /* blocked */
       }

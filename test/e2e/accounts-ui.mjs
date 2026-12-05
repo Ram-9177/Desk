@@ -79,17 +79,21 @@ export async function accountsUi(tok, tenant) {
     await sleep(500);
     const open = async (token, tab) => {
       await js(
-        `localStorage.clear(); sessionStorage.clear(); localStorage.setItem('tok', ${JSON.stringify(token)}); localStorage.setItem('tid', ${JSON.stringify(tenant)}); ${tab ? `localStorage.setItem('acc-tab', '"${tab}"');` : ''}`,
+        `localStorage.clear(); sessionStorage.clear(); localStorage.setItem('tok', ${JSON.stringify(token)}); localStorage.setItem('tid', ${JSON.stringify(tenant)});`,
       );
       errors.length = 0;
-      await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/accounts` });
+      await send('Page.navigate', { url: `${APP}/?t=${Date.now()}#/c/accounts${tab ? '/' + tab : ''}` });
     };
+    // typing into a React field: the value is set the way the browser does it, so React sees the change
+    const type = (sel, v) =>
+      js(`const el = document.querySelector(${JSON.stringify(sel)}); const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(v)}); el.dispatchEvent(new Event('input', { bubbles: true }));`);
     const clean = name => check(`${name}: no script errors`, !errors.length, errors.join(' | ').slice(0, 300));
     const fits = async () => js('return document.documentElement.scrollWidth <= innerWidth + 1');
 
     // a clerk with no ticket team: Accounts is their desk
     await open(tok.clerk);
-    check('a clerk opens on the voucher list', await wait('.ac-rows .ac-row:not(.ac-rh)'));
+    check('a clerk opens on the voucher list', await wait('.acx-rows .acx-row:not(.acx-rh)'));
     check(
       '…Accounts is their only screen (no ticket Home)',
       await js(
@@ -98,35 +102,39 @@ export async function accountsUi(tok, tenant) {
     );
     await shot('01-clerk-list');
     clean('clerk list');
-    await js(`document.querySelector('[data-t=new]').click()`);
-    check('the new voucher form is the paper voucher', await wait('.ac-paper .ac-types [data-ty=debit]'));
-    await js(`const f = document.querySelector('#acf'); f.head.value = 'Electrical'; f.paid_to.value = 'Screen Test Traders'; f.towards.value = 'Bulbs for the library';
-      f.amount.value = '1234.5'; f.amount.dispatchEvent(new Event('input'));`);
+    await js(`document.querySelector('nav[aria-label=Accounts] a[href$="new"]').click()`);
+    check('the new voucher form is the paper voucher', await wait('.acx-paper .acx-types [data-ty=debit]'));
+    check('…and the address says so (Back and bookmarks work)', await js(`return location.hash === '#/c/accounts/new'`));
+    await js(`document.querySelector('[data-ty=debit]').click()`);
+    await type('#acf [name=head]', 'Electrical');
+    await type('#acf [name=paid_to]', 'Screen Test Traders');
+    await type('#acf [name=towards]', 'Bulbs for the library');
+    await type('#acf [name=amount]', '1234.5');
     check(
       '…the amount is written in words as it is typed',
       await js(`return document.querySelector('#acw').textContent === 'One Thousand Two Hundred Thirty Four Rupees and Fifty Paise Only'`),
     );
     await shot('02-new-voucher');
     await js(`document.querySelector('#acf button[value=save]').click()`);
-    check('…saving shows the voucher number and Next voucher', await wait('.ac-done #acdn'));
-    await js(`document.querySelector('#acdn').click()`);
-    await wait('.ac-paper');
+    check('…saving shows the voucher number and Next voucher', await wait('[data-testid=voucher-saved] [data-testid=next-voucher]'));
+    await js(`document.querySelector('[data-testid=next-voucher]').click()`);
+    await wait('.acx-paper');
     await js(`document.querySelector('[data-ty=onaccount]').click()`);
-    check('…On account asks for the receiver’s phone', await wait('.ac-paper-onaccount [name=recipient_phone]'));
+    check('…On account asks for the receiver’s phone', await wait('.acx-paper-onaccount [name=recipient_phone]'));
     await js(`document.querySelector('[data-ty=credit]').click()`);
-    check('…Credit asks who it was received from', await wait('.ac-paper-credit [name=received_from]'));
+    check('…Credit asks who it was received from', await wait('.acx-paper-credit [name=received_from]'));
     clean('new voucher');
 
     // the admin: every tab
     for (const [t, probe] of [
-      ['vouchers', '.ac-row:not(.ac-rh) .ac-c-act'],
-      ['dashboard', '.ac-months, .ac-kpis'],
-      ['cashbook', '.ac-cbs table'],
-      ['vendors', '.ac-vcard, .ac-vgrid, .empty'],
-      ['masters', '.ac-add'],
-      ['people', '.ac-matrix tbody tr[data-u]'],
+      ['vouchers', '.acx-row:not(.acx-rh) .acx-c-act'],
+      ['dashboard', '.acx-months, .acx-kpis'],
+      ['cashbook', '.acx-cbs table'],
+      ['vendors', '.acx-vcard, .acx-vgrid, .empty'],
+      ['masters', '.acx-add'],
+      ['people', '.acx-matrix tbody tr[data-u]'],
       ['setup', '#stf [name=voucher_code]'],
-      ['history', '.ac-hist li'],
+      ['history', '.acx-hist li'],
     ]) {
       await open(tok.admin, t);
       check(`the admin’s ${t} tab`, await wait(probe));
@@ -135,25 +143,21 @@ export async function accountsUi(tok, tenant) {
       clean(`admin ${t}`);
     }
     await open(tok.admin, 'vendors');
-    await wait('.ac-vcard');
-    await js(`document.querySelector('.ac-vcard').click()`);
-    check('a vendor opens with its ledger', await wait('.ac-vpage .rtable'));
+    await wait('.acx-vcard');
+    await js(`document.querySelector('.acx-vcard').click()`);
+    check('a vendor opens with its ledger', await wait('[data-testid=vendor-page] .rtable'));
     await shot('11-admin-vendor');
     clean('vendor page');
 
     // a phone
     await size(390, 844);
     for (const [who, t, probe] of [
-      ['clerk', 'vouchers', '.ac-row:not(.ac-rh)'],
-      ['clerk', 'new', '.ac-paper'],
-      ['admin', 'dashboard', '.ac-kpis'],
-      ['admin', 'people', '.ac-matrix'],
+      ['clerk', 'vouchers', '.acx-row:not(.acx-rh)'],
+      ['clerk', 'new', '.acx-paper'],
+      ['admin', 'dashboard', '.acx-kpis'],
+      ['admin', 'people', '.acx-matrix'],
     ]) {
       await open(tok[who], t);
-      if (t === 'new') {
-        await wait('[data-t=new]');
-        await js(`document.querySelector('[data-t=new]').click()`);
-      }
       await wait(probe);
       await sleep(300);
       check(`on a phone, the ${who}’s ${t} tab fits (no sideways scrolling)`, await fits());
