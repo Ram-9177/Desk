@@ -14,5 +14,22 @@ module.exports = {
       exp_backoff_restart_delay: 200, // a failed start (the database not up yet after a reboot) is retried with growing pauses, never given up on
       time: true,
     },
+    // ONE Desk 2 (TypeScript, server/): beside the live desk on port 4310, at /v2/. Started once it is built (deploy/V2.md).
+    ...(require('node:fs').existsSync(__dirname + '/server/dist/index.js')
+      ? [
+          {
+            name: (process.env.PM2_NAME || 'one-desk') + '-v2',
+            script: 'dist/index.js',
+            cwd: __dirname + '/server',
+            node_args: '--env-file-if-exists=.env',
+            exec_mode: 'fork',
+            instances: 1,
+            max_memory_restart: '300M',
+            kill_timeout: 10000,
+            exp_backoff_restart_delay: 200,
+            time: true,
+          },
+        ]
+      : []),
   ],
 };

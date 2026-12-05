@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+
+/*
+ * ONE Desk's look, from public/styles of the current Desk: a light grey page, white cards, blue accent, Inter.
+ * The dark theme is the same tokens at night (html data-theme="dark").
+ */
+@theme {
+  --color-bg: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-border: #e4e7ec;
+  --color-divider: #eef0f3;
+  --color-input: #d0d5dd;
+  --color-text: #101828;
+  --color-meta: #5d6679;
+  --color-hover: #f2f4f7;
+  --color-accent: #1d4ed8;
+  --color-accent-hover: #1e40af;
+  --color-accent-soft: #eef2ff;
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+  --color-warning: #b54708;
+  --color-warning-soft: #fffaeb;
+  --color-success: #067647;
+  --color-success-soft: #ecfdf3;
+  --color-ok: #067647;
+  --color-ok-soft: #ecfdf3;
+  --color-ink: #101828;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #0c111d;
+  --color-surface: #161b26;
+  --color-border: #2a3142;
+  --color-divider: #1f2633;
+  --color-input: #333b4d;
+  --color-text: #f5f5f6;
+  --color-meta: #a4acbd;
+  --color-hover: #1f2633;
+  --color-accent: #6c9cff;
+  --color-accent-hover: #8fb2ff;
+  --color-accent-soft: #1a2747;
+  --color-danger: #fda29b;
+  --color-danger-soft: #3a1a17;
+  --color-warning: #fdb022;
+  --color-warning-soft: #33250c;
+  --color-success: #75e0a7;
+  --color-success-soft: #0c2e1f;
+  --color-ok: #75e0a7;
+  --color-ok-soft: #10301f;
+}
+@layer base {
+  body {
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: 400 14px/1.45 var(--font-sans);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+/* Printing a voucher: only the voucher, on A5. */
+@media print {
+  body.printing > *:not(#voucher-print) {
+    display: none !important;
+  }
+  #voucher-print {
+    display: block !important;
+  }
+  @page {
+    size: A5 landscape;
+    margin: 6mm;
+  }
+}
+#voucher-print {
+  display: none;
+}
