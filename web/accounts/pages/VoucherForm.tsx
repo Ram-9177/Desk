@@ -211,6 +211,7 @@ export default function VoucherForm({ editing }: { editing?: Voucher }) {
                     'Receiver’s phone',
                     <input
                       name="recipient_phone"
+                      list="acph"
                       type="tel"
                       inputMode="tel"
                       value={v.recipient_phone || ''}
@@ -310,6 +311,11 @@ export default function VoucherForm({ editing }: { editing?: Voucher }) {
       <datalist id="achl">
         {b.heads.map(h => (
           <option key={h.id} value={h.name} />
+        ))}
+      </datalist>
+      <datalist id="acph">
+        {(b.phones || []).map(p => (
+          <option key={p.phone} value={p.phone} label={p.name} />
         ))}
       </datalist>
       <datalist id="acbl">
