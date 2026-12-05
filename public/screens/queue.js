@@ -1,5 +1,6 @@
 import { ACTIVE } from '../shared.js';
-import { $, esc, mailJs, toast } from '../ui/base.js';
+import { $, esc, toast } from '../ui/base.js';
+import * as mailRowsJs from './mail-rows.js';
 import { I, S, api, avatar, dlg, emptyState, pill, priorityTag, rtBadge, shortDate, statusIcon, tile, toLocalInput } from '../ui/components.js';
 import { bellDot, tenantObj } from '../ui/nav.js';
 
@@ -77,7 +78,12 @@ export async function queue(main) {
         api('/reports?days=7&for=home' + scope),
         api('/fair').catch(() => ({ me: null })),
         api('/reminders').catch(() => ({ due: [], upcoming: [] })),
-        every || (S.mailOk && !S.mailOffHere) ? Promise.all([mailJs(), api('/maildesk/my-work' + (every ? '?campus=all' : ''))]).catch(() => null) : null,
+        every || (S.mailOk && !S.mailOffHere)
+          ? api('/maildesk/my-work' + (every ? '?campus=all' : '')).then(
+              w => [mailRowsJs, w],
+              () => null,
+            )
+          : null,
       ]),
       fm = fair.me;
     // a nodal officer's mail threads sit in the same table and counts as the tickets (marked Mail); off, the Home is as before

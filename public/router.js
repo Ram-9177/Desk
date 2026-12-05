@@ -2,7 +2,7 @@ import { canUse, ADMIN_FEATURES } from './shared.js';
 import { leadsPage } from './leads.js';
 import { accountsPage } from './accounts.js';
 import { stickyInstall, mountGuide, canInstall } from './install.js';
-import { $, app, esc, mailJs, toast } from './ui/base.js';
+import { $, app, esc, toast } from './ui/base.js';
 import { I, S, api, installBtn } from './ui/components.js';
 import { noticesPage } from './screens/notices-public.js';
 import { portal } from './screens/public.js';
@@ -20,7 +20,8 @@ import { slaPage } from './screens/sla.js';
 import { emailPage } from './screens/email.js';
 import { mountReact, reactPage } from './react.js';
 const foodPage = reactPage('food', 'Food scores'),
-  canteenPage = reactPage('canteen', 'Canteen');
+  canteenPage = reactPage('canteen', 'Canteen'),
+  mailPage = reactPage('mail', 'Mail');
 import { noticesAdmin, profile } from './screens/notices.js';
 import { botFor } from './screens/bot.js';
 
@@ -111,7 +112,7 @@ export async function route() {
           if (!allView()) localStorage.setItem('tid', want);
         }
       }
-      if (seg[1] === 'mail') return await shell('c/mail', async m => (await mailJs()).mailPage(m, seg.slice(2), q), seg[2] === 't' ? 'Mail' : undefined);
+      if (seg[1] === 'mail') return await shell('c/mail', mailPage, seg[2] === 't' ? 'Mail' : undefined);
       return await shell(page, map[page] || queue, page === 'c/me' ? 'Profile' : undefined);
     }
     document.body.className = '';

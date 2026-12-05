@@ -27,6 +27,7 @@ export default defineConfig({
         'food-app': here('food/main.tsx'),
         'canteen-app': here('canteen/main.tsx'),
         'cafeteria-app': here('cafeteria/main.tsx'),
+        'mail-app': here('mail/main.tsx'),
       },
       preserveEntrySignatures: 'exports-only', // mount() stays exported: the loaders import it
       output: {

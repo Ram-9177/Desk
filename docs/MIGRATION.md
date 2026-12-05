@@ -16,7 +16,7 @@ end-to-end suite (`npm test`, 2342 checks, including the headless-Chrome screen 
 | Food                                                               | TypeScript                                                    | plain JS: next to move to React     |
 | Canteen desk (#/c/canteen, #/c/inventory)                          | TypeScript                                                    | **React** (web/canteen/: every tab) |
 | Canteen student side (#/d/<campus>/canteen)                        | TypeScript                                                    | **React** (web/cafeteria/)          |
-| Mail desk                                                          | TypeScript                                                    | plain JS: after Canteen             |
+| Mail desk (#/c/mail)                                               | TypeScript                                                    | **React** (web/mail/)               |
 | Ticket desk and admin                                              | TypeScript                                                    | plain JS: after Mail                |
 
 Two type checks run: `tsconfig.json` (the whole server, with the looser checks the code moved over from JavaScript still

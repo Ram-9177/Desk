@@ -54,7 +54,7 @@ public/                   the browser app: plain JavaScript modules, no build st
                           sla, email, kitchen, notices, bot, public pages, food …
   router.js               which screen a #/ address opens
   (canteen)               React: the desk is web/canteen/, the student side web/cafeteria/
-  mail.js, mail/          mail desk screens (loaded only for people with a mail role)
+  (mail)                  React: the Mail desk is web/mail/ (screens/mail-rows.js keeps the Home's mail rows)
   shared.js               rules shared with the server (features, statuses, meals, emoji)
   accounts.js, leads.js   load the Accounts and Leads screens (React, built from web/ into apps/)
 web/                      screens on the new stack (React 19, Vite, Tailwind 4, TanStack Query, React Router 7)
