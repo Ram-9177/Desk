@@ -39,7 +39,7 @@ export function sideNav(all, active, title) {
   const items = all.filter(n => !['c/new', ...SETTINGS_PAGES].includes(n[0])),
     settings = all.filter(n => SETTINGS_PAGES.includes(n[0]));
   const on = h => ((h === 'c' ? home : h === '#settings' ? inSettings : active === h) ? 'class="on" aria-current="page"' : '');
-  const rail = `<nav class="snrail" aria-label="Sections"><a class="snrail-logo" href="#/c" aria-label="ONE Desk home"><span class="logo-tile">${I('ticket', 18)}</span></a>
+  const rail = `<nav class="snrail" aria-label="Sections"><a class="snrail-logo" href="#/c" aria-label="St.Mary's ONE home"><span class="snrail-name"><small>St.Mary's</small>ONE</span></a>
     ${items.map(([h, l, ic], i) => `${i === 1 ? '<span class="snrail-div"></span>' : ''}<a href="#/${h}" ${on(h)}>${I(ic, 20)}<span>${esc(RAIL_LABEL[h] || l)}</span></a>`).join('')}
     ${settings.length ? `<a href="#/${settings[0][0]}" ${on('#settings')}>${I('settings', 20)}<span>Settings</span></a>` : ''}</nav>`;
   const tn = tenantObj(),

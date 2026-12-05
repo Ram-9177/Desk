@@ -191,7 +191,7 @@ export async function shell(active, render, title) {
   const bn = (h, l, ic, extra = '') => `<a href="#/${h}" ${cur(h)} ${extra}>${I(ic, 22)}<span>${l}</span></a>`;
   const [rail, subnav] = sideNav(all, active, title);
   app.innerHTML = `${rail}<header class="top"><div class="top-in">${subnav}
-    <a class="brandlink" href="#/c" aria-label="ONE Desk home"><span class="logo-tile">${I('ticket', 18)}</span>ONE Desk</a>
+    <a class="brandlink" href="#/c" aria-label="St.Mary's ONE home">St.Mary's ONE</a>
     <nav aria-label="Main">${navMain.map(([h, l, ic]) => `<a href="#/${h}" ${cur(h)}>${I(ic, 17)}${l}</a>`).join('')}</nav>
     ${
       navMore.length
